@@ -132,6 +132,18 @@ class WinDaemonBridge {
     return Boolean(raw && raw.startsWith('OK'));
   }
 
+  async getMouseButtons() {
+    const raw = await this.send('MOUSE_BTN').catch(() => 'OK 0');
+    if (raw && raw.startsWith('OK ')) return parseInt(raw.slice(3).trim(), 10) || 0;
+    return 0;
+  }
+
+  async ocrFile(filePath) {
+    if (!filePath || !fs.existsSync(filePath)) return '';
+    const raw = await this.send('OCR_FILE', filePath).catch(() => 'OK ');
+    return raw && raw.startsWith('OK ') ? raw.slice(3).trim() : '';
+  }
+
   quit() {
     if (this.proc) {
       try { this.proc.stdin.write('QUIT\n', 'utf8'); } catch (_) {}

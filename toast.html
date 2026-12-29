@@ -16,39 +16,50 @@
     }
     .wrap {
       width: 100%; height: 100%;
-      padding: 18px 24px;
-      display: flex; align-items: center; justify-content: center;
+      padding: 16px 20px;
+      display: flex; align-items: center; justify-content: flex-end;
     }
+    .wrap.align-left { justify-content: flex-start; }
     .bubble-shell {
       position: relative;
       width: 100%;
-      max-height: 230px;
+      max-height: 232px;
       animation: slideIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .bubble-shell.compact {
+      width: auto;
+      min-width: 236px;
+      max-width: 318px;
     }
     @keyframes slideIn {
       from { opacity: 0; transform: translateX(8px) scale(0.97); }
       to { opacity: 1; transform: translateX(0) scale(1); }
     }
-    /* ZERO BLACK OUTER SHADOW — Deep Cosmic Starlight Constellation Bubble! */
+    /* TRANSLUCENT STAR-WOVEN CONSTELLATION BUBBLE — ZERO DARK SHADOW, SYNCED TO ORB! */
     .pill {
       position: relative;
       width: 100%;
-      max-height: 230px;
+      max-height: 232px;
       padding: 11px 13px;
       border-radius: 20px;
       overflow: hidden;
       background:
-        radial-gradient(125% 110% at 12% 0%, rgba(var(--accent-rgb), 0.22), transparent 55%),
-        radial-gradient(90% 90% at 92% 100%, rgba(var(--accent-rgb), 0.14), transparent 55%),
-        linear-gradient(155deg, rgba(7, 11, 24, 0.91), rgba(5, 8, 18, 0.94));
-      border: 1px solid rgba(var(--accent-rgb), 0.52);
+        radial-gradient(125% 110% at 12% 0%, rgba(var(--accent-rgb), 0.18), transparent 56%),
+        radial-gradient(90% 90% at 92% 100%, rgba(254, 240, 200, 0.08), transparent 56%),
+        linear-gradient(155deg, rgba(7, 12, 26, 0.58), rgba(5, 9, 21, 0.66));
+      border: 1px solid rgba(var(--accent-rgb), 0.22);
       box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.26),
-        inset 0 0 18px rgba(var(--accent-rgb), 0.10);
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 0 20px rgba(var(--accent-rgb), 0.09);
       color: #ffffff;
       display: flex;
       gap: 10px;
       align-items: flex-start;
+    }
+    .bubble-shell.compact .pill {
+      padding: 8px 11px;
+      border-radius: 17px;
+      gap: 8px;
     }
     #toast-stars {
       position: absolute;
@@ -72,15 +83,19 @@
 
     .sig {
       position: relative; z-index: 2;
-      width: 27px; height: 27px; border-radius: 10px; flex-shrink: 0;
+      width: 26px; height: 26px; border-radius: 10px; flex-shrink: 0;
       background: rgba(var(--accent-rgb), 0.20);
-      border: 1px solid rgba(var(--accent-rgb), 0.55);
+      border: 1px solid rgba(var(--accent-rgb), 0.45);
       display: flex; align-items: center; justify-content: center;
       color: #ffffff;
+    }
+    .bubble-shell.compact .sig {
+      width: 22px; height: 22px; border-radius: 8px;
     }
     .sig.alert { background: rgba(251, 191, 36, 0.24); border-color: rgba(251, 191, 36, 0.55); color: #fde047; }
     .sig.angry { background: rgba(239, 68, 68, 0.26); border-color: rgba(248, 113, 113, 0.58); color: #fecaca; }
     .sig.news { background: rgba(167, 139, 250, 0.24); border-color: rgba(196, 181, 253, 0.52); color: #ede9fe; }
+    .sig.trophy { background: rgba(251, 191, 36, 0.26); border-color: rgba(253, 224, 71, 0.62); color: #fef08a; }
     .body {
       position: relative; z-index: 2;
       flex: 1; min-width: 0;
@@ -88,16 +103,26 @@
       max-height: 204px;
     }
     .meta-row {
-      display: flex; align-items: center; justify-content: space-between;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
       margin-bottom: 3px;
     }
+    .meta-tools { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .meta-mini {
+      border: none; background: transparent; color: rgba(226, 232, 240, 0.78);
+      font-size: 10px; font-weight: 600; cursor: pointer; padding: 1px 4px; border-radius: 6px;
+      text-shadow: 0 1px 3px rgba(2, 6, 18, 0.96);
+    }
+    .meta-mini:hover { color: #ffffff; background: rgba(255, 255, 255, 0.14); }
+    .meta-mini.hidden { display: none; }
     .meta {
-      font-size: 9.6px; letter-spacing: 1.25px; text-transform: uppercase;
+      font-size: 9.4px; letter-spacing: 1.2px; text-transform: uppercase;
       color: var(--accent-light); font-weight: 700;
+      text-shadow: 0 1px 3px rgba(2, 6, 18, 0.98), 0 0 8px rgba(2, 6, 18, 0.90);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .meta.news { color: #ddd6fe; }
     .meta.angry { color: #fca5a5; }
+    .meta.trophy { color: #fde68a; }
     .stream-dot {
       display: inline-block;
       width: 6px; height: 6px; border-radius: 50%;
@@ -109,14 +134,19 @@
     @keyframes blinkDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 
     .close-x {
-      border: none; background: transparent; color: rgba(226, 232, 240, 0.78);
+      border: none; background: transparent; color: rgba(241, 245, 249, 0.85);
       font-size: 13px; line-height: 1; cursor: pointer; padding: 0 2px;
+      text-shadow: 0 1px 3px rgba(2, 6, 18, 0.96);
     }
     .close-x:hover { color: #ffffff; }
     .text {
-      font-size: 12.6px; line-height: 1.5; color: #f8fafc; font-weight: 450;
-      overflow-y: auto; max-height: 132px; padding-right: 4px;
+      font-size: 12.6px; line-height: 1.48; color: #ffffff; font-weight: 450;
+      text-shadow: 0 1px 2.5px rgba(2, 6, 18, 0.90);
+      overflow-y: auto; max-height: 136px; padding-right: 4px;
       user-select: text;
+    }
+    .bubble-shell.compact .text {
+      font-size: 12px; line-height: 1.44; max-height: 112px;
     }
     .text::-webkit-scrollbar { width: 4px; }
     .text::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.28); border-radius: 99px; }
@@ -158,7 +188,7 @@
   </style>
 </head>
 <body>
-  <div class="wrap">
+  <div class="wrap" id="toast-wrap">
     <div class="bubble-shell tail-right" id="bubble-shell">
       <div class="pill" id="pill">
         <canvas id="toast-stars"></canvas>
@@ -170,7 +200,10 @@
         <div class="body">
           <div class="meta-row">
             <div class="meta" id="toast-meta">PATEEEZ</div>
-            <button class="close-x" id="btn-x" title="Close">×</button>
+            <div class="meta-tools">
+              <button class="meta-mini hidden" id="btn-mini-snooze" title="Mute 1h">🔇1h</button>
+              <button class="close-x" id="btn-x" title="Close">×</button>
+            </div>
           </div>
           <div class="text" id="toast-text"></div>
           <div class="actions hidden" id="toast-actions">
@@ -188,23 +221,25 @@
       </div>
 
       <svg class="tail-svg right" viewBox="0 0 10 18" fill="none">
-        <path d="M0 1 L9 9 L0 17 Z" fill="rgba(7, 11, 24, 0.94)"/>
-        <path d="M0 1 L9 9 L0 17" stroke="var(--accent-light)" stroke-opacity="0.58" stroke-width="1" stroke-linejoin="round"/>
+        <path d="M0 1 L9 9 L0 17 Z" fill="rgba(7, 12, 26, 0.64)"/>
+        <path d="M0 1 L9 9 L0 17" stroke="var(--accent-light)" stroke-opacity="0.34" stroke-width="1" stroke-linejoin="round"/>
       </svg>
       <svg class="tail-svg left" viewBox="0 0 10 18" fill="none">
-        <path d="M10 1 L1 9 L10 17 Z" fill="rgba(7, 11, 24, 0.94)"/>
-        <path d="M10 1 L1 9 L10 17" stroke="var(--accent-light)" stroke-opacity="0.58" stroke-width="1" stroke-linejoin="round"/>
+        <path d="M10 1 L1 9 L10 17 Z" fill="rgba(7, 12, 26, 0.64)"/>
+        <path d="M10 1 L1 9 L10 17" stroke="var(--accent-light)" stroke-opacity="0.34" stroke-width="1" stroke-linejoin="round"/>
       </svg>
     </div>
   </div>
   <script src="i18n.js"></script>
   <script>
     const I18N = window.PTZ_I18N;
+    const wrapEl = document.getElementById('toast-wrap');
     const shellEl = document.getElementById('bubble-shell');
     const pillEl = document.getElementById('pill');
     const starsCanvas = document.getElementById('toast-stars');
     const sctx = starsCanvas.getContext('2d');
     const metaEl = document.getElementById('toast-meta');
+    const btnMiniSnooze = document.getElementById('btn-mini-snooze');
     const textEl = document.getElementById('toast-text');
     const actionsEl = document.getElementById('toast-actions');
     const sigEl = document.getElementById('sig');
@@ -226,69 +261,140 @@
     let autoSpeakEnabled = false;
     let isSpeaking = false;
 
-    // Living Mini-Constellation Stars Inside Speech Bubble (Synced to Bot!)
-    const toastStars = Array.from({ length: 28 }, (_, i) => ({
-      rx: ((i * 37) % 100) / 100,
-      ry: i < 14 ? (i % 2 === 0 ? 0.08 + (i % 5) * 0.04 : 0.88 - (i % 4) * 0.04) : ((i * 53) % 100) / 100,
-      vx: ((i % 5) - 2) * 0.00018,
-      vy: ((i % 3) - 1) * 0.00016,
-      r: i % 6 === 0 ? 1.8 : 1.0,
-      major: i % 6 === 0,
-      phase: i * 0.9,
+    // Living Star-Woven Perimeter Constellation matching the 240-Star Orb!
+    function samplePillRim(u, w, h, r, inset) {
+      const rw = Math.max(4, w - inset * 2);
+      const rh = Math.max(4, h - inset * 2);
+      const cr = Math.min(r, rw / 2, rh / 2);
+      const sx = Math.max(0, rw - 2 * cr);
+      const sy = Math.max(0, rh - 2 * cr);
+      const al = 0.5 * Math.PI * cr;
+      const perim = 2 * sx + 2 * sy + 4 * al;
+      let d = ((u % 1) + 1) % 1 * perim;
+      if (d < sx) return { x: inset + cr + d, y: inset };
+      d -= sx;
+      if (d < al) { const a = -Math.PI / 2 + (d / al) * (Math.PI / 2); return { x: inset + rw - cr + Math.cos(a) * cr, y: inset + cr + Math.sin(a) * cr }; }
+      d -= al;
+      if (d < sy) return { x: inset + rw, y: inset + cr + d };
+      d -= sy;
+      if (d < al) { const a = (d / al) * (Math.PI / 2); return { x: inset + rw - cr + Math.cos(a) * cr, y: inset + rh - cr + Math.sin(a) * cr }; }
+      d -= al;
+      if (d < sx) return { x: inset + rw - cr - d, y: inset + rh };
+      d -= sx;
+      if (d < al) { const a = Math.PI / 2 + (d / al) * (Math.PI / 2); return { x: inset + cr + Math.cos(a) * cr, y: inset + rh - cr + Math.sin(a) * cr }; }
+      d -= al;
+      if (d < sy) return { x: inset, y: inset + rh - cr - d };
+      d -= sy;
+      const a = Math.PI + (d / Math.max(0.01, al)) * (Math.PI / 2);
+      return { x: inset + cr + Math.cos(a) * cr, y: inset + cr + Math.sin(a) * cr };
+    }
+
+    function drawDiamondStar(x, y, r, flare, alpha, haloRgb) {
+      const hr = r * 3.0;
+      const g = sctx.createRadialGradient(x, y, 0, x, y, hr);
+      g.addColorStop(0, `rgba(255, 255, 255, ${Math.min(1, alpha).toFixed(3)})`);
+      g.addColorStop(0.35, `rgba(${haloRgb}, ${(alpha * 0.56).toFixed(3)})`);
+      g.addColorStop(1, `rgba(${haloRgb}, 0)`);
+      sctx.fillStyle = g;
+      sctx.beginPath();
+      sctx.arc(x, y, hr, 0, Math.PI * 2);
+      sctx.fill();
+      if (flare > 2 && alpha > 0.25) {
+        sctx.save();
+        sctx.translate(x, y);
+        for (let k = 0; k < 2; k++) {
+          const len = k === 0 ? flare : flare * 0.82;
+          const sg = sctx.createLinearGradient(-len, 0, len, 0);
+          sg.addColorStop(0, `rgba(${haloRgb}, 0)`);
+          sg.addColorStop(0.5, `rgba(255, 255, 255, ${Math.min(1, alpha).toFixed(3)})`);
+          sg.addColorStop(1, `rgba(${haloRgb}, 0)`);
+          sctx.fillStyle = sg;
+          sctx.beginPath();
+          sctx.moveTo(-len, 0);
+          sctx.quadraticCurveTo(0, -0.75, len, 0);
+          sctx.quadraticCurveTo(0, 0.75, -len, 0);
+          sctx.fill();
+          sctx.rotate(Math.PI / 2);
+        }
+        sctx.restore();
+      }
+      sctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, alpha * 1.1).toFixed(3)})`;
+      sctx.beginPath();
+      sctx.arc(x, y, Math.max(0.55, r * 0.7), 0, Math.PI * 2);
+      sctx.fill();
+    }
+
+    const toastRimStars = Array.from({ length: 68 }, (_, i) => ({
+      u: i / 68,
+      du: (i % 2 === 0 ? 1 : -0.6) * 0.00014,
+      inset: 5.5 + ((i * 5) % 4) * 1.15,
+      r: i % 8 === 0 ? 1.65 : i % 3 === 0 ? 1.12 : 0.76,
+      flare: i % 8 === 0 ? 6.4 : i % 4 === 0 ? 3.5 : 0,
+      warm: i % 7 === 0,
+      phase: i * 0.87,
+    }));
+    const toastInnerStars = Array.from({ length: 18 }, (_, i) => ({
+      rx: 0.08 + ((i * 37) % 84) / 100,
+      ry: 0.14 + ((i * 53) % 72) / 100,
+      vx: ((i % 5) - 2) * 0.00012,
+      vy: ((i % 3) - 1) * 0.00011,
+      r: i % 6 === 0 ? 1.45 : 0.85,
+      flare: i % 6 === 0 ? 5.2 : 0,
+      warm: i % 5 === 0,
+      phase: i * 1.1,
     }));
 
     function drawToastStars(ts) {
       requestAnimationFrame(drawToastStars);
       if (document.hidden) return;
-      const w = Math.max(100, pillEl.clientWidth || 420);
-      const h = Math.max(60, pillEl.clientHeight || 120);
+      const w = Math.max(100, pillEl.clientWidth || 320);
+      const h = Math.max(54, pillEl.clientHeight || 96);
       if (starsCanvas.width !== w || starsCanvas.height !== h) {
         starsCanvas.width = w;
         starsCanvas.height = h;
       }
       sctx.clearRect(0, 0, w, h);
-      const t = ts * 0.0014;
+      sctx.globalCompositeOperation = 'lighter';
+      const t = ts * 0.0015;
+      const cr = shellEl.classList.contains('compact') ? 17 : 20;
+
       const pts = [];
-      for (const s of toastStars) {
-        s.rx = (s.rx + s.vx + 1) % 1;
-        s.ry = (s.ry + s.vy + 1) % 1;
+      for (const s of toastRimStars) {
+        s.u = (s.u + s.du + 1) % 1;
+        const p = samplePillRim(s.u, w, h, cr, s.inset);
         pts.push({
-          x: s.rx * w,
-          y: s.ry * h,
+          x: p.x,
+          y: p.y,
           r: s.r,
-          major: s.major,
-          a: 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.8 + s.phase)),
+          flare: s.flare,
+          warm: s.warm,
+          a: 0.42 + 0.52 * (0.5 + 0.5 * Math.sin(t * 2.0 + s.phase)),
         });
       }
-      sctx.lineWidth = 0.6;
+      sctx.lineWidth = 0.58;
       for (let i = 0; i < pts.length; i++) {
-        for (let j = i + 1; j < pts.length; j++) {
-          const d2 = (pts[i].x - pts[j].x) ** 2 + (pts[i].y - pts[j].y) ** 2;
-          if (d2 < 3400) {
-            const al = (1 - d2 / 3400) * 0.22;
-            sctx.strokeStyle = `rgba(${accentRgbStr}, ${al.toFixed(3)})`;
+        for (let step = 1; step <= 2; step++) {
+          const b = pts[(i + step) % pts.length];
+          const d2 = (pts[i].x - b.x) ** 2 + (pts[i].y - b.y) ** 2;
+          if (d2 < 1100) {
+            sctx.strokeStyle = `rgba(${accentRgbStr}, ${((1 - d2 / 1100) * 0.25).toFixed(3)})`;
             sctx.beginPath();
             sctx.moveTo(pts[i].x, pts[i].y);
-            sctx.lineTo(pts[j].x, pts[j].y);
+            sctx.lineTo(b.x, b.y);
             sctx.stroke();
           }
         }
       }
-      for (const p of pts) {
-        sctx.fillStyle = `rgba(255, 255, 255, ${(p.a * 0.82).toFixed(3)})`;
-        sctx.beginPath();
-        sctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        sctx.fill();
-        if (p.major) {
-          const fl = 5.5;
-          sctx.strokeStyle = `rgba(${accentRgbStr}, ${(p.a * 0.72).toFixed(3)})`;
-          sctx.lineWidth = 0.8;
-          sctx.beginPath();
-          sctx.moveTo(p.x - fl, p.y); sctx.lineTo(p.x + fl, p.y);
-          sctx.moveTo(p.x, p.y - fl); sctx.lineTo(p.x, p.y + fl);
-          sctx.stroke();
-        }
+      for (const s of toastInnerStars) {
+        s.rx = (s.rx + s.vx + 1) % 1;
+        s.ry = (s.ry + s.vy + 1) % 1;
+        const al = 0.22 + 0.42 * (0.5 + 0.5 * Math.sin(t * 1.7 + s.phase));
+        drawDiamondStar(s.rx * w, s.ry * h, s.r, s.flare, al * 0.72, s.warm ? '254, 240, 200' : accentRgbStr);
       }
+      for (const p of pts) {
+        drawDiamondStar(p.x, p.y, p.r, p.flare, p.a, p.warm ? '254, 240, 200' : accentRgbStr);
+      }
+      sctx.globalCompositeOperation = 'source-over';
     }
     requestAnimationFrame(drawToastStars);
 
@@ -432,6 +538,7 @@
     }
 
     document.getElementById('btn-x').addEventListener('click', () => { stopSpeech(); window.pateeez.toastDismiss(); });
+    btnMiniSnooze.addEventListener('click', () => { stopSpeech(); window.pateeez.toastSnooze(60); });
     btnLink.addEventListener('click', () => {
       if (currentUrl) window.pateeez.openExternal(currentUrl);
       window.pateeez.toastDismiss();
@@ -467,6 +574,8 @@
       currentTtsLang = data.ttsLang || '';
       const isNews = Boolean(data.url);
       const isAnswer = Boolean(data.isAnswer);
+      const isCompact = Boolean(data.compact);
+      const isGameReview = Boolean(data.isGameReview);
       const isInstantTr = Boolean(data.isInstantTranslate);
       const isStreaming = Boolean(data.streaming);
       const isAngry = data.state === 'angry';
@@ -475,13 +584,17 @@
 
       if (!isStreamChunk) {
         stopSpeech();
+        shellEl.classList.toggle('compact', isCompact);
         shellEl.classList.toggle('tail-right', data.tailSide !== 'left');
         shellEl.classList.toggle('tail-left', data.tailSide === 'left');
+        wrapEl.classList.toggle('align-left', data.tailSide === 'left');
       }
 
       metaEl.textContent = data.badge || 'PATEEEZ';
       metaEl.classList.toggle('news', isNews);
       metaEl.classList.toggle('angry', isAngry);
+      metaEl.classList.toggle('trophy', isGameReview);
+      btnMiniSnooze.classList.toggle('hidden', !isCompact || !data.proactive);
 
       const wasAtBottom = textEl.scrollHeight - textEl.scrollTop - textEl.clientHeight < 28;
       textEl.innerHTML = richMd(currentRawText, isStreaming);
@@ -492,8 +605,10 @@
       sigEl.classList.toggle('alert', data.state === 'alert');
       sigEl.classList.toggle('angry', isAngry);
       sigEl.classList.toggle('news', isNews);
+      sigEl.classList.toggle('trophy', isGameReview);
 
-      actionsEl.classList.toggle('hidden', isStreaming || (!data.proactive && !isNews && !isAnswer));
+      const hideBarForCompact = isCompact && !isNews && !isAnswer;
+      actionsEl.classList.toggle('hidden', isStreaming || hideBarForCompact || (!data.proactive && !isNews && !isAnswer));
       btnLink.classList.toggle('hidden', !isNews);
       btnLink.textContent = data.urlLabel || tr('toastReadNews');
       btnCopy.textContent = tr('toastCopy');
@@ -504,13 +619,14 @@
       btnSnooze.textContent = tr('toastMute1h');
 
       btnCopy.classList.toggle('hidden', !isAnswer);
-      btnPaste.classList.toggle('hidden', !isAnswer);
+      btnPaste.classList.toggle('hidden', !isAnswer || isGameReview);
       btnAiPolish.classList.toggle('hidden', !isInstantTr);
       btnSpeak.classList.toggle('hidden', !isAnswer);
-      btnFullChat.classList.toggle('hidden', !isAnswer || isInstantTr);
+      btnFullChat.classList.toggle('hidden', !isAnswer || isInstantTr || isGameReview);
       btnOk.textContent = isAnswer ? tr('toastClose') : tr('toastOk');
-      btnChat.classList.toggle('hidden', isAnswer);
-      btnSnooze.classList.toggle('hidden', isAnswer);
+      btnOk.classList.toggle('hidden', isCompact && isNews);
+      btnChat.classList.toggle('hidden', isAnswer || isCompact);
+      btnSnooze.classList.toggle('hidden', isAnswer || isCompact);
 
       if (!isStreaming && isAnswer && autoSpeakEnabled && !isStreamChunk && data.speakNow) {
         speakText(currentRawText);

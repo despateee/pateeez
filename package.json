@@ -1,6 +1,6 @@
 {
   "name": "pateeez",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "PATEEEZ — Living 240-Star Constellation AI Desktop Companion for Windows (0.3s Zero-Click Translate, Multi-Brain Gemini Web $0 / Local Ollama / Cloud SSE, Screen Snip, Voice, Auto-Memory & Community Skills)",
   "author": "despateee",
   "license": "MIT",
@@ -51,6 +51,7 @@
       "proactive_engine.js",
       "actions_engine.js",
       "ai_news_engine.js",
+      "game_coach.js",
       "gemini_browser.mjs",
       "win32_patch.ps1",
       "win_ctl.ps1",
@@ -85,7 +86,7 @@
       "createStartMenuShortcut": true,
       "shortcutName": "PATEEEZ",
       "runAfterFinish": true,
-      "uninstallDisplayName": "PATEEEZ V2.1.1"
+      "uninstallDisplayName": "PATEEEZ V2.2.0"
     }
   }
 }

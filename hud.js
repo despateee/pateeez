@@ -103,6 +103,7 @@
   const btnSfxToggle = document.getElementById('btn-sfx-toggle');
   const btnTtsToggle = document.getElementById('btn-tts-toggle');
   const btnZenToggle = document.getElementById('btn-zen-toggle');
+  const btnGameToggle = document.getElementById('btn-game-toggle');
   const btnHkReset = document.getElementById('btn-hk-reset');
 
   // Multi-Brain Inputs
@@ -211,32 +212,114 @@
   }
 
   // =========================================================================
-  // LIVING STAR-CONSTELLATION BACKDROP FOR COMMAND BAR & EXPANDABLE HUB PANEL
+  // LIVING STAR-WOVEN CONSTELLATION FRAME FOR COMMAND BAR & HUB PANEL
+  // Uses the exact 4-point diamond stars + warm champagne highlights + gossamer
+  // constellation perimeter filaments as the Orb so the whole UI shares 1 DNA!
   // =========================================================================
-  function createConstellationLayer(canvasEl, hostEl, count, linkDist) {
+  function sampleRoundedRectPoint(u, w, h, r, inset) {
+    const x0 = inset, y0 = inset;
+    const rw = Math.max(4, w - inset * 2);
+    const rh = Math.max(4, h - inset * 2);
+    const cr = Math.min(r, rw / 2, rh / 2);
+    const straightX = Math.max(0, rw - 2 * cr);
+    const straightY = Math.max(0, rh - 2 * cr);
+    const arcLen = 0.5 * Math.PI * cr;
+    const perim = 2 * straightX + 2 * straightY + 4 * arcLen;
+    let d = ((u % 1) + 1) % 1 * perim;
+
+    if (d < straightX) return { x: x0 + cr + d, y: y0 };
+    d -= straightX;
+    if (d < arcLen) {
+      const a = -Math.PI / 2 + (d / arcLen) * (Math.PI / 2);
+      return { x: x0 + rw - cr + Math.cos(a) * cr, y: y0 + cr + Math.sin(a) * cr };
+    }
+    d -= arcLen;
+    if (d < straightY) return { x: x0 + rw, y: y0 + cr + d };
+    d -= straightY;
+    if (d < arcLen) {
+      const a = (d / arcLen) * (Math.PI / 2);
+      return { x: x0 + rw - cr + Math.cos(a) * cr, y: y0 + rh - cr + Math.sin(a) * cr };
+    }
+    d -= arcLen;
+    if (d < straightX) return { x: x0 + rw - cr - d, y: y0 + rh };
+    d -= straightX;
+    if (d < arcLen) {
+      const a = Math.PI / 2 + (d / arcLen) * (Math.PI / 2);
+      return { x: x0 + cr + Math.cos(a) * cr, y: y0 + rh - cr + Math.sin(a) * cr };
+    }
+    d -= arcLen;
+    if (d < straightY) return { x: x0, y: y0 + rh - cr - d };
+    d -= straightY;
+    const a = Math.PI + (d / Math.max(0.01, arcLen)) * (Math.PI / 2);
+    return { x: x0 + cr + Math.cos(a) * cr, y: y0 + cr + Math.sin(a) * cr };
+  }
+
+  function drawHudDiamondStar(ctx, x, y, r, flare, alpha, haloRgb) {
+    const hr = r * 3.1;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, hr);
+    g.addColorStop(0, `rgba(255, 255, 255, ${Math.min(1, alpha).toFixed(3)})`);
+    g.addColorStop(0.34, `rgba(${haloRgb}, ${(alpha * 0.56).toFixed(3)})`);
+    g.addColorStop(1, `rgba(${haloRgb}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, hr, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (flare > 2 && alpha > 0.25) {
+      ctx.save();
+      ctx.translate(x, y);
+      for (let k = 0; k < 2; k++) {
+        const len = k === 0 ? flare : flare * 0.82;
+        const sg = ctx.createLinearGradient(-len, 0, len, 0);
+        sg.addColorStop(0, `rgba(${haloRgb}, 0)`);
+        sg.addColorStop(0.5, `rgba(255, 255, 255, ${Math.min(1, alpha).toFixed(3)})`);
+        sg.addColorStop(1, `rgba(${haloRgb}, 0)`);
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.moveTo(-len, 0);
+        ctx.quadraticCurveTo(0, -0.78, len, 0);
+        ctx.quadraticCurveTo(0, 0.78, -len, 0);
+        ctx.fill();
+        ctx.rotate(Math.PI / 2);
+      }
+      ctx.restore();
+    }
+
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, alpha * 1.12).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(0.6, r * 0.72), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function createConstellationLayer(canvasEl, hostEl, rimCount, innerCount, radiusPx, linkDist) {
     if (!canvasEl || !hostEl) return null;
     const ctx = canvasEl.getContext('2d');
-    const stars = Array.from({ length: count }, (_, i) => {
-      // Cluster 40% of stars gracefully near the borders/corners so the frame feels woven from stars!
-      const edgeBias = i < count * 0.42;
-      let rx = ((i * 29 + 11) % 100) / 100;
-      let ry = ((i * 47 + 7) % 100) / 100;
-      if (edgeBias) {
-        const side = i % 4;
-        if (side === 0) ry = 0.04 + (i % 5) * 0.025;
-        else if (side === 1) ry = 0.96 - (i % 5) * 0.025;
-        else if (side === 2) rx = 0.02 + (i % 4) * 0.022;
-        else rx = 0.98 - (i % 4) * 0.022;
-      }
-      const major = i % 7 === 0;
+    const rimStars = Array.from({ length: rimCount }, (_, i) => {
+      const major = i % 9 === 0;
       return {
-        rx,
-        ry,
-        vx: ((i % 7) - 3) * 0.00011,
-        vy: ((i % 5) - 2) * 0.00011,
-        r: major ? 1.85 : i % 3 === 0 ? 1.25 : 0.85,
+        u: i / rimCount,
+        du: (i % 2 === 0 ? 1 : -0.65) * 0.00011,
+        jitter: ((i * 19) % 11 - 5) * 0.55,
+        inset: 5.8 + ((i * 7) % 5) * 1.2,
+        r: major ? 1.72 : i % 3 === 0 ? 1.18 : 0.80,
+        flare: major ? 7.0 : i % 4 === 0 ? 3.8 : 0,
+        warm: i % 7 === 0,
         major,
-        phase: (i * 0.83) % (Math.PI * 2),
+        phase: (i * 0.91) % (Math.PI * 2),
+      };
+    });
+    const innerStars = Array.from({ length: innerCount }, (_, i) => {
+      const major = i % 8 === 0;
+      return {
+        rx: 0.04 + (((i * 31 + 13) % 92) / 100),
+        ry: 0.08 + (((i * 53 + 7) % 84) / 100),
+        vx: ((i % 7) - 3) * 0.00008,
+        vy: ((i % 5) - 2) * 0.00008,
+        r: major ? 1.65 : i % 3 === 0 ? 1.15 : 0.78,
+        flare: major ? 6.6 : 0,
+        warm: i % 6 === 0,
+        major,
+        phase: (i * 1.17) % (Math.PI * 2),
       };
     });
     const ptr = { x: -999, y: -999, active: false };
@@ -249,19 +332,19 @@
     hostEl.addEventListener('mouseleave', () => {
       ptr.active = false;
     });
-    return { canvasEl, hostEl, ctx, stars, linkDist, ptr };
+    return { canvasEl, hostEl, ctx, rimStars, innerStars, radiusPx, linkDist, ptr };
   }
 
   const starLayers = [
-    createConstellationLayer(document.getElementById('bar-stars'), commandBar, 38, 66),
-    createConstellationLayer(document.getElementById('panel-stars'), upperPanel, 64, 88),
+    createConstellationLayer(document.getElementById('bar-stars'), commandBar, 88, 28, 30, 56),
+    createConstellationLayer(document.getElementById('panel-stars'), upperPanel, 128, 48, 22, 74),
   ].filter(Boolean);
 
   function renderHudConstellations(ts) {
     requestAnimationFrame(renderHudConstellations);
     if (document.hidden) return;
-    const t = ts * 0.0014;
-    const speedBoost = busy ? 2.4 : 1.0;
+    const t = ts * 0.0015;
+    const speedBoost = busy ? 2.5 : 1.0;
 
     for (const layer of starLayers) {
       const w = Math.floor(layer.hostEl.clientWidth || 0);
@@ -273,9 +356,59 @@
       }
       const ctx = layer.ctx;
       ctx.clearRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'lighter';
 
-      const pts = [];
-      for (const s of layer.stars) {
+      const rimPts = [];
+      for (const s of layer.rimStars) {
+        s.u = (s.u + s.du * speedBoost + 1) % 1;
+        const base = sampleRoundedRectPoint(s.u, w, h, layer.radiusPx, s.inset);
+        let px = base.x + Math.sin(t * 1.4 + s.phase) * s.jitter * 0.45;
+        let py = base.y + Math.cos(t * 1.3 + s.phase) * s.jitter * 0.45;
+        let boost = 0;
+        if (layer.ptr.active) {
+          const dx = px - layer.ptr.x;
+          const dy = py - layer.ptr.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 76 && dist > 1) {
+            const k = 1 - dist / 76;
+            px += (dx / dist) * k * 5.2;
+            py += (dy / dist) * k * 5.2;
+            boost = k * 0.55;
+          }
+        }
+        const twinkle = 0.42 + 0.52 * (0.5 + 0.5 * Math.sin(t * (busy ? 3.5 : 1.9) + s.phase));
+        rimPts.push({
+          x: px,
+          y: py,
+          r: s.r * (1 + boost * 0.35),
+          flare: s.flare * (1 + boost * 0.55),
+          warm: s.warm,
+          major: s.major,
+          a: Math.min(1, twinkle + boost),
+        });
+      }
+
+      // Delicate gossamer constellation threads weaving the rim stars together
+      ctx.lineWidth = 0.62;
+      const rimMaxD2 = 34 * 34;
+      for (let i = 0; i < rimPts.length; i++) {
+        const a = rimPts[i];
+        for (let step = 1; step <= 3; step++) {
+          const b = rimPts[(i + step) % rimPts.length];
+          const d2 = (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+          if (d2 < rimMaxD2) {
+            const al = (1 - d2 / rimMaxD2) * (busy ? 0.38 : 0.24);
+            ctx.strokeStyle = `rgba(${hudAccentRgb}, ${al.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      const innerPts = [];
+      for (const s of layer.innerStars) {
         s.rx = (s.rx + s.vx * speedBoost + 1) % 1;
         s.ry = (s.ry + s.vy * speedBoost + 1) % 1;
         let px = s.rx * w;
@@ -285,54 +418,47 @@
           const dx = layer.ptr.x - px;
           const dy = layer.ptr.y - py;
           const dist = Math.hypot(dx, dy);
-          if (dist < 95 && dist > 1) {
-            const pull = (1 - dist / 95);
-            px += dx * pull * 0.14;
-            py += dy * pull * 0.14;
-            boost = pull * 0.55;
+          if (dist < 90 && dist > 1) {
+            const pull = 1 - dist / 90;
+            px += dx * pull * 0.12;
+            py += dy * pull * 0.12;
+            boost = pull * 0.45;
           }
         }
-        const twinkle = 0.34 + 0.52 * (0.5 + 0.5 * Math.sin(t * (busy ? 3.2 : 1.7) + s.phase));
-        pts.push({ x: px, y: py, r: s.r * (1 + boost * 0.45), major: s.major, a: Math.min(1, twinkle + boost) });
+        const twinkle = 0.24 + 0.44 * (0.5 + 0.5 * Math.sin(t * 1.6 + s.phase));
+        innerPts.push({
+          x: px,
+          y: py,
+          r: s.r * (1 + boost * 0.3),
+          flare: s.flare * (1 + boost * 0.4),
+          warm: s.warm,
+          major: s.major,
+          a: Math.min(0.95, twinkle + boost),
+        });
       }
 
       const maxD2 = layer.linkDist * layer.linkDist;
-      ctx.lineWidth = 0.72;
-      for (let i = 0; i < pts.length; i++) {
-        for (let j = i + 1; j < pts.length; j++) {
-          const d2 = (pts[i].x - pts[j].x) ** 2 + (pts[i].y - pts[j].y) ** 2;
+      for (let i = 0; i < innerPts.length; i++) {
+        for (let j = i + 1; j < innerPts.length; j++) {
+          const d2 = (innerPts[i].x - innerPts[j].x) ** 2 + (innerPts[i].y - innerPts[j].y) ** 2;
           if (d2 < maxD2) {
-            const al = (1 - d2 / maxD2) * (busy ? 0.42 : 0.28);
+            const al = (1 - d2 / maxD2) * (busy ? 0.26 : 0.15);
             ctx.strokeStyle = `rgba(${hudAccentRgb}, ${al.toFixed(3)})`;
             ctx.beginPath();
-            ctx.moveTo(pts[i].x, pts[i].y);
-            ctx.lineTo(pts[j].x, pts[j].y);
+            ctx.moveTo(innerPts[i].x, innerPts[i].y);
+            ctx.lineTo(innerPts[j].x, innerPts[j].y);
             ctx.stroke();
           }
         }
       }
 
-      for (const p of pts) {
-        const glowR = p.r * 3.4;
-        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowR);
-        g.addColorStop(0, `rgba(255, 255, 255, ${(p.a * 0.92).toFixed(3)})`);
-        g.addColorStop(0.42, `rgba(${hudAccentRgb}, ${(p.a * 0.45).toFixed(3)})`);
-        g.addColorStop(1, `rgba(${hudAccentRgb}, 0)`);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (p.major) {
-          const fl = 6.2;
-          ctx.strokeStyle = `rgba(255, 255, 255, ${(p.a * 0.78).toFixed(3)})`;
-          ctx.lineWidth = 0.85;
-          ctx.beginPath();
-          ctx.moveTo(p.x - fl, p.y); ctx.lineTo(p.x + fl, p.y);
-          ctx.moveTo(p.x, p.y - fl); ctx.lineTo(p.x, p.y + fl);
-          ctx.stroke();
-        }
+      for (const p of innerPts) {
+        drawHudDiamondStar(ctx, p.x, p.y, p.r, p.flare, p.a * 0.78, p.warm ? '254, 240, 200' : hudAccentRgb);
       }
+      for (const p of rimPts) {
+        drawHudDiamondStar(ctx, p.x, p.y, p.r, p.flare, p.a, p.warm ? '254, 240, 200' : hudAccentRgb);
+      }
+      ctx.globalCompositeOperation = 'source-over';
     }
   }
   requestAnimationFrame(renderHudConstellations);
@@ -548,6 +674,9 @@
     } else if (it.action === 'toggle_zen') {
       cmdInput.value = '';
       if (window.pateeez.toggleZenManual) await window.pateeez.toggleZenManual();
+    } else if (it.action === 'review_match') {
+      cmdInput.value = '';
+      if (window.pateeez.reviewMatch) await window.pateeez.reviewMatch({});
     } else if (it.action === 'new_chat') {
       cmdInput.value = '';
       const data = await window.pateeez.newSession();
@@ -1344,11 +1473,13 @@
     const sfxOn = currentConfig.sfxEnabled !== false;
     const ttsOn = Boolean(currentConfig.autoSpeak);
     const zenOn = currentConfig.zenFullscreen !== false;
+    const gameOn = currentConfig.gameCoachEnabled !== false;
     const onTxt = tr('on');
     const offTxt = tr('off');
     if (btnSfxToggle) { btnSfxToggle.classList.toggle('on', sfxOn); btnSfxToggle.textContent = sfxOn ? onTxt : offTxt; }
     if (btnTtsToggle) { btnTtsToggle.classList.toggle('on', ttsOn); btnTtsToggle.textContent = ttsOn ? onTxt : offTxt; }
     if (btnZenToggle) { btnZenToggle.classList.toggle('on', zenOn); btnZenToggle.textContent = zenOn ? onTxt : offTxt; }
+    if (btnGameToggle) { btnGameToggle.classList.toggle('on', gameOn); btnGameToggle.textContent = gameOn ? onTxt : offTxt; }
     const newsOn = Boolean(currentProfile.aiNewsEnabled);
     if (btnAiNews) { btnAiNews.classList.toggle('on', newsOn); btnAiNews.textContent = newsOn ? onTxt : offTxt; }
     const launchOn = currentConfig.autoLaunch !== false;
@@ -1376,6 +1507,13 @@
       currentConfig.zenFullscreen = currentConfig.zenFullscreen === false;
       syncSmartToggles();
       await window.pateeez.saveConfig({ zenFullscreen: currentConfig.zenFullscreen });
+    });
+  }
+  if (btnGameToggle) {
+    btnGameToggle.addEventListener('click', async () => {
+      currentConfig.gameCoachEnabled = currentConfig.gameCoachEnabled === false;
+      syncSmartToggles();
+      await window.pateeez.saveConfig({ gameCoachEnabled: currentConfig.gameCoachEnabled });
     });
   }
 
@@ -2181,6 +2319,11 @@
     if (!ctx && rawTyped.toLowerCase() === '/clear') {
       cmdInput.value = '';
       chatStream.innerHTML = '';
+      return;
+    }
+    if (!ctx && rawTyped.toLowerCase() === '/match') {
+      cmdInput.value = '';
+      if (window.pateeez.reviewMatch) await window.pateeez.reviewMatch({});
       return;
     }
 

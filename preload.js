@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   updateHotkeys: (hotkeys) => ipcRenderer.invoke('hud:update-hotkeys', hotkeys),
   checkUpdate: () => ipcRenderer.invoke('hud:check-update'),
   toggleZenManual: () => ipcRenderer.invoke('hud:toggle-zen'),
+  reviewMatch: (payload) => ipcRenderer.invoke('hud:review-match', payload),
   getStatus: () => ipcRenderer.invoke('hud:get-status'),
   saveConfig: (partial) => ipcRenderer.invoke('hud:save-config', partial),
   saveProfile: (updates) => ipcRenderer.invoke('hud:save-profile', updates),

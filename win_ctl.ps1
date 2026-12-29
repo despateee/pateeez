@@ -11,6 +11,8 @@
 #   MEDIA_KEY <vk> <count>          -> send media/volume key -> "OK"
 #   HARDEN <hwnd1,hwnd2,...>        -> enforce WS_POPUP + WS_EX_TOOLWINDOW + WS_EX_TOPMOST + disable Win11 rounding -> "OK"
 #   TOPMOST <hwnd1,hwnd2,...>       -> silent SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE) -> "OK"
+#   MOUSE_BTN                       -> "OK <bitmask: 0=none, 1=L, 2=R, 3=both>"
+#   OCR_FILE <imgPath>              -> "OK <single-line local Windows.Media.Ocr text>"
 #   QUIT
 $ErrorActionPreference = "Stop"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -193,8 +195,64 @@ public class PtzWinBridge {
       if (n > 1) Thread.Sleep(12);
     }
   }
+
+  public static int MouseButtonsState() {
+    int mask = 0;
+    if ((GetAsyncKeyState(0x01) & 0x8000) != 0) mask |= 1;
+    if ((GetAsyncKeyState(0x02) & 0x8000) != 0) mask |= 2;
+    return mask;
+  }
 }
 "@
+
+$script:OcrEngine = $null
+$script:OcrInitTried = $false
+
+function Await-WinRtOp($winRtOp, [Type]$resultType) {
+  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+  })[0]
+  $netTask = $asTaskGeneric.MakeGenericMethod($resultType).Invoke($null, @($winRtOp))
+  $netTask.Wait(4500) | Out-Null
+  return $netTask.Result
+}
+
+function Read-OcrFromFile([string]$imgPath) {
+  if ([string]::IsNullOrWhiteSpace($imgPath) -or -not (Test-Path -LiteralPath $imgPath)) { return "" }
+  $fullPath = [System.IO.Path]::GetFullPath($imgPath)
+  try {
+    if (-not $script:OcrInitTried) {
+      $script:OcrInitTried = $true
+      Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null
+      [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime] | Out-Null
+      [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime] | Out-Null
+      [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime] | Out-Null
+      $script:OcrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+      if ($null -eq $script:OcrEngine) {
+        $langs = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages
+        if ($langs.Count -gt 0) { $script:OcrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($langs[0]) }
+      }
+    }
+    if ($null -eq $script:OcrEngine) { return "" }
+    $sf = Await-WinRtOp ([Windows.Storage.StorageFile]::GetFileFromPathAsync($fullPath)) ([Windows.Storage.StorageFile])
+    $stream = Await-WinRtOp ($sf.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    try {
+      $decoder = Await-WinRtOp ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+      $bmp = Await-WinRtOp ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+      try {
+        $res = Await-WinRtOp ($script:OcrEngine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+        $txt = if ($res -and $res.Text) { $res.Text } else { "" }
+        return ($txt -replace "[\r\n\t]+", " ").Trim()
+      } finally {
+        if ($bmp) { $bmp.Dispose() }
+      }
+    } finally {
+      if ($stream) { $stream.Dispose() }
+    }
+  } catch {
+    return ""
+  }
+}
 
 function Reply([string]$text) { [Console]::Out.WriteLine($text); [Console]::Out.Flush() }
 function Hwnd([string]$text) { return [IntPtr][int64]$text }
@@ -317,6 +375,13 @@ while ($true) {
           if ($trim -match '^\d+$') { [PtzWinBridge]::EnsureTopmost([int64]$trim) }
         }
         Reply "OK"
+      }
+      "MOUSE_BTN" {
+        Reply ("OK " + [PtzWinBridge]::MouseButtonsState())
+      }
+      "OCR_FILE" {
+        $txt = Read-OcrFromFile $f[1]
+        Reply ("OK " + $txt)
       }
       "QUIT" { Reply "OK"; exit 0 }
       default { Reply ("ERR invalid command: " + $f[0]) }

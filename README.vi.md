@@ -11,7 +11,7 @@
 [**🇬🇧 English**](./README.md) · [**🇻🇳 Tiếng Việt**](./README.vi.md) · [**⬇️ Tải Bộ Cài `.exe` Mới Nhất**](https://github.com/despateee/pateeez/releases/latest)
 
 [![Platform](https://img.shields.io/badge/Hệ%20điều%20hành-Windows%2010%20%2F%2011-0078D6?style=flat-square&logo=windows)](https://github.com/despateee/pateeez/releases)
-[![Version](https://img.shields.io/badge/Phiên%20bản-v2.1.0-38bdf8?style=flat-square)](https://github.com/despateee/pateeez/releases)
+[![Version](https://img.shields.io/badge/Phiên%20bản-v2.2.0-38bdf8?style=flat-square)](https://github.com/despateee/pateeez/releases)
 [![License: MIT](https://img.shields.io/badge/Giấy%20phép-MIT-34d399?style=flat-square)](./LICENSE)
 
 </div>
@@ -22,7 +22,8 @@
 
 Thay vì nằm chết cứng trong một tab trình duyệt nặng nề, **PATEEEZ** sống trực tiếp ngay trên màn hình Windows của bạn dưới hình hài **240 hạt sao phát sáng không viền** kết hợp giao diện kính mờ VisionOS Smoked Liquid Glass:
 
-- **Vật Lý Tự Né Chuột & Ném Bật Cạnh Màn Hình**: Tự động lướt né khỏi vùng bạn đang vẽ AutoCAD, dựng SketchUp hay gõ code; tự mờ xuống `18%` (**Ghost Zen Mode**) khi bạn mở phim hoặc chơi game Fullscreen.
+- **✨ Giao Diện Kính Mờ Dệt Sao Đồng Bộ Quả Cầu & Click Ngoài Là Tắt**: Toàn bộ thanh hỏi, bảng điều khiển và bong bóng nhắc nhở tự động đều trong suốt xuyên thấu với viền dệt từ hàng trăm hạt sao 4 cánh y hệt quả cầu, nằm gọn mép màn hình không chắn việc và tắt ngay lập tức khi bạn bấm chuột ra chỗ khác.
+- **🎮 Chế Độ Chơi Game Tàng Hình & Đánh Giá Trận Đấu Không Lặp Lại (`/match`)**: Tự ẩn hoàn toàn khi bạn vào trận (LMHT, VALORANT, CS2, Dota 2, PUBG, FC Online...) để không bao giờ nhảy vào màn hình game; kết trận tự nhận diện Thắng/Thua qua Windows OCR cục bộ + Riot Live API để chúc mừng & đánh giá bảng điểm thật với 12 góc bình luận xoay vòng không bao giờ lặp lại!
 - **⚡ `Alt + Q` — Dịch Tức Thì `0.3 Giây` (Zero-Click Hybrid)**: Bôi đen bất kỳ đoạn chữ nào trên Chrome, PDF, Word, Zalo, AutoCAD rồi bấm `Alt + Q`:
   - **Tầng 1 (`~0.3s`, 0đ):** Bật ngay bong bóng dịch cạnh con trỏ chuột (tiếng nước ngoài → Tiếng Việt; Tiếng Việt → Tiếng Anh) kèm nút **`Dán vào App`**, **`🔊 Nghe`** mà không cần bấm thêm!
   - **Tầng 2 (`✨ AI Sâu`):** Bấm 1 chạm ngay trên bong bóng để nhờ AI trau chuốt văn phong mượt mà, tóm tắt hoặc viết câu trả lời hộ.
@@ -57,7 +58,7 @@ Thay vì nằm chết cứng trong một tab trình duyệt nặng nề, **PATEE
 ## 🚀 Cài Đặt Nhanh
 
 ### Cách 1 — Tải Bộ Cài `.exe` (Dành cho mọi người dùng Windows)
-1. Tải **`PATEEEZ-Setup-2.1.0.exe`** tại mục [**Releases**](https://github.com/despateee/pateeez/releases/latest).
+1. Tải **`PATEEEZ-Setup-2.2.0.exe`** tại mục [**Releases**](https://github.com/despateee/pateeez/releases/latest).
 2. Mở file cài đặt → Quả cầu sao PATEEEZ sẽ xuất hiện ngay ở góc màn hình, tự tạo biểu tượng Desktop và tùy chọn khởi động cùng Windows.
 
 ### Cách 2 — Chạy & Đóng Gói Từ Mã Nguồn (Dành cho Lập trình viên)

@@ -40,6 +40,12 @@ const {
   autoExtractMemoryFacts,
 } = require('./actions_engine');
 const { GITHUB_REPO, GITHUB_URL, normalizeLang } = require('./i18n');
+const {
+  classifyGameForeground,
+  detectOutcomeFromOcr,
+  fetchLolLiveStats,
+  GameCoachManager,
+} = require('./game_coach');
 
 // Prevent multiple instances
 const gotLock = app.requestSingleInstanceLock();
@@ -99,6 +105,7 @@ let GEMINI_PROFILE_DIR = '';
 let SCREEN_TMP_DIR = '';
 let MEMORY_VAULT_DIR = '';
 let SKILLS_VAULT_DIR = '';
+let GAME_HISTORY_PATH = '';
 
 let orbWin = null;
 let toastWin = null;
@@ -108,6 +115,9 @@ let tray = null;
 let loopTimer = null;
 let toastHideTimer = null;
 let toastRevealTimer = null;
+let toastClickWatcher = null;
+let toastShownAt = 0;
+let prevMouseMask = 0;
 let returnCornerTimer = null;
 let proactive = null;
 let aiNews = null;
@@ -117,6 +127,13 @@ let timerManager = null;
 let actionRouter = null;
 let memoryVault = null;
 let skillsVault = null;
+let gameCoach = null;
+
+let isInGame = false;
+let activeGameSession = null;
+let gameExitGraceTimer = null;
+let lastMatchCelebratedAt = 0;
+let matchReviewBusy = false;
 
 let virtualBounds = { x: 0, y: 0, width: 1920, height: 1040, displays: [] };
 let orbPos = { x: 1790, y: 920 };
@@ -168,6 +185,7 @@ function initPaths() {
   SCREEN_TMP_DIR = path.join(USER_DATA, 'tmp_screens');
   MEMORY_VAULT_DIR = path.join(USER_DATA, 'Memory');
   SKILLS_VAULT_DIR = path.join(USER_DATA, 'Skills');
+  GAME_HISTORY_PATH = path.join(USER_DATA, 'game_history.json');
   fs.mkdirSync(SCREEN_TMP_DIR, { recursive: true });
   fs.mkdirSync(MEMORY_VAULT_DIR, { recursive: true });
   fs.mkdirSync(SKILLS_VAULT_DIR, { recursive: true });
@@ -419,6 +437,7 @@ function loadConfig() {
     sfxEnabled: true,
     autoSpeak: false,
     zenFullscreen: true,
+    gameCoachEnabled: true,
     orbScale: 1.0,
     scatterStrength: 1.0,
     autoMood: true,
@@ -1451,6 +1470,7 @@ function setOrbPosition(cx, cy) {
 
 function reassertTopmostWindows() {
   if (process.platform !== 'win32') return;
+  if (isInGame && !isHudOpen) return;
   const wins = [];
   if (orbWin && !orbWin.isDestroyed() && orbWin.isVisible()) {
     try { orbWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
@@ -1619,6 +1639,68 @@ function computeRightMiddleDockPos() {
   };
 }
 
+function computeSafeEdgeDockPos() {
+  const pt = screen.getCursorScreenPoint();
+  const disp = screen.getDisplayNearestPoint(pt) || screen.getPrimaryDisplay();
+  const wa = disp.workArea;
+  // Dock quietly at the right screen edge away from the user's cursor vertical half (never blocks center workspace!)
+  const cursorInLowerHalf = pt.y > wa.y + wa.height * 0.52;
+  return {
+    x: wa.x + wa.width - 102,
+    y: cursorInLowerHalf ? wa.y + 136 : wa.y + wa.height - 136,
+  };
+}
+
+function isPointInsideWin(win, pt, pad = 6) {
+  if (!win || win.isDestroyed() || !win.isVisible()) return false;
+  try {
+    const b = win.getBounds();
+    return pt.x >= b.x - pad && pt.x <= b.x + b.width + pad && pt.y >= b.y - pad && pt.y <= b.y + b.height + pad;
+  } catch (_) {
+    return false;
+  }
+}
+
+function stopToastClickAwayWatcher() {
+  if (toastClickWatcher) {
+    clearInterval(toastClickWatcher);
+    toastClickWatcher = null;
+  }
+  prevMouseMask = 0;
+}
+
+function startToastClickAwayWatcher() {
+  stopToastClickAwayWatcher();
+  if (process.platform !== 'win32' || !winDaemon) return;
+  toastShownAt = Date.now();
+  prevMouseMask = 0;
+  let busyPoll = false;
+  toastClickWatcher = setInterval(async () => {
+    if (!isToastVisible || !toastWin || toastWin.isDestroyed()) {
+      stopToastClickAwayWatcher();
+      return;
+    }
+    if (busyPoll || Date.now() - toastShownAt < 380) return;
+    busyPoll = true;
+    try {
+      const mask = await winDaemon.getMouseButtons();
+      if (mask !== 0 && prevMouseMask === 0) {
+        const pt = screen.getCursorScreenPoint();
+        const hitToast = isPointInsideWin(toastWin, pt, 4);
+        const hitOrb = isPointInsideWin(orbWin, pt, 4);
+        const hitHud = isHudOpen && isPointInsideWin(hudWin, pt, 4);
+        if (!hitToast && !hitOrb && !hitHud) {
+          hideWhisperToast(false);
+        }
+      }
+      prevMouseMask = mask;
+    } catch (_) {
+    } finally {
+      busyPoll = false;
+    }
+  }, 70);
+}
+
 function computeSpeechBubblePos(w, h, refCenter = orbPos) {
   const disp = screen.getDisplayNearestPoint({ x: Math.round(refCenter.x), y: Math.round(refCenter.y) }) || screen.getPrimaryDisplay();
   const wa = disp.workArea;
@@ -1645,6 +1727,8 @@ function showWhisperToast({
   url = '',
   urlLabel = '',
   proactiveFlag = false,
+  compact = false,
+  isGameReview = false,
   isAnswer = false,
   isInstantTranslate = false,
   ttsLang = '',
@@ -1652,10 +1736,12 @@ function showWhisperToast({
   speakNow = false,
   allowOverBar = false,
   parkRightMiddle = false,
+  dockSideEdge = false,
   durationMs = 11000,
-  approachCursor = true,
+  approachCursor = false,
 }) {
   if (!toastWin || toastWin.isDestroyed()) return;
+  if (isInGame && !isGameReview && !isAnswer) return;
   if (isHudOpen && !allowOverBar && !['bar', 'bar_ctx'].includes(currentHudMode)) return;
   clearTimeout(toastHideTimer);
   clearTimeout(toastRevealTimer);
@@ -1663,14 +1749,20 @@ function showWhisperToast({
 
   const intervalSec = proactive?.profile?.talkIntervalSec || 300;
   const effDuration =
-    isAnswer || streaming
+    isAnswer || isGameReview || streaming
       ? durationMs
       : intervalSec <= 15
       ? Math.max(3600, Math.min(durationMs, intervalSec * 820))
       : durationMs;
 
   let anchorRef = { x: orbPos.x, y: orbPos.y };
-  if (parkRightMiddle && !isDragging) {
+  if (dockSideEdge && !isDragging) {
+    anchorRef = computeSafeEdgeDockPos();
+    orbTarget.x = anchorRef.x;
+    orbTarget.y = anchorRef.y;
+    isThrown = false;
+    fastFlyUntil = Date.now() + 1400;
+  } else if (parkRightMiddle && !isDragging) {
     anchorRef = computeRightMiddleDockPos();
     orbTarget.x = anchorRef.x;
     orbTarget.y = anchorRef.y;
@@ -1697,6 +1789,8 @@ function showWhisperToast({
     urlLabel,
     tailSide: pos.tailSide,
     proactive: proactiveFlag,
+    compact,
+    isGameReview,
     isAnswer,
     isInstantTranslate,
     ttsLang,
@@ -1706,17 +1800,18 @@ function showWhisperToast({
   });
 
   const revealDelay =
-    (parkRightMiddle || approachCursor) && Math.hypot(anchorRef.x - orbPos.x, anchorRef.y - orbPos.y) > 90 ? 170 : 0;
+    (dockSideEdge || parkRightMiddle || approachCursor) && Math.hypot(anchorRef.x - orbPos.x, anchorRef.y - orbPos.y) > 90 ? 170 : 0;
   toastRevealTimer = setTimeout(() => {
     if (!toastWin || toastWin.isDestroyed()) return;
     if (isHudOpen && !allowOverBar && !['bar', 'bar_ctx'].includes(currentHudMode)) return;
     toastWin.showInactive();
+    startToastClickAwayWatcher();
     reassertTopmostWindows();
   }, revealDelay);
 
   if (effDuration > 0 && !streaming) {
     toastHideTimer = setTimeout(
-      () => hideWhisperToast(intervalSec > 20 && !parkRightMiddle),
+      () => hideWhisperToast(intervalSec > 20 && !parkRightMiddle && !dockSideEdge),
       effDuration + revealDelay
     );
   }
@@ -1725,6 +1820,7 @@ function showWhisperToast({
 function hideWhisperToast(glideBackToCorner = false) {
   clearTimeout(toastHideTimer);
   clearTimeout(toastRevealTimer);
+  stopToastClickAwayWatcher();
   isToastVisible = false;
   speechHoldUntil = 0;
   if (toastWin && !toastWin.isDestroyed()) toastWin.hide();
@@ -2723,14 +2819,14 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
   hideWhisperToast(false);
   speechHoldUntil = Date.now() + 180000;
 
-  let streamStartedInBubble = false;
   let lastStreamPush = 0;
 
+  // V2.2: Express working state purely via Orb animations while answering;
+  // NEVER show speech bubble (toastWin) until the final complete answer is ready!
   const handlePartial = (partialRaw) => {
     const stripped = extractAndStripAiMemory(String(partialRaw || '').replace(/\[TIMER\s*:[^\]]*\]?/gi, '')).cleanText;
     const cleanPartial = stripped.trim();
     if (!cleanPartial || cleanPartial.length < 6) return;
-    // Never pop up transient Gemini image-generation status banners like "Đang tạo hình ảnh cho bạn bằng Nano Banana 3"
     if (
       /^(?:đang tạo hình ảnh|đang vẽ|creating.*image|generating.*image|loading.*image|đang tư duy|thinking)/i.test(cleanPartial) ||
       (/nano banana|imagen/i.test(cleanPartial) && cleanPartial.length < 130)
@@ -2743,38 +2839,6 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
 
     if (hudWin && !hudWin.isDestroyed()) {
       hudWin.webContents.send('hud:stream-chunk', { text: cleanPartial });
-    }
-
-    if (bubbleReply && !orbMediaOpen) {
-      const latestProf = proactive ? proactive.loadProfile() : {};
-      const latestId = getIdentity(latestProf);
-      const latestPLabel = getPersonaDisplayLabel(latestProf.persona, latestId.lang).toUpperCase();
-      const badge = `${latestId.botUpper} · ${latestPLabel}`;
-
-      if (!streamStartedInBubble) {
-        streamStartedInBubble = true;
-        sendOrbState('spark', { durationMs: 0, burst: true });
-        showWhisperToast({
-          text: cleanPartial,
-          state: 'spark',
-          badge,
-          isAnswer: true,
-          streaming: true,
-          allowOverBar: true,
-          parkRightMiddle: false,
-          durationMs: 0,
-          approachCursor: false,
-        });
-      } else if (toastWin && !toastWin.isDestroyed()) {
-        toastWin.webContents.send('toast:stream', {
-          text: cleanPartial,
-          state: 'spark',
-          badge,
-          isAnswer: true,
-          lang: latestId.lang,
-          streaming: true,
-        });
-      }
     }
   };
 
@@ -2805,32 +2869,19 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
         const latestPLabel = getPersonaDisplayLabel(latestProf.persona, latestId.lang).toUpperCase();
         const badge = `${latestId.botUpper} · ${latestPLabel}`;
 
-        if (streamStartedInBubble && toastWin && !toastWin.isDestroyed()) {
-          toastWin.webContents.send('toast:stream', {
-            text: res.reply,
-            state: res.state || 'smile',
-            badge,
-            isAnswer: true,
-            lang: latestId.lang,
-            streaming: false,
-            speakNow: true,
-          });
-          clearTimeout(toastHideTimer);
-          toastHideTimer = setTimeout(() => hideWhisperToast(true), 34000);
-        } else {
-          showWhisperToast({
-            text: res.reply,
-            state: res.state || 'smile',
-            badge,
-            isAnswer: true,
-            streaming: false,
-            speakNow: true,
-            allowOverBar: true,
-            parkRightMiddle: false,
-            durationMs: 34000,
-            approachCursor: false,
-          });
-        }
+        showWhisperToast({
+          text: res.reply,
+          state: res.state || 'smile',
+          badge,
+          isAnswer: true,
+          streaming: false,
+          speakNow: true,
+          allowOverBar: true,
+          parkRightMiddle: false,
+          dockSideEdge: false,
+          durationMs: 34000,
+          approachCursor: false,
+        });
       }
     }
     return res;
@@ -2853,6 +2904,336 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
     isBusyThinking = false;
     if (!isToastVisible && !orbMediaOpen) speechHoldUntil = 0;
   }
+});
+
+// =========================================================================
+// GAMING STEALTH MODE & NON-REPEATING POST-MATCH VICTORY/DEFEAT EVALUATOR
+// =========================================================================
+async function runPostMatchEvaluation({
+  gameName = 'Game',
+  outcome = null,
+  durationMin = 0,
+  statsSummary = '',
+  ocrSnippet = '',
+  screenshotPath = '',
+  manual = false,
+} = {}) {
+  if (!gameCoach || matchReviewBusy) return { ok: false };
+  if (!manual && Date.now() - lastMatchCelebratedAt < 120000) return { ok: false };
+  matchReviewBusy = true;
+  if (!manual) lastMatchCelebratedAt = Date.now();
+
+  const prof = proactive ? proactive.loadProfile() : {};
+  const id = getIdentity(prof);
+  const isEn = id.lang === 'en';
+  const cfg = loadConfig();
+  const mode = getEffectiveBrainMode(cfg);
+  const angle = gameCoach.pickFreshAngle();
+
+  try {
+    let shotPath = screenshotPath;
+    let ocrTxt = ocrSnippet;
+    let finalOutcome = outcome;
+
+    if (!shotPath && manual) {
+      const shot = await captureScreenJpeg(1280, 720, false);
+      if (shot?.filePath) {
+        shotPath = shot.filePath;
+        if (!ocrTxt && winDaemon) {
+          ocrTxt = await winDaemon.ocrFile(shotPath).catch(() => '');
+        }
+      }
+    }
+    if (!finalOutcome && ocrTxt) {
+      const parsed = detectOutcomeFromOcr(ocrTxt);
+      if (parsed.outcome) finalOutcome = parsed.outcome;
+    }
+
+    // Bring orb smoothly back on the quiet side edge (NEVER center screen!)
+    if (orbWin && !orbWin.isDestroyed() && !orbWin.isVisible()) {
+      const dock = computeSafeEdgeDockPos();
+      orbPos.x = dock.x;
+      orbPos.y = dock.y;
+      orbTarget.x = dock.x;
+      orbTarget.y = dock.y;
+      setOrbPosition(orbPos.x, orbPos.y);
+      orbWin.showInactive();
+    }
+    sendOrbState('thinking', { durationMs: 0, burst: true });
+
+    let reply = '';
+    const prompt = gameCoach.buildMatchReviewPrompt({
+      gameName,
+      outcome: finalOutcome,
+      durationMin,
+      statsSummary,
+      ocrSnippet: ocrTxt,
+      profile: prof,
+      angle,
+    });
+
+    const attach = shotPath && fs.existsSync(shotPath) ? [shotPath] : [];
+    const screenObj = attach.length ? { filePath: attach[0] } : null;
+
+    if (!isBusyThinking) {
+      try {
+        if (mode === 'ollama') {
+          reply = await askLocalOllamaStream({
+            baseUrl: cfg.ollamaUrl || 'http://127.0.0.1:11434',
+            modelId: cfg.ollamaModel || '',
+            systemPrefix: '',
+            userText: prompt,
+            screenObj,
+            attachments: attach,
+          });
+        } else if (mode === 'api') {
+          const prov = cfg.apiProvider || 'gemini';
+          if (prov === 'gemini' && cfg.geminiApiKey && cfg.geminiApiKey.trim().length > 12) {
+            reply = await askGeminiApiStream(cfg.geminiApiKey.trim(), '', prompt, screenObj, attach, cfg.apiModel || 'gemini-2.5-flash');
+          } else if ((cfg.openaiApiKey && cfg.openaiApiKey.trim().length > 6) || cfg.apiBaseUrl) {
+            const endpoint = resolveOpenAiEndpoint(prov, cfg.apiBaseUrl);
+            reply = await askOpenAiCompatStream({
+              endpoint,
+              apiKey: cfg.openaiApiKey || '',
+              modelId: cfg.apiModel || 'gpt-4o-mini',
+              systemPrefix: '',
+              userText: prompt,
+              screenObj,
+              attachments: attach,
+            });
+          }
+        } else if (geminiBrowser) {
+          const st = await geminiBrowser.status().catch(() => ({ ready: false }));
+          if (st?.ready) {
+            const res = await geminiBrowser.sendAndWait(prompt, {
+              attachments: attach,
+              expectImage: false,
+              timeoutMs: 45000,
+            });
+            if (res?.ok && res.reply) reply = String(res.reply).trim();
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (reply) {
+      reply = extractAndStripAiMemory(reply).cleanText;
+    }
+    if (!reply || reply.length < 14) {
+      reply = gameCoach.pickNonRepeatingFallback({
+        gameName,
+        outcome: finalOutcome,
+        durationMin,
+        statsSummary,
+        profile: prof,
+      });
+    }
+
+    // Refine outcome tag if AI deduced win/loss directly from the scoreboard image
+    if (!finalOutcome) {
+      if (/\b(victory|win|won|chiến thắng|thắng|nâng cúp|mvp)\b/i.test(reply)) finalOutcome = 'win';
+      else if (/\b(defeat|loss|lost|thất bại|thua|lật kèo|phục thù)\b/i.test(reply)) finalOutcome = 'loss';
+    }
+
+    gameCoach.recordCelebration({
+      game: gameName,
+      outcome: finalOutcome || 'done',
+      durationMin,
+      statsSummary,
+      angle,
+      reply,
+    });
+
+    const mood = finalOutcome === 'win' ? 'crown' : finalOutcome === 'loss' ? 'love' : 'proud';
+    const badgeTag =
+      finalOutcome === 'win'
+        ? isEn ? '🏆 VICTORY REVIEW' : '🏆 CHÚC MỪNG CHIẾN THẮNG'
+        : finalOutcome === 'loss'
+        ? isEn ? '⚔️ POST-MATCH DEBRIEF' : '⚔️ ĐÁNH GIÁ & CỔ VŨ'
+        : isEn ? '🎮 MATCH COACH' : '🎮 ĐÁNH GIÁ TRẬN ĐẤU';
+
+    sendOrbState(mood, { durationMs: 11000, burst: true });
+    sendOrbSfx(finalOutcome === 'win' ? 'bloom' : 'summon');
+    showWhisperToast({
+      text: reply,
+      state: mood,
+      badge: `${id.botUpper} · ${badgeTag}`,
+      isAnswer: true,
+      isGameReview: true,
+      speakNow: Boolean(cfg.autoSpeak),
+      allowOverBar: true,
+      dockSideEdge: true,
+      approachCursor: false,
+      durationMs: 28000,
+    });
+    return { ok: true, outcome: finalOutcome, reply };
+  } finally {
+    matchReviewBusy = false;
+  }
+}
+
+async function handleGameMonitorTick(fg) {
+  const cfgNow = loadConfig();
+  if (cfgNow.gameCoachEnabled === false) {
+    if (isInGame) {
+      isInGame = false;
+      if (orbWin && !orbWin.isDestroyed() && !orbWin.isVisible()) orbWin.showInactive();
+    }
+    return;
+  }
+
+  const gInfo = classifyGameForeground(fg);
+  const now = Date.now();
+
+  if (gInfo.isGame) {
+    clearTimeout(gameExitGraceTimer);
+    gameExitGraceTimer = null;
+
+    if (!isInGame) {
+      isInGame = true;
+      hideWhisperToast(false);
+      if (orbWin && !orbWin.isDestroyed() && orbWin.isVisible() && !isHudOpen && !orbMediaOpen) {
+        orbWin.hide();
+      }
+    }
+
+    if (!activeGameSession || activeGameSession.proc !== gInfo.proc) {
+      activeGameSession = {
+        gameName: gInfo.gameName || 'Game',
+        proc: gInfo.proc,
+        startedAt: now,
+        lolStats: null,
+        lastLolPollAt: 0,
+        lastOcrAt: 0,
+        celebrated: false,
+      };
+    }
+
+    const sess = activeGameSession;
+    const elapsedSec = (now - sess.startedAt) / 1000;
+
+    // Channel 1: Riot LoL Live Client API (exact Champion + K/D/A + CS + GameEnd Win/Lose)
+    if (sess.proc === 'league of legends' && now - sess.lastLolPollAt >= 5000) {
+      sess.lastLolPollAt = now;
+      const lol = await fetchLolLiveStats();
+      if (lol) {
+        sess.lolStats = lol;
+        if (lol.outcome && !sess.celebrated) {
+          sess.celebrated = true;
+          const durMin = Math.max(1, Math.round((lol.gameTimeSec || elapsedSec) / 60));
+          setTimeout(async () => {
+            const shot = await captureScreenJpeg(1280, 720, false);
+            await runPostMatchEvaluation({
+              gameName: sess.gameName,
+              outcome: lol.outcome,
+              durationMin: durMin,
+              statsSummary: lol.statsSummary,
+              screenshotPath: shot?.filePath || '',
+            });
+          }, 2200);
+        }
+      }
+    }
+
+    // Channel 2: Local 0-cost Windows OCR for Victory / Defeat / Chicken Dinner / Top 1 across ALL games!
+    if (!sess.celebrated && elapsedSec >= 90 && now - sess.lastOcrAt >= 10000 && winDaemon) {
+      sess.lastOcrAt = now;
+      const shot = await captureScreenJpeg(1280, 720, false);
+      if (shot?.filePath) {
+        const ocrTxt = await winDaemon.ocrFile(shot.filePath).catch(() => '');
+        const parsed = detectOutcomeFromOcr(ocrTxt);
+        if (parsed.outcome) {
+          sess.celebrated = true;
+          const durMin = Math.max(1, Math.round(elapsedSec / 60));
+          runPostMatchEvaluation({
+            gameName: sess.gameName,
+            outcome: parsed.outcome,
+            durationMin: durMin,
+            statsSummary: sess.lolStats?.statsSummary || '',
+            ocrSnippet: ocrTxt,
+            screenshotPath: shot.filePath,
+          }).catch(() => {});
+        }
+      }
+    }
+    return;
+  }
+
+  // User left active game window (post-game lobby, alt-tab, or closed game)
+  if (isInGame) {
+    isInGame = false;
+    if (orbWin && !orbWin.isDestroyed() && !orbWin.isVisible()) {
+      const dock = computeSafeEdgeDockPos();
+      orbPos.x = dock.x;
+      orbPos.y = dock.y;
+      orbTarget.x = dock.x;
+      orbTarget.y = dock.y;
+      setOrbPosition(orbPos.x, orbPos.y);
+      orbWin.showInactive();
+    }
+
+    const finishedSess = activeGameSession;
+    if (finishedSess && !finishedSess.celebrated) {
+      const elapsedSec = (now - finishedSess.startedAt) / 1000;
+
+      // Instant deterministic trigger when League of Legends.exe exits to LeagueClientUx.exe scoreboard!
+      if (gInfo.isPostGameLobby && finishedSess.proc === 'league of legends' && elapsedSec >= 60) {
+        finishedSess.celebrated = true;
+        activeGameSession = null;
+        const durMin = Math.max(1, Math.round((finishedSess.lolStats?.gameTimeSec || elapsedSec) / 60));
+        setTimeout(async () => {
+          const shot = await captureScreenJpeg(1280, 720, false);
+          const ocrTxt = shot?.filePath && winDaemon ? await winDaemon.ocrFile(shot.filePath).catch(() => '') : '';
+          const parsed = detectOutcomeFromOcr(ocrTxt);
+          await runPostMatchEvaluation({
+            gameName: finishedSess.gameName,
+            outcome: finishedSess.lolStats?.outcome || parsed.outcome || null,
+            durationMin: durMin,
+            statsSummary: finishedSess.lolStats?.statsSummary || '',
+            ocrSnippet: ocrTxt,
+            screenshotPath: shot?.filePath || '',
+          });
+        }, 2600);
+        return;
+      }
+
+      // Grace delay for other games so a quick 3-second Alt-Tab doesn't trigger prematurely
+      if (elapsedSec >= 180 && !gameExitGraceTimer) {
+        const snapshotSess = { ...finishedSess };
+        gameExitGraceTimer = setTimeout(async () => {
+          gameExitGraceTimer = null;
+          if (isInGame || (activeGameSession && activeGameSession.celebrated)) return;
+          if (activeGameSession && activeGameSession.startedAt === snapshotSess.startedAt) {
+            activeGameSession = null;
+          }
+          const shot = await captureScreenJpeg(1280, 720, false);
+          const ocrTxt = shot?.filePath && winDaemon ? await winDaemon.ocrFile(shot.filePath).catch(() => '') : '';
+          const parsed = detectOutcomeFromOcr(ocrTxt);
+          await runPostMatchEvaluation({
+            gameName: snapshotSess.gameName,
+            outcome: snapshotSess.lolStats?.outcome || parsed.outcome || null,
+            durationMin: Math.max(1, Math.round((Date.now() - snapshotSess.startedAt) / 60000)),
+            statsSummary: snapshotSess.lolStats?.statsSummary || '',
+            ocrSnippet: ocrTxt,
+            screenshotPath: shot?.filePath || '',
+          });
+        }, 5500);
+      }
+    }
+  }
+}
+
+ipcMain.handle('hud:review-match', async (_e, payload) => {
+  closeHud();
+  const gameName = String(payload?.gameName || activeGameSession?.gameName || 'Game').trim();
+  const outcome = payload?.outcome || null;
+  return await runPostMatchEvaluation({
+    gameName,
+    outcome,
+    durationMin: Number(payload?.durationMin || 0),
+    statsSummary: String(payload?.statsSummary || ''),
+    manual: true,
+  });
 });
 
 ipcMain.on('hud:pin-login', (_e, pinned) => {
@@ -3157,6 +3538,7 @@ app.whenReady().then(async () => {
   });
 
   aiNews = new AiNewsEngine(NEWS_CACHE_PATH);
+  gameCoach = new GameCoachManager({ historyPath: GAME_HISTORY_PATH });
   proactive = new ProactiveEngine({
     profilePath: PROFILE_PATH,
     defaultLocale: app.getLocale ? app.getLocale() : 'vi',
@@ -3164,13 +3546,13 @@ app.whenReady().then(async () => {
     aiNews,
     askQuickLine: askQuickProactiveLine,
     onProactiveMessage: (msg) => {
-      if (isZenActive && !isHudOpen) return;
-      const isRestCue = ['move_2h', 'eye_50m', 'lunch', 'late_night'].includes(msg.kind);
-      if (isRestCue && !isHudOpen) {
+      if ((isZenActive || isInGame) && !isHudOpen) return;
+      // Only trigger mouse-tug break on genuine 2-hour stretch (not regular reminders or chatter)
+      if (msg.kind === 'move_2h' && !isHudOpen) {
         playRestHandTug(msg);
         return;
       }
-      sendOrbState(msg.state || 'coffee', { durationMs: 10000, burst: true });
+      sendOrbState(msg.state || 'coffee', { durationMs: 8500, burst: true });
       if (!isHudOpen || ['bar', 'bar_ctx'].includes(currentHudMode)) {
         showWhisperToast({
           text: msg.text,
@@ -3179,9 +3561,11 @@ app.whenReady().then(async () => {
           url: msg.url || '',
           urlLabel: msg.urlLabel || '',
           proactiveFlag: true,
+          compact: true,
+          dockSideEdge: true,
           allowOverBar: true,
-          durationMs: msg.url ? 15000 : 12000,
-          approachCursor: true,
+          durationMs: msg.url ? 14000 : 10000,
+          approachCursor: false,
         });
       } else if (hudWin && !hudWin.isDestroyed()) {
         hudWin.webContents.send('hud:proactive', msg);
@@ -3253,19 +3637,18 @@ app.whenReady().then(async () => {
   screen.on('display-removed', () => { computeVirtualBounds(); recoverOrbPosSafe(); setOrbPosition(orbPos.x, orbPos.y); });
   screen.on('display-metrics-changed', () => computeVirtualBounds());
 
-  // Lightweight <2ms Foreground Sensor + TopMost Always-On-Top Keep-Alive + Passive Project Observer + Ghost Zen Loop!
+  // Lightweight <2ms Foreground Sensor + Gaming Stealth & Match Coach + TopMost Keep-Alive + Passive Project Observer + Ghost Zen Loop!
   setInterval(async () => {
     if (!winDaemon || !orbWin || orbWin.isDestroyed()) return;
-    // Keep Orb, Toast & HUD permanently floating ABOVE Chrome, AutoCAD, SketchUp, Explorer & Taskbar without stealing focus!
-    reassertTopmostWindows();
     const fg = await winDaemon.getForegroundInfo(process.pid);
     if (fg && !fg.isSelf) {
       cachedForegroundApp = fg.appName || '';
+      await handleGameMonitorTick(fg);
       if (memoryVault && proactive && fg.appName && fg.title) {
         const projFact = memoryVault.observeWindowProject(fg.appName, fg.title, proactive.profile.notes || [], proactive.profile.lang);
         if (projFact) persistLearnedNotes([projFact]);
       }
-      if (!manualZenOverride) {
+      if (!manualZenOverride && !isInGame) {
         const cfgNow = loadConfig();
         const shouldZen = cfgNow.zenFullscreen !== false && Boolean(fg.fullscreen) && !isHudOpen && !orbMediaOpen;
         if (shouldZen !== isZenActive) {
@@ -3273,6 +3656,10 @@ app.whenReady().then(async () => {
           orbWin.webContents.send('orb:zen', { zen: isZenActive });
         }
       }
+    }
+    // Keep Orb, Toast & HUD floating ABOVE normal apps (Chrome, AutoCAD, SketchUp, Explorer) — NEVER fights games!
+    if (!isInGame) {
+      reassertTopmostWindows();
     }
   }, 2000);
 

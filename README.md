@@ -11,7 +11,7 @@
 [**🇬🇧 English**](./README.md) · [**🇻🇳 Tiếng Việt**](./README.vi.md) · [**⬇️ Download Latest `.exe`**](https://github.com/despateee/pateeez/releases/latest)
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square&logo=windows)](https://github.com/despateee/pateeez/releases)
-[![Version](https://img.shields.io/badge/Release-v2.1.0-38bdf8?style=flat-square)](https://github.com/despateee/pateeez/releases)
+[![Version](https://img.shields.io/badge/Release-v2.2.0-38bdf8?style=flat-square)](https://github.com/despateee/pateeez/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-34d399?style=flat-square)](./LICENSE)
 [![Multi-Brain](https://img.shields.io/badge/AI-Gemini%20Web%20%240%20%7C%20Ollama%20%7C%20OpenAI%20%7C%20DeepSeek-a855f7?style=flat-square)](#multi-brain-architecture)
 
@@ -23,7 +23,8 @@
 
 Most AI desktop apps sit trapped inside a heavy rectangular browser tab. **PATEEEZ** lives directly on your Windows desktop as a **weightless, borderless 240-star living constellation** with VisionOS smoked liquid-glass HUDs:
 
-- **Zero Window Chrome & Auto-Dodge Physics**: Smoothly glides out of your cursor's way while you draw in AutoCAD/SketchUp, code in VS Code, or browse. Throw it across monitors with elastic edge-bounce physics, or enter **Ghost Zen Mode** (`18%` opacity) automatically during fullscreen games & movies.
+- **✨ Translucent Star-Woven Constellation UI & Click-Away Dismiss**: Every command bar, panel, and compact reminder bubble is woven from translucent starry mist & 4-point diamond stars matching the Orb, stays unobtrusively docked at the screen edge, and dismisses the instant you click anywhere else.
+- **🎮 Gaming Stealth Mode & Non-Repeating Post-Match Coach (`/match`)**: Completely hides itself while you play PC games (LoL, VALORANT, CS2, Dota 2, PUBG, Apex, etc.) so it never intrudes on gameplay, then celebrates & uniquely reviews your Victory/Defeat scoreboard after matches via local Windows OCR & Riot Live Client stats — with 12 rotating commentary angles and history tracking so lines never repeat!
 - **⚡ `Alt + Q` — `0.3s` Zero-Click Hybrid Translator**: Highlight text in *any* app (PDF, Chrome, Word, IDE, Discord) and press `Alt + Q`. Within **`~0.3 seconds`**, PATEEEZ flies beside your cursor with an instant translation bubble (`Foreign → Your Language`, or `Native → English/Vietnamese`), complete with **1-Click Paste Back to App**, **TTS Speak (`🔊`)**, and **`✨ AI Polish`** for deep rewriting.
 - **✂️ `Alt + S` — Instant Region Snipping & Vision**: Crop any corner of a UI, error log, math table, or CAD drawing to OCR, debug, or extract numbers on the spot.
 - **🕳️ Black-Hole File Drop (`Drop-to-Orb`)**: Drag & drop images, PDFs, or code files straight into the floating star orb — its stars swirl into a gravitational vortex and stage smart 1-tap actions.
