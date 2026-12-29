@@ -19,7 +19,9 @@ const KNOWN_GAMES = {
   'r5apex': 'Apex Legends',
   'narakabladepoint': 'Naraka: Bladepoint',
   'genshinimpact': 'Genshin Impact',
+  'yuanshen': 'Genshin Impact',
   'starrail': 'Honkai: Star Rail',
+  'zenlesszonezero': 'Zenless Zone Zero',
   'marvel-win64-shipping': 'Marvel Rivals',
   'deltaforceclient-win64-shipping': 'Delta Force',
   'overwatch': 'Overwatch 2',
@@ -29,11 +31,17 @@ const KNOWN_GAMES = {
   'fifa23': 'FIFA 23',
   'fczf': 'FC Online',
   'fifa4zf': 'FC Online',
+  'fconline': 'FC Online',
   'gta5': 'GTA V',
   'gtav': 'GTA V',
+  'rdr2': 'Red Dead Redemption 2',
+  'witcher3': 'The Witcher 3',
   'eldenring': 'Elden Ring',
   'b1-win64-shipping': 'Black Myth: Wukong',
   'cyberpunk2077': 'Cyberpunk 2077',
+  'bg3': "Baldur's Gate 3",
+  'bg3_dx11': "Baldur's Gate 3",
+  'helldivers2': 'Helldivers 2',
   'rainbowsix': 'Rainbow Six Siege',
   'rainbowsix_vulkan': 'Rainbow Six Siege',
   'rustclient': 'Rust',
@@ -44,9 +52,15 @@ const KNOWN_GAMES = {
   'minecraft.windows': 'Minecraft',
   'osu!': 'osu!',
   'crossfire': 'CrossFire',
+  'audition': 'Audition',
   'cod': 'Call of Duty',
   'wow': 'World of Warcraft',
   'diablo iv': 'Diablo IV',
+  'hearthstone': 'Hearthstone',
+  'pathofexile': 'Path of Exile',
+  'pathofexile_x64': 'Path of Exile',
+  'warframe.x64': 'Warframe',
+  'destiny2': 'Destiny 2',
   'left4dead2': 'Left 4 Dead 2',
   'hades': 'Hades',
   'hades2': 'Hades II',
@@ -57,7 +71,96 @@ const KNOWN_GAMES = {
   'fallguys_client_game': 'Fall Guys',
   'pubglite-win64-shipping': 'PUBG',
   'arenabreakoutinfinite': 'Arena Breakout',
+  'lethal company': 'Lethal Company',
+  'phasmophobia': 'Phasmophobia',
+  'deadbydaylight-win64-shipping': 'Dead by Daylight',
+  'brawlhalla': 'Brawlhalla',
 };
+
+const LAUNCHER_NAMES = {
+  steam: 'Steam',
+  epicgameslauncher: 'Epic Games',
+  riotclientux: 'Riot Client',
+  'battle.net': 'Battle.net',
+  ubisoftconnect: 'Ubisoft Connect',
+  eadesktop: 'EA App',
+  garena: 'Garena',
+};
+
+const LOL_CLIENT_PROCS = new Set(['leagueclientux', 'leagueclient', 'leagueclientuxrender']);
+
+// Process names watched by the <2ms Win32 PROC_MATCH background scanner
+const WATCHED_GAME_PROCS = [
+  ...Object.keys(KNOWN_GAMES),
+  ...Array.from(LOL_CLIENT_PROCS),
+  ...Object.keys(LAUNCHER_NAMES),
+];
+
+// Window classes strongly indicating a running PC game engine (Vanguard-safe!)
+const GAME_WINDOW_CLASSES = new Set([
+  'riotwindowclass',
+  'unrealwindow',
+  'unitywndclass',
+  'valve001',
+  'sdl_app',
+  'glfw30',
+  'cryengine',
+  'd3dproxywindow',
+  'frostbite',
+  'redengine',
+]);
+
+const BROWSER_PROCS = new Set([
+  'chrome', 'msedge', 'brave', 'firefox', 'opera', 'vivaldi', 'browser', 'waterfox', 'arc',
+]);
+
+const TITLE_GAME_PATTERNS = [
+  { re: /^league of legends\s*\(tm\)\s*client/i, name: 'League of Legends', proc: 'league of legends', isLol: true },
+  { re: /^valorant\b/i, name: 'VALORANT', proc: 'valorant' },
+  { re: /^counter-strike\s*2\b/i, name: 'Counter-Strike 2', proc: 'cs2' },
+  { re: /^dota\s*2\b/i, name: 'Dota 2', proc: 'dota2' },
+  { re: /^genshin impact\b/i, name: 'Genshin Impact', proc: 'genshinimpact' },
+  { re: /^honkai:\s*star rail\b/i, name: 'Honkai: Star Rail', proc: 'starrail' },
+  { re: /^wuthering waves\b/i, name: 'Wuthering Waves', proc: 'client-win64-shipping' },
+  { re: /^pubg\b/i, name: 'PUBG', proc: 'tslgame' },
+  { re: /^apex legends\b/i, name: 'Apex Legends', proc: 'r5apex' },
+  { re: /^fc online\b|^ea sports fc\b/i, name: 'FC Online', proc: 'fconline' },
+  { re: /^elden ring\b/i, name: 'Elden Ring', proc: 'eldenring' },
+  { re: /^black myth:\s*wukong\b/i, name: 'Black Myth: Wukong', proc: 'b1-win64-shipping' },
+  { re: /^minecraft\b/i, name: 'Minecraft', proc: 'minecraft' },
+  { re: /^roblox\b/i, name: 'Roblox', proc: 'robloxplayerbeta' },
+  { re: /^naraka:\s*bladepoint\b/i, name: 'Naraka: Bladepoint', proc: 'narakabladepoint' },
+  { re: /^overwatch\b/i, name: 'Overwatch 2', proc: 'overwatch' },
+  { re: /^marvel rivals\b/i, name: 'Marvel Rivals', proc: 'marvel-win64-shipping' },
+  { re: /^fortnite\b/i, name: 'Fortnite', proc: 'fortniteclient-win64-shipping' },
+];
+
+const LOL_LOBBY_SHAPES = [
+  'lol', 'yasuo_q', 'lol_mastery', 'yasuo_w', 'zed_r', 'lux_r',
+  'yasuo_r', 'leesin_r', 'ahri_e', 'teemo_r', 'jinx_r', 'darius_r',
+  'thresh_q', 'ezreal_r', 'lol_ping', 'lol_penta', 'lol_baron',
+];
+
+// Map any LoL champion name to its iconic animated Star Constellation skill!
+function mapLolChampionToShape(championName = '', seed = 0) {
+  const c = String(championName || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (!c) return LOL_LOBBY_SHAPES[Math.abs(seed) % LOL_LOBBY_SHAPES.length];
+  if (c.includes('yasuo') || c.includes('yone')) {
+    const yas = ['yasuo_q', 'yasuo_w', 'yasuo_r', 'lol_mastery'];
+    return yas[Math.abs(seed) % yas.length];
+  }
+  if (c.includes('leesin') || c.includes('aurelion') || c.includes('shyvana') || c.includes('smolder')) return 'leesin_r';
+  if (c.includes('zed') || c.includes('akali') || c.includes('talon') || c.includes('kennen') || c.includes('shen')) return 'zed_r';
+  if (c.includes('lux') || c.includes('velkoz') || c.includes('xerath') || c.includes('viktor') || c.includes('seraphine')) return 'lux_r';
+  if (c.includes('ahri') || c.includes('evelynn') || c.includes('rakan') || c.includes('syndra')) return 'ahri_e';
+  if (c.includes('teemo') || c.includes('shaco') || c.includes('twitch') || c.includes('singed') || c.includes('cassiopeia')) return 'teemo_r';
+  if (c.includes('jinx') || c.includes('tristana') || c.includes('ziggs') || c.includes('corki') || c.includes('rumble')) return 'jinx_r';
+  if (c.includes('darius') || c.includes('draven') || c.includes('olaf') || c.includes('sion') || c.includes('garen') || c.includes('aatrox') || c.includes('mordekaiser')) return 'darius_r';
+  if (c.includes('thresh') || c.includes('pyke') || c.includes('blitzcrank') || c.includes('nautilus') || c.includes('viego') || c.includes('hecarim')) return 'thresh_q';
+  if (c.includes('ezreal') || c.includes('ashe') || c.includes('varus') || c.includes('caitlyn') || c.includes('vayne') || c.includes('kaisa') || c.includes('jhin')) return 'ezreal_r';
+  if (c.includes('chogath') || c.includes('khazix') || c.includes('kassadin') || c.includes('belveth') || c.includes('malzahar')) return 'lol_baron';
+  return seed % 2 === 0 ? 'lol' : 'lol_mastery';
+}
 
 // Productivity / browser / media apps that should NOT be classified as games even in fullscreen
 const NON_GAME_PROCS = new Set([
@@ -75,52 +178,115 @@ const NON_GAME_PROCS = new Set([
 
 function classifyGameForeground(fg) {
   if (!fg || fg.isSelf) {
-    return { isGame: false, isPostGameLobby: false, gameName: '', proc: '' };
+    return { isGame: false, isPostGameLobby: false, isLolClient: false, isGameLauncher: false, gameName: '', proc: '' };
   }
   const proc = String(fg.proc || '').trim().toLowerCase();
+  const cls = String(fg.cls || '').trim().toLowerCase();
   const title = String(fg.title || '').trim();
   const lowTitle = title.toLowerCase();
 
-  // Riot League Client -> dedicated League of Legends crest expression + post-game scoreboard!
-  if (proc === 'leagueclientux' || proc === 'leagueclient') {
-    return { isGame: false, isPostGameLobby: true, isLolClient: true, isGameLauncher: false, gameName: 'League of Legends', proc };
+  // 1. Riot League of Legends IN-GAME window (works even if Vanguard strips ProcessName!)
+  if (
+    proc === 'league of legends' ||
+    cls === 'riotwindowclass' ||
+    /^league of legends\s*\(tm\)\s*client/i.test(title)
+  ) {
+    return { isGame: true, isPostGameLobby: false, isLolClient: false, isLolGame: true, isGameLauncher: false, gameName: 'League of Legends', proc: 'league of legends' };
   }
 
-  // Other popular PC game launchers -> dedicated universal Gaming Controller expression!
-  const LAUNCHER_NAMES = {
-    steam: 'Steam',
-    epicgameslauncher: 'Epic Games',
-    riotclientux: 'Riot Client',
-    'battle.net': 'Battle.net',
-    ubisoftconnect: 'Ubisoft Connect',
-    eadesktop: 'EA App',
-    garena: 'Garena',
-  };
+  // 2. Riot League Client (Lobby / Champ Select / Post-Game Scoreboard)
+  if (
+    LOL_CLIENT_PROCS.has(proc) ||
+    cls === 'rclient' ||
+    (!BROWSER_PROCS.has(proc) && lowTitle === 'league of legends')
+  ) {
+    return { isGame: false, isPostGameLobby: true, isLolClient: true, isLolGame: false, isGameLauncher: false, gameName: 'League of Legends', proc: proc || 'leagueclientux' };
+  }
+
+  // 3. Popular PC Game Launchers -> universal Gaming Controller expression!
   if (LAUNCHER_NAMES[proc]) {
-    return { isGame: false, isPostGameLobby: false, isLolClient: false, isGameLauncher: true, gameName: LAUNCHER_NAMES[proc], proc };
+    return { isGame: false, isPostGameLobby: false, isLolClient: false, isLolGame: false, isGameLauncher: true, gameName: LAUNCHER_NAMES[proc], proc };
   }
 
+  // 4. Exact known game process match
   if (KNOWN_GAMES[proc]) {
-    return { isGame: true, isPostGameLobby: false, isLolClient: proc === 'league of legends', isGameLauncher: false, gameName: KNOWN_GAMES[proc], proc };
+    return { isGame: true, isPostGameLobby: false, isLolClient: false, isLolGame: false, isGameLauncher: false, gameName: KNOWN_GAMES[proc], proc };
   }
 
-  // Unreal Engine / Unity / Java games identified via proc pattern or title
+  // 5. Window Title match (excluding web browsers so YouTube/Twitch tabs never false-trigger!)
+  if (!BROWSER_PROCS.has(proc) && !NON_GAME_PROCS.has(proc) && title) {
+    for (const pat of TITLE_GAME_PATTERNS) {
+      if (pat.re.test(title)) {
+        return {
+          isGame: true,
+          isPostGameLobby: false,
+          isLolClient: false,
+          isLolGame: Boolean(pat.isLol),
+          isGameLauncher: false,
+          gameName: pat.name,
+          proc: proc || pat.proc,
+        };
+      }
+    }
+  }
+
+  // 6. Unreal / Unity / Java / Game Engine Window Class match (even in Windowed mode or under anti-cheat!)
   if (proc === 'javaw' && lowTitle.includes('minecraft')) {
-    return { isGame: true, isPostGameLobby: false, gameName: 'Minecraft', proc };
+    return { isGame: true, isPostGameLobby: false, isLolClient: false, isLolGame: false, isGameLauncher: false, gameName: 'Minecraft', proc };
   }
   if (proc === 'client-win64-shipping' && /wuthering|wuwa/i.test(lowTitle)) {
-    return { isGame: true, isPostGameLobby: false, gameName: 'Wuthering Waves', proc };
+    return { isGame: true, isPostGameLobby: false, isLolClient: false, isLolGame: false, isGameLauncher: false, gameName: 'Wuthering Waves', proc };
   }
   if (/-win64-shipping$/i.test(proc) && !NON_GAME_PROCS.has(proc)) {
-    return { isGame: true, isPostGameLobby: false, gameName: title || proc.replace(/-win64-shipping$/i, ''), proc };
+    return { isGame: true, isPostGameLobby: false, isLolClient: false, isLolGame: false, isGameLauncher: false, gameName: title || proc.replace(/-win64-shipping$/i, ''), proc };
+  }
+  if (cls && GAME_WINDOW_CLASSES.has(cls) && !NON_GAME_PROCS.has(proc)) {
+    return { isGame: true, isPostGameLobby: false, isLolClient: false, isLolGame: false, isGameLauncher: false, gameName: title || proc || 'PC Game', proc: proc || cls };
   }
 
-  // Universal fallback: fullscreen app outside known non-game tools/browsers/players
-  if (fg.fullscreen && proc && !NON_GAME_PROCS.has(proc)) {
-    return { isGame: true, isPostGameLobby: false, gameName: title || fg.proc, proc };
+  // 7. Universal fallback: fullscreen app outside known productivity tools/browsers/media players (works even when proc is hidden by anti-cheat!)
+  const shellClasses = new Set(['progman', 'workerw', 'shell_traywnd', 'shell_secondarytraywnd', 'cabinetwclass']);
+  if (fg.fullscreen && !NON_GAME_PROCS.has(proc) && !shellClasses.has(cls) && (proc || title)) {
+    return { isGame: true, isPostGameLobby: false, isLolClient: false, isLolGame: false, isGameLauncher: false, gameName: title || fg.proc || 'PC Game', proc: proc || 'fullscreen_game' };
   }
 
-  return { isGame: false, isPostGameLobby: false, gameName: '', proc };
+  return { isGame: false, isPostGameLobby: false, isLolClient: false, isLolGame: false, isGameLauncher: false, gameName: '', proc: '' };
+}
+
+// Classify background running game / LoL processes from Win32 PROC_MATCH (detects games even when alt-tabbed!)
+function classifyRunningGames(runningProcs = []) {
+  const set = new Set((Array.isArray(runningProcs) ? runningProcs : []).map((s) => String(s || '').trim().toLowerCase()));
+  const lolInGame = set.has('league of legends');
+  const lolClientRunning = set.has('leagueclientux') || set.has('leagueclient') || set.has('leagueclientuxrender');
+  let activeGameProc = lolInGame ? 'league of legends' : '';
+  let activeGameName = lolInGame ? 'League of Legends' : '';
+
+  if (!activeGameProc) {
+    for (const p of set) {
+      if (KNOWN_GAMES[p]) {
+        activeGameProc = p;
+        activeGameName = KNOWN_GAMES[p];
+        break;
+      }
+    }
+  }
+
+  let activeLauncher = '';
+  for (const p of set) {
+    if (LAUNCHER_NAMES[p]) {
+      activeLauncher = LAUNCHER_NAMES[p];
+      break;
+    }
+  }
+
+  return {
+    lolInGame,
+    lolClientRunning,
+    activeGameProc,
+    activeGameName,
+    activeLauncher,
+    anyRunning: Boolean(activeGameProc || lolClientRunning || activeLauncher),
+  };
 }
 
 function stripDiacritics(str) {
@@ -207,25 +373,41 @@ function fetchLolLiveStats() {
             const endEv = events.find((e) => e.EventName === 'GameEnd');
             const resultRaw = String(endEv?.Result || '').toLowerCase();
             const outcome = resultRaw === 'win' ? 'win' : resultRaw === 'lose' ? 'loss' : null;
+            const myNames = new Set([activeName, me?.summonerName, me?.riotIdGameName].filter(Boolean));
+            let multikillMax = 0;
+            let baronKills = 0;
+            let dragonKills = 0;
+            for (const ev of events) {
+              if (ev.EventName === 'Multikill' && (!myNames.size || myNames.has(ev.KillerName))) {
+                multikillMax = Math.max(multikillMax, Number(ev.KillStreak || 0));
+              } else if (ev.EventName === 'BaronKill') baronKills += 1;
+              else if (ev.EventName === 'DragonKill') dragonKills += 1;
+            }
             const gameTimeSec = Math.round(Number(j?.gameData?.gameTime || 0));
             const gameMode = String(j?.gameData?.gameMode || 'CLASSIC');
             const champion = me?.championName || '';
+            const level = Number(j?.activePlayer?.level || me?.level || 0);
             const kills = Number(scores.kills || 0);
             const deaths = Number(scores.deaths || 0);
             const assists = Number(scores.assists || 0);
             const cs = Number(scores.creepScore || 0);
             const wardScore = Math.round(Number(scores.wardScore || 0));
             const kdaRatio = ((kills + assists) / Math.max(1, deaths)).toFixed(2);
+            const multiTag = multikillMax >= 5 ? ' · 🔥 PENTAKILL!' : multikillMax === 4 ? ' · Quadra Kill' : multikillMax === 3 ? ' · Triple Kill' : '';
             const statsSummary = champion
-              ? `${champion} (${gameMode}) · KDA ${kills}/${deaths}/${assists} (${kdaRatio}) · ${cs} CS · ${Math.max(1, Math.round(gameTimeSec / 60))}m${wardScore ? ` · Ward ${wardScore}` : ''}`
-              : `KDA ${kills}/${deaths}/${assists} · ${cs} CS · ${Math.max(1, Math.round(gameTimeSec / 60))}m`;
+              ? `${champion} (${gameMode}${level ? ` Lv${level}` : ''}) · KDA ${kills}/${deaths}/${assists} (${kdaRatio}) · ${cs} CS · ${Math.max(1, Math.round(gameTimeSec / 60))}m${wardScore ? ` · Ward ${wardScore}` : ''}${multiTag}`
+              : `KDA ${kills}/${deaths}/${assists} · ${cs} CS · ${Math.max(1, Math.round(gameTimeSec / 60))}m${multiTag}`;
             resolve({
               champion,
+              level,
               kills,
               deaths,
               assists,
               cs,
               kdaRatio,
+              multikillMax,
+              baronKills,
+              dragonKills,
               gameMode,
               gameTimeSec,
               outcome,
@@ -460,8 +642,12 @@ class GameCoachManager {
 
 module.exports = {
   classifyGameForeground,
+  classifyRunningGames,
   detectOutcomeFromOcr,
   fetchLolLiveStats,
+  mapLolChampionToShape,
   GameCoachManager,
   COMMENTARY_ANGLES,
+  WATCHED_GAME_PROCS,
+  LOL_LOBBY_SHAPES,
 };

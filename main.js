@@ -42,9 +42,13 @@ const {
 const { GITHUB_REPO, GITHUB_URL, normalizeLang } = require('./i18n');
 const {
   classifyGameForeground,
+  classifyRunningGames,
   detectOutcomeFromOcr,
   fetchLolLiveStats,
+  mapLolChampionToShape,
   GameCoachManager,
+  WATCHED_GAME_PROCS,
+  LOL_LOBBY_SHAPES,
 } = require('./game_coach');
 
 // Prevent multiple instances
@@ -131,6 +135,13 @@ let gameCoach = null;
 
 let isInGame = false;
 let activeGameSession = null;
+let cachedRunningGames = { lolInGame: false, lolClientRunning: false, activeGameProc: '', activeGameName: '', activeLauncher: '', anyRunning: false };
+let cachedGameContext = '';
+let lastBgGameScanAt = 0;
+let lastLolApiPollAt = 0;
+let lastLolCycleAt = 0;
+let lolCycleIdx = 0;
+let lastLolAltTabGreetAt = 0;
 let gameExitGraceTimer = null;
 let lastMatchCelebratedAt = 0;
 let lastLolGreetAt = 0;
@@ -1090,7 +1101,7 @@ async function askGeminiBrain(
   const activeApp = await detectActiveWorkApp();
   const personaPrefix = isImageRequest
     ? ''
-    : buildPersonaSystemPrompt(prof, memNotes, { bubbleReply, activeApp, voiceInput, extraVaultDocs, sessionContext });
+    : buildPersonaSystemPrompt(prof, memNotes, { bubbleReply, activeApp, gameContext: cachedGameContext, voiceInput, extraVaultDocs, sessionContext });
 
   let phaseTimer = null;
   if (autoLook) {
@@ -1247,11 +1258,35 @@ async function askGeminiBrain(
   let endState = autoLook || validAttachments.length ? 'spark' : pMeta.defaultMood || 'smile';
   const lowQ = promptBody.toLowerCase();
   const lowA = reply.toLowerCase();
-  if (/(tức|bực|cáu|giận|điên|ức chế|angry|mad|annoyed|wtf)/.test(lowQ)) endState = 'angry';
+  if (/(yasuo|hasagi|bão kiếm|lốc xoáy|da sua)/.test(lowQ)) endState = /(tường gió|wind wall)/.test(lowQ) ? 'yasuo_w' : /(trăn trối|last breath|\br\b)/.test(lowQ) ? 'yasuo_r' : 'yasuo_q';
+  else if (/(lee sin|nộ long cước|insec)/.test(lowQ)) endState = 'leesin_r';
+  else if (/(zed|dấu ấn tử thần|shuriken)/.test(lowQ)) endState = 'zed_r';
+  else if (/(lux|cầu vồng tối thượng|final spark)/.test(lowQ)) endState = 'lux_r';
+  else if (/(ahri|hôn gió|hồ ly)/.test(lowQ)) endState = 'ahri_e';
+  else if (/(teemo|nấm độc)/.test(lowQ)) endState = 'teemo_r';
+  else if (/(jinx|tên lửa cá mập)/.test(lowQ)) endState = 'jinx_r';
+  else if (/(darius|máy chém noxus)/.test(lowQ)) endState = 'darius_r';
+  else if (/(thresh|án tử|lồng đèn)/.test(lowQ)) endState = 'thresh_q';
+  else if (/(ezreal|cung ánh sáng)/.test(lowQ)) endState = 'ezreal_r';
+  else if (/(pentakill|penta)/.test(lowQ)) endState = 'lol_penta';
+  else if (/(thông thạo|mastery)/.test(lowQ)) endState = 'lol_mastery';
+  else if (/(ping \?|chấm hỏi|mất tích|feed|0\/10)/.test(lowQ)) endState = 'lol_ping';
+  else if (/(baron|nashor)/.test(lowQ)) endState = 'lol_baron';
+  else if (/(liên minh|lmht|lol|league of legends|summoner)/.test(lowQ)) endState = 'lol';
+  else if (/(tức|bực|cáu|giận|điên|ức chế|angry|mad|annoyed|wtf)/.test(lowQ)) endState = 'angry';
+  else if (/(hôn|bắn tim|kiss|muah)/.test(lowQ)) endState = 'kiss';
   else if (/(cảm ơn|yêu|thích quá|dễ thương|thank|thanks|love|cute)/.test(lowQ)) endState = 'love';
-  else if (/(tuyệt|đỉnh|ngon quá|xịn|giỏi|awesome|great|amazing|nice)/.test(lowQ)) endState = 'proud';
+  else if (/(mèo|cat|meow)/.test(lowQ)) endState = 'cat';
+  else if (/(rồng|dragon)/.test(lowQ)) endState = 'dragon';
+  else if (/(pháo hoa|chúc mừng|firework|congrats)/.test(lowQ)) endState = 'fireworks';
+  else if (/(cầu vồng|rainbow)/.test(lowQ)) endState = 'rainbow';
+  else if (/(tiền|giàu|lương|money|rich|\$)/.test(lowQ)) endState = 'money';
+  else if (/(tuyệt|đỉnh|ngon quá|xịn|giỏi|awesome|great|amazing|nice)/.test(lowQ)) endState = 'star_eyes';
   else if (/(ý tưởng|gợi ý|đề xuất|phương án|concept|thiết kế|idea|brainstorm|suggest)/.test(lowQ)) endState = 'idea';
-  else if (/(haha|hehe|lol|lmao|đùa|vui|ok bro)/.test(lowQ)) endState = 'wink';
+  else if (/(haha|hehe|hihi|lmao|mắc cười|buồn cười)/.test(lowQ)) endState = 'laugh';
+  else if (/(cà khịa|khịa|smirk|đùa|vui|ok bro)/.test(lowQ)) endState = 'smirk';
+  else if (/(buồn|khóc|chán quá|sad|cry)/.test(lowQ)) endState = 'cry';
+  else if (/(sốc|trời ơi|vãi|shock|omg|what)/.test(lowQ)) endState = 'shock';
   else if (/(autocad|sketchup|rhino|bản vẽ|mặt bằng|kiến trúc|floorplan|cad)/.test(lowQ)) endState = 'compass';
   else if (/(nhanh|tốc độ|tăng tốc|fast|speed)/.test(lowQ)) endState = 'bolt';
   else if (/(chốt|xong rồi|hoàn tất|done|shipped)/.test(lowQ)) endState = 'crown';
@@ -1357,11 +1392,38 @@ async function executeCommand(rawText, opts = {}) {
     'tính toán': 'calculating', tính: 'calculating', calculating: 'calculating',
     quét: 'scanning', scanning: 'scanning',
     'liên minh': 'lol', 'lmht': 'lol', lol: 'lol', league: 'lol',
+    yasuo: 'yasuo_q', hasagi: 'yasuo_q', 'bão kiếm': 'yasuo_q', 'lốc': 'yasuo_q', 'yasuo q': 'yasuo_q',
+    'tường gió': 'yasuo_w', 'wind wall': 'yasuo_w', 'yasuo w': 'yasuo_w',
+    'trăn trối': 'yasuo_r', 'last breath': 'yasuo_r', 'yasuo r': 'yasuo_r',
+    'lee sin': 'leesin_r', 'nộ long cước': 'leesin_r', insec: 'leesin_r',
+    zed: 'zed_r', 'dấu ấn tử thần': 'zed_r', shuriken: 'zed_r',
+    lux: 'lux_r', 'cầu vồng tối thượng': 'lux_r', 'final spark': 'lux_r',
+    ahri: 'ahri_e', 'hôn gió': 'ahri_e',
+    teemo: 'teemo_r', 'nấm teemo': 'teemo_r', 'nấm độc': 'teemo_r',
+    jinx: 'jinx_r', 'tên lửa jinx': 'jinx_r',
+    darius: 'darius_r', 'máy chém': 'darius_r', 'máy chém noxus': 'darius_r',
+    thresh: 'thresh_q', 'án tử': 'thresh_q',
+    ezreal: 'ezreal_r', 'cung ánh sáng': 'ezreal_r',
+    'thông thạo': 'lol_mastery', 'thông thạo 7': 'lol_mastery', mastery: 'lol_mastery',
+    'ping ?': 'lol_ping', 'ping chấm hỏi': 'lol_ping', 'chấm hỏi lol': 'lol_ping',
+    pentakill: 'lol_penta', penta: 'lol_penta',
+    baron: 'lol_baron', 'baron nashor': 'lol_baron',
     'chơi game': 'gaming', game: 'gaming', gaming: 'gaming',
     'cúp': 'trophy', trophy: 'trophy', gg: 'gg',
     'khóc': 'cry', cry: 'cry', 'cười lớn': 'laugh', laugh: 'laugh', xd: 'laugh',
     'sốc': 'shock', 'ngạc nhiên': 'shock', shock: 'shock',
     'ngại': 'blush', blush: 'blush', 'mọt sách': 'nerd', nerd: 'nerd',
+    'bắn tim': 'kiss', kiss: 'kiss', 'cà khịa': 'smirk', smirk: 'smirk',
+    'ngáp': 'yawn', yawn: 'yawn', 'hú hồn': 'sweat', 'mồ hôi': 'sweat', sweat: 'sweat',
+    'thiên thần': 'angel', angel: 'angel', 'ác quỷ': 'devil', devil: 'devil',
+    'mắt sao': 'star_eyes', starstruck: 'star_eyes',
+    'đại gia': 'money', money: 'money', 'mèo': 'cat', cat: 'cat',
+    'bóng ma': 'ghost', ma: 'ghost', ghost: 'ghost',
+    'ngoài hành tinh': 'alien', alien: 'alien',
+    'pháo hoa': 'fireworks', fireworks: 'fireworks',
+    'cầu vồng': 'rainbow', rainbow: 'rainbow',
+    'tuyết': 'snow', 'bông tuyết': 'snow', snow: 'snow',
+    'mưa': 'rain', rain: 'rain', 'rồng': 'dragon', 'rồng thần': 'dragon', dragon: 'dragon',
     'lửa': 'fire', 'cháy': 'fire', fire: 'fire',
     'tên lửa': 'rocket', rocket: 'rocket', 'khiên': 'shield', shield: 'shield',
     'bướm': 'butterfly', 'cánh bướm': 'butterfly', butterfly: 'butterfly',
@@ -3083,7 +3145,18 @@ async function runPostMatchEvaluation({
       reply,
     });
 
-    const mood = finalOutcome === 'win' ? 'trophy' : finalOutcome === 'loss' ? 'cry' : 'gg';
+    const lolMeta = activeGameSession?.lolStats || null;
+    let mood = 'gg';
+    if (lolMeta?.multikillMax >= 5) mood = 'lol_penta';
+    else if (finalOutcome === 'win') {
+      mood = /league of legends/i.test(gameName)
+        ? (lolMeta?.champion ? mapLolChampionToShape(lolMeta.champion, Date.now()) : 'lol_mastery')
+        : 'trophy';
+    } else if (finalOutcome === 'loss') {
+      mood = /league of legends/i.test(gameName) && (lolMeta?.deaths || 0) >= 8 ? 'lol_ping' : 'cry';
+    } else if (/league of legends/i.test(gameName)) {
+      mood = lolMeta?.champion ? mapLolChampionToShape(lolMeta.champion, 0) : 'lol_mastery';
+    }
     const badgeTag =
       finalOutcome === 'win'
         ? isEn ? '🏆 VICTORY REVIEW' : '🏆 CHÚC MỪNG CHIẾN THẮNG'
@@ -3113,6 +3186,72 @@ async function runPostMatchEvaluation({
 
 async function handleGameMonitorTick(fg) {
   const cfgNow = loadConfig();
+  const now = Date.now();
+
+  // Periodic <2ms background process scan (Vanguard-safe! Detects League / PC games even when Alt-Tabbed or Windowed!)
+  if (winDaemon && now - lastBgGameScanAt >= 4000) {
+    lastBgGameScanAt = now;
+    const matched = await winDaemon.matchRunningProcs(WATCHED_GAME_PROCS).catch(() => []);
+    cachedRunningGames = classifyRunningGames(matched);
+  }
+
+  const gInfo = classifyGameForeground(fg);
+  const lolProcessActive = Boolean(gInfo.isLolGame || cachedRunningGames.lolInGame);
+  const lolClientActive = Boolean(gInfo.isLolClient || cachedRunningGames.lolClientRunning);
+
+  // Poll Riot Official Local Live Client API whenever League of Legends (in-game OR client) is running!
+  let liveLol = null;
+  if (lolProcessActive || lolClientActive) {
+    if (!activeGameSession || activeGameSession.proc !== 'league of legends') {
+      if (lolProcessActive) {
+        activeGameSession = {
+          gameName: 'League of Legends',
+          proc: 'league of legends',
+          startedAt: now,
+          lolStats: null,
+          lastLolPollAt: 0,
+          lastOcrAt: 0,
+          celebrated: false,
+        };
+      }
+    }
+    if (now - lastLolApiPollAt >= 5000) {
+      lastLolApiPollAt = now;
+      if (activeGameSession) activeGameSession.lastLolPollAt = now;
+      liveLol = await fetchLolLiveStats();
+      if (liveLol) {
+        if (!activeGameSession) {
+          activeGameSession = {
+            gameName: 'League of Legends',
+            proc: 'league of legends',
+            startedAt: now - Math.max(0, (liveLol.gameTimeSec || 0) * 1000),
+            lolStats: liveLol,
+            lastLolPollAt: now,
+            lastOcrAt: 0,
+            celebrated: false,
+          };
+        } else {
+          activeGameSession.lolStats = liveLol;
+        }
+      }
+    }
+  }
+
+  // Update live gameContext string so AI Chat Brain ALWAYS knows what game & LoL Champion/KDA user is playing!
+  if (activeGameSession?.lolStats) {
+    cachedGameContext = `Playing League of Legends (${activeGameSession.lolStats.statsSummary})`;
+  } else if (gInfo.isGame) {
+    cachedGameContext = `Playing ${gInfo.gameName}`;
+  } else if (cachedRunningGames.activeGameName) {
+    cachedGameContext = `Playing ${cachedRunningGames.activeGameName} (game running in background / Alt-Tabbed)`;
+  } else if (lolClientActive) {
+    cachedGameContext = `League of Legends Client open (Lobby / Champ Select)`;
+  } else if (gInfo.isGameLauncher || cachedRunningGames.activeLauncher) {
+    cachedGameContext = `${gInfo.gameName || cachedRunningGames.activeLauncher} gaming launcher open`;
+  } else {
+    cachedGameContext = '';
+  }
+
   if (cfgNow.gameCoachEnabled === false) {
     if (isInGame) {
       isInGame = false;
@@ -3121,9 +3260,24 @@ async function handleGameMonitorTick(fg) {
     return;
   }
 
-  const gInfo = classifyGameForeground(fg);
-  const now = Date.now();
+  // Trigger deterministic LoL post-match review immediately if Riot API reports GameEnd!
+  if (activeGameSession?.lolStats?.outcome && !activeGameSession.celebrated) {
+    activeGameSession.celebrated = true;
+    const sessSnap = { ...activeGameSession };
+    const durMin = Math.max(1, Math.round((sessSnap.lolStats.gameTimeSec || (now - sessSnap.startedAt) / 1000) / 60));
+    setTimeout(async () => {
+      const shot = await captureScreenJpeg(1280, 720, false);
+      await runPostMatchEvaluation({
+        gameName: 'League of Legends',
+        outcome: sessSnap.lolStats.outcome,
+        durationMin: durMin,
+        statsSummary: sessSnap.lolStats.statsSummary,
+        screenshotPath: shot?.filePath || '',
+      });
+    }, 2200);
+  }
 
+  // --- CASE 1: USER IS FOCUSED INSIDE AN ACTIVE GAME WINDOW -> STEALTH SHIELD ON! ---
   if (gInfo.isGame) {
     clearTimeout(gameExitGraceTimer);
     gameExitGraceTimer = null;
@@ -3141,8 +3295,8 @@ async function handleGameMonitorTick(fg) {
         gameName: gInfo.gameName || 'Game',
         proc: gInfo.proc,
         startedAt: now,
-        lolStats: null,
-        lastLolPollAt: 0,
+        lolStats: liveLol || null,
+        lastLolPollAt: liveLol ? now : 0,
         lastOcrAt: 0,
         celebrated: false,
       };
@@ -3151,30 +3305,7 @@ async function handleGameMonitorTick(fg) {
     const sess = activeGameSession;
     const elapsedSec = (now - sess.startedAt) / 1000;
 
-    // Channel 1: Riot LoL Live Client API (exact Champion + K/D/A + CS + GameEnd Win/Lose)
-    if (sess.proc === 'league of legends' && now - sess.lastLolPollAt >= 5000) {
-      sess.lastLolPollAt = now;
-      const lol = await fetchLolLiveStats();
-      if (lol) {
-        sess.lolStats = lol;
-        if (lol.outcome && !sess.celebrated) {
-          sess.celebrated = true;
-          const durMin = Math.max(1, Math.round((lol.gameTimeSec || elapsedSec) / 60));
-          setTimeout(async () => {
-            const shot = await captureScreenJpeg(1280, 720, false);
-            await runPostMatchEvaluation({
-              gameName: sess.gameName,
-              outcome: lol.outcome,
-              durationMin: durMin,
-              statsSummary: lol.statsSummary,
-              screenshotPath: shot?.filePath || '',
-            });
-          }, 2200);
-        }
-      }
-    }
-
-    // Channel 2: Local 0-cost Windows OCR for Victory / Defeat / Chicken Dinner / Top 1 across ALL games!
+    // Local 0-cost Windows OCR for Victory / Defeat / Chicken Dinner / Top 1 across ALL games!
     if (!sess.celebrated && elapsedSec >= 90 && now - sess.lastOcrAt >= 10000 && winDaemon) {
       sess.lastOcrAt = now;
       const shot = await captureScreenJpeg(1280, 720, false);
@@ -3198,50 +3329,7 @@ async function handleGameMonitorTick(fg) {
     return;
   }
 
-  // Dedicated League of Legends Client expression (⚔️ Gold L + Hextech Ring!) & General Gaming Launcher (🎮 Gamepad!)
-  if (!isInGame && !isHudOpen && !isBusyThinking && !orbMediaOpen) {
-    if (gInfo.isLolClient) {
-      if (currentShape !== 'lol') {
-        sendOrbState('lol', { durationMs: 0, burst: true });
-      }
-      if (proactive && now - lastLolGreetAt > 10 * 60000 && now - lastMatchCelebratedAt > 25000) {
-        lastLolGreetAt = now;
-        const id = getIdentity(proactive.loadProfile());
-        showWhisperToast({
-          text: proactive.getLolLobbyLine(),
-          state: 'lol',
-          badge: `${id.botUpper} · LEAGUE OF LEGENDS`,
-          proactiveFlag: true,
-          compact: true,
-          dockSideEdge: true,
-          durationMs: 9000,
-          approachCursor: false,
-        });
-      }
-    } else if (gInfo.isGameLauncher) {
-      if (currentShape !== 'gaming') {
-        sendOrbState('gaming', { durationMs: 0, burst: true });
-      }
-      if (proactive && now - lastLauncherGreetAt > 15 * 60000 && now - lastMatchCelebratedAt > 25000) {
-        lastLauncherGreetAt = now;
-        const id = getIdentity(proactive.loadProfile());
-        showWhisperToast({
-          text: proactive.getGamingLauncherLine(gInfo.gameName),
-          state: 'gaming',
-          badge: `${id.botUpper} · GAMING`,
-          proactiveFlag: true,
-          compact: true,
-          dockSideEdge: true,
-          durationMs: 8000,
-          approachCursor: false,
-        });
-      }
-    } else if (currentShape === 'lol' || currentShape === 'gaming') {
-      sendOrbState('sphere', { durationMs: 0 });
-    }
-  }
-
-  // User left active game window (post-game lobby, alt-tab, or closed game)
+  // --- CASE 2: USER LEFT ACTIVE GAME FOCUS (POST-GAME LOBBY, ALT-TAB, OR GAME CLOSED) ---
   if (isInGame) {
     isInGame = false;
     if (orbWin && !orbWin.isDestroyed() && !orbWin.isVisible()) {
@@ -3257,9 +3345,10 @@ async function handleGameMonitorTick(fg) {
     const finishedSess = activeGameSession;
     if (finishedSess && !finishedSess.celebrated) {
       const elapsedSec = (now - finishedSess.startedAt) / 1000;
+      const lolGameExited = finishedSess.proc === 'league of legends' && !cachedRunningGames.lolInGame;
 
-      // Instant deterministic trigger when League of Legends.exe exits to LeagueClientUx.exe scoreboard!
-      if (gInfo.isPostGameLobby && finishedSess.proc === 'league of legends' && elapsedSec >= 60) {
+      // Instant deterministic trigger when League of Legends.exe exits back to LeagueClientUx.exe scoreboard!
+      if ((gInfo.isPostGameLobby || lolGameExited) && finishedSess.proc === 'league of legends' && elapsedSec >= 60) {
         finishedSess.celebrated = true;
         activeGameSession = null;
         const durMin = Math.max(1, Math.round((finishedSess.lolStats?.gameTimeSec || elapsedSec) / 60));
@@ -3279,8 +3368,9 @@ async function handleGameMonitorTick(fg) {
         return;
       }
 
-      // Grace delay for other games so a quick 3-second Alt-Tab doesn't trigger prematurely
-      if (elapsedSec >= 180 && !gameExitGraceTimer) {
+      // If another game's process actually closed (not just a quick Alt-Tab!), evaluate after short grace delay
+      const bgStillRunning = Boolean(cachedRunningGames.activeGameProc && cachedRunningGames.activeGameProc === finishedSess.proc);
+      if (!bgStillRunning && elapsedSec >= 180 && !gameExitGraceTimer) {
         const snapshotSess = { ...finishedSess };
         gameExitGraceTimer = setTimeout(async () => {
           gameExitGraceTimer = null;
@@ -3301,6 +3391,88 @@ async function handleGameMonitorTick(fg) {
           });
         }, 5500);
       }
+    }
+  }
+
+  // --- CASE 3: LIVE CHAMPION SKILL ANIMATIONS WHEN ALT-TABBED OR IN LEAGUE CLIENT / LAUNCHER! ---
+  const lolShapeSet = new Set(LOL_LOBBY_SHAPES);
+  if (!isInGame && !isHudOpen && !isBusyThinking && !orbMediaOpen) {
+    // 3a. Alt-Tabbed mid-match in League of Legends -> perform YOUR EXACT CHAMPION'S SKILL (Yasuo Q/W/R, Zed R, Lux R...)!
+    if (cachedRunningGames.lolInGame && activeGameSession?.lolStats) {
+      const champShape = mapLolChampionToShape(activeGameSession.lolStats.champion, lolCycleIdx);
+      if (currentShape !== champShape || now - lastLolCycleAt > 12000) {
+        lastLolCycleAt = now;
+        lolCycleIdx += 1;
+        sendOrbState(mapLolChampionToShape(activeGameSession.lolStats.champion, lolCycleIdx), { durationMs: 0, burst: true });
+      }
+      if (proactive && now - lastLolAltTabGreetAt > 8 * 60000 && now - lastMatchCelebratedAt > 25000) {
+        lastLolAltTabGreetAt = now;
+        const id = getIdentity(proactive.loadProfile());
+        showWhisperToast({
+          text: proactive.getLolLiveAltTabLine(activeGameSession.lolStats),
+          state: champShape,
+          badge: `${id.botUpper} · ${(activeGameSession.lolStats.champion || 'LOL').toUpperCase()}`,
+          proactiveFlag: true,
+          compact: true,
+          dockSideEdge: true,
+          durationMs: 8500,
+          approachCursor: false,
+        });
+      }
+      return;
+    }
+
+    // 3b. League of Legends Client open (Lobby / Champ Select) -> cycle lively LoL skill expressions every 14s!
+    if (gInfo.isLolClient || cachedRunningGames.lolClientRunning) {
+      if (!lolShapeSet.has(currentShape) || now - lastLolCycleAt > 14000) {
+        lastLolCycleAt = now;
+        const nextLolShape = LOL_LOBBY_SHAPES[lolCycleIdx % LOL_LOBBY_SHAPES.length];
+        lolCycleIdx += 1;
+        sendOrbState(nextLolShape, { durationMs: 0, burst: true });
+      }
+      if (proactive && now - lastLolGreetAt > 10 * 60000 && now - lastMatchCelebratedAt > 25000) {
+        lastLolGreetAt = now;
+        const id = getIdentity(proactive.loadProfile());
+        showWhisperToast({
+          text: proactive.getLolLobbyLine(),
+          state: 'yasuo_q',
+          badge: `${id.botUpper} · LEAGUE OF LEGENDS`,
+          proactiveFlag: true,
+          compact: true,
+          dockSideEdge: true,
+          durationMs: 9000,
+          approachCursor: false,
+        });
+      }
+      return;
+    }
+
+    // 3c. Other PC Game running in background (Alt-Tabbed) OR Game Launcher open -> Glowing Gamepad!
+    if (gInfo.isGameLauncher || cachedRunningGames.activeGameName || cachedRunningGames.activeLauncher) {
+      const gLabel = gInfo.gameName || cachedRunningGames.activeGameName || cachedRunningGames.activeLauncher;
+      if (currentShape !== 'gaming') {
+        sendOrbState('gaming', { durationMs: 0, burst: true });
+      }
+      if (proactive && now - lastLauncherGreetAt > 15 * 60000 && now - lastMatchCelebratedAt > 25000) {
+        lastLauncherGreetAt = now;
+        const id = getIdentity(proactive.loadProfile());
+        showWhisperToast({
+          text: proactive.getGamingLauncherLine(gLabel),
+          state: 'gaming',
+          badge: `${id.botUpper} · ${String(gLabel).toUpperCase().slice(0, 18)}`,
+          proactiveFlag: true,
+          compact: true,
+          dockSideEdge: true,
+          durationMs: 8000,
+          approachCursor: false,
+        });
+      }
+      return;
+    }
+
+    // Return to idle sphere once all games & launchers are closed
+    if (lolShapeSet.has(currentShape) || currentShape === 'gaming') {
+      sendOrbState('sphere', { durationMs: 0 });
     }
   }
 }
@@ -3770,14 +3942,18 @@ app.whenReady().then(async () => {
       lastAmbientAt = now;
       return;
     }
-    if (currentShape === 'sphere' && now - lastAmbientAt > 150000) {
+    if (currentShape === 'sphere' && now - lastAmbientAt > 95000) {
       lastAmbientAt = now;
       const appHint = cachedForegroundApp;
-      if (['AutoCAD', 'SketchUp', 'Rhino', 'Revit'].includes(appHint)) sendOrbState('compass', { durationMs: 4200 });
-      else if (['Chrome', 'Edge', 'Cốc Cốc'].includes(appHint)) sendOrbState('eye', { durationMs: 3600 });
-      else {
-        const casual = ['smile', 'wink', 'idea', 'proud'];
-        sendOrbState(casual[Math.floor(Math.random() * casual.length)], { durationMs: 3600 });
+      if (['AutoCAD', 'SketchUp', 'Rhino', 'Revit'].includes(appHint)) {
+        const cadMoods = ['compass', 'idea', 'nerd', 'spark'];
+        sendOrbState(cadMoods[Math.floor(Math.random() * cadMoods.length)], { durationMs: 4800 });
+      } else if (['Chrome', 'Edge', 'Cốc Cốc'].includes(appHint)) {
+        const webMoods = ['eye', 'wink', 'smirk', 'cat', 'star_eyes'];
+        sendOrbState(webMoods[Math.floor(Math.random() * webMoods.length)], { durationMs: 4500 });
+      } else {
+        const casual = ['smile', 'wink', 'smirk', 'cat', 'butterfly', 'star_eyes', 'angel', 'ghost', 'rainbow', 'dragon', 'kiss', 'idea', 'proud'];
+        sendOrbState(casual[Math.floor(Math.random() * casual.length)], { durationMs: 4800 });
       }
     }
   }, 15000);

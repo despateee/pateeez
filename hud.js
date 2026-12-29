@@ -1767,11 +1767,21 @@
     return div;
   }
 
-  // --- 28 Expressions Grid ---
+  // --- 74 Expressions Grid with Clean Category Filter (All / League / Moods) ---
+  let shapeCatFilter = 'all';
+  document.querySelectorAll('.shape-cat-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      shapeCatFilter = btn.dataset.scat || 'all';
+      document.querySelectorAll('.shape-cat-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderShapeGrid();
+    });
+  });
+
   function renderShapeGrid() {
     if (!settingsShapeGrid) return;
     settingsShapeGrid.innerHTML = '';
-    const list = (I18N && I18N.SHAPES_I18N[currentLang]) || [];
+    const allList = (I18N && I18N.SHAPES_I18N[currentLang]) || [];
+    const list = shapeCatFilter === 'all' ? allList : allList.filter((sh) => sh.cat === shapeCatFilter);
     for (const sh of list) {
       const b = document.createElement('button');
       b.className = `chip-btn${activeShape === sh.id ? ' active' : ''}`;

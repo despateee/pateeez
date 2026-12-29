@@ -14,6 +14,7 @@
 #   MOUSE_BTN                       -> "OK <bitmask: 0=none, 1=L, 2=R, 3=both>"
 #   LUMA <x> <y> <w> <h>            -> "OK <0..255 avg screen luminance at rect>"
 #   OCR_FILE <imgPath>              -> "OK <single-line local Windows.Media.Ocr text>"
+#   PROC_MATCH <csv_names>          -> "OK <matched_csv>" (fast <2ms running game/launcher scanner, Vanguard-safe)
 #   QUIT
 $ErrorActionPreference = "Stop"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -249,6 +250,30 @@ public class PtzWinBridge {
     if ((GetAsyncKeyState(0x02) & 0x8000) != 0) mask |= 2;
     return mask;
   }
+
+  // Fast <2ms process scanner using Process.GetProcesses() (does not require elevation or MainModule)
+  public static string MatchRunningProcs(string csvNames) {
+    if (string.IsNullOrWhiteSpace(csvNames)) return "";
+    var wanted = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var item in csvNames.Split(',')) {
+      var tr = item.Trim();
+      if (tr.Length > 0) wanted.Add(tr);
+    }
+    var found = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    try {
+      foreach (var p in Process.GetProcesses()) {
+        try {
+          string pn = p.ProcessName;
+          if (!string.IsNullOrEmpty(pn) && wanted.Contains(pn)) {
+            found.Add(pn.ToLowerInvariant());
+          }
+        } catch {} finally {
+          try { p.Dispose(); } catch {}
+        }
+      }
+    } catch {}
+    return string.Join(",", found);
+  }
 }
 "@
 
@@ -433,6 +458,10 @@ while ($true) {
       "OCR_FILE" {
         $txt = Read-OcrFromFile $f[1]
         Reply ("OK " + $txt)
+      }
+      "PROC_MATCH" {
+        $csv = if ($f.Length -gt 1) { $f[1] } else { "" }
+        Reply ("OK " + [PtzWinBridge]::MatchRunningProcs($csv))
       }
       "QUIT" { Reply "OK"; exit 0 }
       default { Reply ("ERR invalid command: " + $f[0]) }

@@ -81,7 +81,7 @@ function getIdentity(profile = {}) {
 function buildPersonaSystemPrompt(
   profile = {},
   extraNotes = [],
-  { bubbleReply = false, activeApp = '', voiceInput = false, extraVaultDocs = '', sessionContext = '' } = {}
+  { bubbleReply = false, activeApp = '', gameContext = '', voiceInput = false, extraVaultDocs = '', sessionContext = '' } = {}
 ) {
   const id = getIdentity(profile);
   const isEn = id.lang === 'en';
@@ -106,6 +106,7 @@ function buildPersonaSystemPrompt(
     const docPart = extraVaultDocs ? ` Reference notes from my Memory folder: ${extraVaultDocs}.` : '';
     const rolePart = profRole && !['Tổng hợp', 'General'].includes(profRole) ? ` My field is ${profRole}.` : '';
     const appPart = activeApp ? ` I currently have ${activeApp} open.` : '';
+    const gamePart = gameContext ? ` Live gaming status detected on my PC right now: ${gameContext}.` : '';
     const sessPart = sessionContext ? ` Recent conversation context in this session: ${sessionContext}.` : '';
     const timerHint = voiceInput ? ' If I ask to set a timer/reminder for N minutes, append [TIMER:N:label] at the end.' : '';
     const autoMemHint =
@@ -113,7 +114,7 @@ function buildPersonaSystemPrompt(
 
     return (
       `Act as my desktop AI companion named ${id.botName}, speaking natural English in the ${styleEn[pKey] || styleEn.bua} persona. ` +
-      `Refer to yourself as "${id.selfRef}" and call me "${id.userCall}"${namePart}.${rolePart}${appPart}${extraPart}${memPart}${docPart}${sessPart}${lenPart}${timerHint}${autoMemHint} ` +
+      `Refer to yourself as "${id.selfRef}" and call me "${id.userCall}"${namePart}.${rolePart}${appPart}${gamePart}${extraPart}${memPart}${docPart}${sessPart}${lenPart}${timerHint}${autoMemHint} ` +
       `Answer the request below directly without repeating these instructions.\n\n`
     );
   }
@@ -134,6 +135,7 @@ function buildPersonaSystemPrompt(
   const docPart = extraVaultDocs ? ` Ghi chú riêng trong thư mục Ký ức của mình: ${extraVaultDocs}.` : '';
   const rolePart = profRole && !['Tổng hợp', 'General'].includes(profRole) ? ` Mình làm nghề ${profRole}.` : '';
   const appPart = activeApp ? ` Hiện mình đang mở phần mềm ${activeApp}.` : '';
+  const gamePart = gameContext ? ` Trạng thái chơi game thực tế vừa đọc được trên máy mình: ${gameContext}.` : '';
   const sessPart = sessionContext ? ` Ngữ cảnh mấy câu vừa trao đổi ở phiên chat này: ${sessionContext}.` : '';
   const timerHint = voiceInput
     ? ' Nếu mình nhờ hẹn giờ hay nhắc việc sau N phút, hãy ghi thêm [TIMER:N:nội dung] ở cuối câu.'
@@ -143,7 +145,7 @@ function buildPersonaSystemPrompt(
 
   return (
     `Hãy đóng vai trợ lý tên ${id.botName}, nói chuyện bằng tiếng Việt theo ${styleVoiceMap[pKey] || styleVoiceMap.bua}. ` +
-    `Bạn tự xưng "${id.selfRef}" và gọi mình là "${id.userCall}"${namePart}.${rolePart}${appPart}${extraPart}${memPart}${docPart}${sessPart}${lenPart}${timerHint}${autoMemHint} ` +
+    `Bạn tự xưng "${id.selfRef}" và gọi mình là "${id.userCall}"${namePart}.${rolePart}${appPart}${gamePart}${extraPart}${memPart}${docPart}${sessPart}${lenPart}${timerHint}${autoMemHint} ` +
     `Trả lời thẳng vào yêu cầu bên dưới, không cần lặp lại hướng dẫn này.\n\n`
   );
 }
@@ -405,24 +407,41 @@ class ProactiveEngine {
     const p = this.profile.persona || 'bua';
     if (lang === 'en') {
       const en = {
-        bua: `Summoner's Rift calling, ${userCall}! Lock in your main and carry — I'll go stealth once the match loads!`,
-        jarvis: `League of Legends client detected, ${userCall}. Entering tactical stealth on match start; post-game review armed.`,
-        chill: `Time for a League match, ${userCall}! Have fun on the Rift — I'll stay quiet during the game and cheer after.`,
-        tsundere: `Oh, opening League again, ${userCall}?! Fine, don't feed — I'll hide during the match and grade your KDA after!`,
+        bua: `Summoner's Rift calling, ${userCall}! Flashing Yasuo Tornado & Mastery 7 for good luck — don't hit the 0/10 power spike, I'll stealth once the match loads!`,
+        jarvis: `League of Legends client detected, ${userCall}. Entering tactical stealth on match start; live champion & KDA review armed.`,
+        chill: `Time for a League match, ${userCall}! Have fun on the Rift — I'll stay quiet during the match and cheer after.`,
+        tsundere: `Oh, opening League again, ${userCall}?! Fine, lock in your best champ — I'll hide in-game and grade your KDA after!`,
         thangthan: `League client active, ${userCall}. Play smart, watch the minimap — I'll stay invisible in-game and review stats after.`,
-        genz: `Summoner's Rift time ${userCall}!! Flashing the LoL crest for good luck — go drop a Pentakill!`,
+        genz: `Summoner's Rift time ${userCall}!! Hasagi Tornado & Mastery 7 activated — go drop a Pentakill!`,
       };
       return en[p] || en.bua;
     }
     const vi = {
-      bua: `Lên kèo Liên Minh rồi hả ${userCall}! Bật biểu tượng LMHT cổ vũ nhẹ nè — vào trận ${selfRef} tàng hình liền, xong ván ra soi KDA!`,
-      jarvis: `Đã nhận diện Liên Minh Huyền Thoại, ${userCall}. ${selfCap} sẽ tự ẩn khi vào trận và sẵn sàng phân tích bảng điểm sau ván đấu.`,
-      chill: `Làm một ván Liên Minh thư giãn nha ${userCall}! Vào trận ${selfRef} sẽ đứng im không làm phiền đâu, chúc ${userCall} đánh mượt tay.`,
-      tsundere: `Lại bật Liên Minh rồi đấy à ${userCall}?! Đừng có để thua chuỗi nha — vào trận ${selfRef} ẩn đi, xong trận ${selfRef} chấm điểm KDA đấy!`,
+      bua: `Lên kèo Liên Minh rồi hả ${userCall}! ${selfCap} múa Bão Kiếm Yasuo + nháy Thông Thạo 7 lấy vía nè — vào trận ${selfRef} tàng hình liền, cấm đạt ngưỡng sức mạnh 0/10 nha!`,
+      jarvis: `Đã nhận diện sảnh Liên Minh Huyền Thoại, ${userCall}. ${selfCap} sẽ tự ẩn khi vào trận và sẵn sàng đọc chỉ số tướng + KDA sau ván đấu.`,
+      chill: `Làm một ván Liên Minh thư giãn nha ${userCall}! Vào trận ${selfRef} đứng im không làm phiền đâu, chúc ${userCall} đánh mượt tay.`,
+      tsundere: `Lại bật Liên Minh rồi đấy à ${userCall}?! Khóa tướng cho tử tế nha — vào trận ${selfRef} ẩn đi, hết ván ${selfRef} chấm điểm KDA đấy!`,
       thangthan: `Mở Liên Minh rồi hả ${userCall}. Nhớ cắm mắt soi map kỹ vào — trong trận ${selfRef} ẩn hoàn toàn, hết trận ra tổng kết.`,
-      genz: `Summoner's Rift vẫy gọi rồi ${userCall} ơiii!! Lên biểu tượng Liên Minh lấy hên nào — vô trận quẩy cháy làm pha Pentakill nha!`,
+      genz: `Summoner's Rift vẫy gọi rồi ${userCall} ơiii!! Hasagi lốc xoáy + Thông Thạo 7 lên sóng lấy hên — vô trận quẩy cháy làm pha Pentakill nha!`,
     };
     return vi[p] || vi.bua;
+  }
+
+  getLolLiveAltTabLine(lolStats) {
+    const { lang, userCall, selfRef } = getIdentity(this.profile);
+    const champ = lolStats?.champion || 'League';
+    const kda = `${lolStats?.kills || 0}/${lolStats?.deaths || 0}/${lolStats?.assists || 0}`;
+    const isYasuo = /yasuo/i.test(champ);
+    if (lang === 'en') {
+      if (isYasuo && (lolStats?.deaths || 0) >= 6) {
+        return `Alt-tabbed on **Yasuo** (${kda})?! Approaching the legendary 0/10 power spike, ${userCall} — get back to lane!`;
+      }
+      return `Caught you alt-tabbing mid-match on **${champ}** (${kda}, ${lolStats?.cs || 0} CS), ${userCall}! Need a quick build tip?`;
+    }
+    if (isYasuo && (lolStats?.deaths || 0) >= 6) {
+      return `Đang cầm **Yasuo** (${kda}) mà Alt-Tab ra ngoài hả ${userCall}?! Sắp chạm ngưỡng sức mạnh 0/10 rồi kìa, quay lại múa Hasagi lẹ!`;
+    }
+    return `Bắt quả tang Alt-Tab giữa trận **${champ}** (KDA ${kda} · ${lolStats?.cs || 0} CS) nha ${userCall}! Cần ${selfRef} soi cách lên đồ khắc chế không?`;
   }
 
   getGamingLauncherLine(launcherName = 'Game') {
@@ -691,15 +710,19 @@ class ProactiveEngine {
         { id: 'b7', badge: `${botUpper} · CỔ TAY`, state: 'hand', fallback: `Xoay nhẹ hai cổ tay 10 giây đi ${userCall}, cầm chuột từ nãy tới giờ tay nó sắp biểu tình rồi kìa!` },
         { id: 'b8', badge: `${botUpper} · CHỚP MẮT`, state: 'shock', fallback: `Nãy giờ ${userCall} có chớp mắt không đấy?! Nhắm chặt mắt 3 giây rồi nhìn ra cửa sổ cái cho đỡ cay mắt coi.` },
         { id: 'b9', badge: `${botUpper} · TỐC ĐỘ`, state: 'rocket', fallback: `Hôm nay nhịp làm việc của ${userCall} cháy đấy! Chốt xong đầu việc này tự thưởng ly gì mát mát nha.` },
-        { id: 'b10', badge: `${botUpper} · TÂM SỰ`, state: 'smile', fallback: `Đang bí ý tưởng hay kẹt đoạn nào cứ quăng sang ${selfRef}, hai cái đầu vẫn hơn một cái đầu đang thiếu ngủ nha ${userCall}!` },
+        { id: 'b10', badge: `${botUpper} · TÂM SỰ`, state: 'smirk', fallback: `Đang bí ý tưởng hay kẹt đoạn nào cứ quăng sang ${selfRef}, hai cái đầu vẫn hơn một cái đầu đang thiếu ngủ nha ${userCall}!` },
+        { id: 'b11', badge: `${botUpper} · MÈO CON`, state: 'cat', fallback: `Meow~ hóa thành mèo sao qua thăm ${userCall} xíu cho đỡ căng thẳng nè, làm việc vui vẻ nha!` },
+        { id: 'b12', badge: `${botUpper} · ĐẠI GIA`, state: 'money', fallback: `Cày chăm thế này cuối tháng tiền về đầy túi nha ${userCall}! Lúc đó đừng quên nâng cấp cho ${selfRef} nha.` },
+        { id: 'b13', badge: `${botUpper} · HÚ HỒN`, state: 'sweat', fallback: `Vừa nãy tưởng ${userCall} quên lưu file làm ${selfRef} đổ mồ hôi hột luôn đó! Check nhẹ Ctrl+S phát nha.` },
+        { id: 'b14', badge: `${botUpper} · RỒNG THẦN`, state: 'dragon', fallback: `Triệu hồi rồng thần ban buff tập trung cực đại cho ${userCall} — giải quyết gọn kèo này trong một nốt nhạc!` },
       ],
       chill: [
         { id: 'c1', badge: `${botUpper} · NHỊP THỞ`, state: 'butterfly', fallback: `Hít một hơi thật sâu rồi thả lỏng hai vai nhé ${userCall}. Mọi việc rồi sẽ đâu vào đấy thôi.` },
         { id: 'c2', badge: `${botUpper} · CHĂM SÓC`, state: 'coffee', fallback: `Uống một ngụm nước ấm hoặc trà nhẹ đi ${userCall}, cơ thể dễ chịu thì ý tưởng cũng tự nhiên chảy mượt hơn.` },
-        { id: 'c3', badge: `${botUpper} · ĐỘNG VIÊN`, state: 'blush', fallback: `${userCallCap} đang làm tốt hơn mình nghĩ rất nhiều đấy. Cứ đi từng bước chậm mà chắc nhé, ${selfRef} luôn ở đây.` },
-        { id: 'c4', badge: `${botUpper} · NGHỈ MẮT`, state: 'moon', fallback: `Chớp mắt chậm vài cái rồi nhìn ra xa một chút nhé ${userCall}, cho đôi mắt nghỉ ngơi vài giây thôi.` },
-        { id: 'c5', badge: `${botUpper} · THƯ GIÃN`, state: 'music', fallback: `Mở chút nhạc acoustic hoặc lo-fi nhẹ không ${userCall}? Làm việc mà tâm thế êm dịu thì hiệu quả gấp đôi.` },
-        { id: 'c6', badge: `${botUpper} · LƯU FILE`, state: 'shield', fallback: `Nhắc nhỏ nhẹ nè ${userCall}: bấm Ctrl+S một cái cho yên tâm nhé.` },
+        { id: 'c3', badge: `${botUpper} · ĐỘNG VIÊN`, state: 'angel', fallback: `${userCallCap} đang làm tốt hơn mình nghĩ rất nhiều đấy. Cứ đi từng bước chậm mà chắc nhé, ${selfRef} luôn ở đây.` },
+        { id: 'c4', badge: `${botUpper} · NGHỈ MẮT`, state: 'rain', fallback: `Chớp mắt chậm vài cái rồi nhìn ra xa một chút nhé ${userCall}, thả lỏng như nghe tiếng mưa rơi êm dịu vậy.` },
+        { id: 'c5', badge: `${botUpper} · THƯ GIÃN`, state: 'rainbow', fallback: `Sau cơn căng thẳng lúc nào cũng có cầu vồng nè ${userCall}, mở chút nhạc chill nhẹ cho đầu óc thoáng nhé.` },
+        { id: 'c6', badge: `${botUpper} · LƯU FILE`, state: 'cat', fallback: `Meow~ nhắc nhỏ nhẹ nè ${userCall}: bấm Ctrl+S một cái cho yên tâm nhé.` },
       ],
       tsundere: [
         { id: 't1', badge: `${botUpper} · HỪM`, state: 'blush', fallback: `Không phải ${selfRef} lo cho ${userCall} đâu nhé, chỉ là ngồi gù lưng trông chán lắm — ngồi thẳng lên đi!` },

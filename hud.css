@@ -754,7 +754,7 @@ html, body {
 
 .pronoun-grid-6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
 .persona-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
-.shape-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.shape-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; max-height: 162px; overflow-y: auto; padding-right: 2px; }
 
 .clean-switch-list { display: flex; flex-direction: column; gap: 4px; }
 .clean-switch-item {

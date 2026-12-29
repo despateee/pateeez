@@ -153,6 +153,17 @@ class WinDaemonBridge {
     return raw && raw.startsWith('OK ') ? raw.slice(3).trim() : '';
   }
 
+  async matchRunningProcs(procNames = []) {
+    if (!Array.isArray(procNames) || !procNames.length) return [];
+    const raw = await this.send('PROC_MATCH', procNames.join(',')).catch(() => 'OK ');
+    if (!raw || !raw.startsWith('OK ')) return [];
+    return raw
+      .slice(3)
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+  }
+
   quit() {
     if (this.proc) {
       try { this.proc.stdin.write('QUIT\n', 'utf8'); } catch (_) {}
@@ -166,6 +177,15 @@ class WinDaemonBridge {
 function classifyWorkApp(proc = '', title = '') {
   const p = String(proc || '').toLowerCase();
   const t = String(title || '').toLowerCase();
+  if (p === 'league of legends' || t.includes('league of legends')) return 'League of Legends';
+  if (p === 'leagueclientux' || p === 'leagueclient') return 'League of Legends';
+  if (p.includes('valorant') || t === 'valorant') return 'VALORANT';
+  if (p === 'cs2' || p === 'csgo' || t.includes('counter-strike')) return 'Counter-Strike 2';
+  if (p === 'dota2' || t === 'dota 2') return 'Dota 2';
+  if (p === 'genshinimpact' || p === 'yuanshen' || t.includes('genshin impact')) return 'Genshin Impact';
+  if (p === 'tslgame' || t.includes('pubg')) return 'PUBG';
+  if (p === 'fczf' || p === 'fifa4zf' || p === 'fconline' || t.includes('fc online')) return 'FC Online';
+  if (p === 'steam' || p === 'epicgameslauncher' || p === 'riotclientux') return 'Gaming Launcher';
   if (p.includes('acad') || t.includes('autocad') || t.includes('.dwg')) return 'AutoCAD';
   if (p.includes('sketchup') || t.includes('sketchup') || t.includes('.skp')) return 'SketchUp';
   if (p.includes('rhino') || t.includes('rhinoceros')) return 'Rhino';
