@@ -81,13 +81,27 @@ function classifyGameForeground(fg) {
   const title = String(fg.title || '').trim();
   const lowTitle = title.toLowerCase();
 
-  // Riot League Client is the post-match scoreboard / lobby right after League of Legends.exe exits
+  // Riot League Client -> dedicated League of Legends crest expression + post-game scoreboard!
   if (proc === 'leagueclientux' || proc === 'leagueclient') {
-    return { isGame: false, isPostGameLobby: true, gameName: 'League of Legends', proc };
+    return { isGame: false, isPostGameLobby: true, isLolClient: true, isGameLauncher: false, gameName: 'League of Legends', proc };
+  }
+
+  // Other popular PC game launchers -> dedicated universal Gaming Controller expression!
+  const LAUNCHER_NAMES = {
+    steam: 'Steam',
+    epicgameslauncher: 'Epic Games',
+    riotclientux: 'Riot Client',
+    'battle.net': 'Battle.net',
+    ubisoftconnect: 'Ubisoft Connect',
+    eadesktop: 'EA App',
+    garena: 'Garena',
+  };
+  if (LAUNCHER_NAMES[proc]) {
+    return { isGame: false, isPostGameLobby: false, isLolClient: false, isGameLauncher: true, gameName: LAUNCHER_NAMES[proc], proc };
   }
 
   if (KNOWN_GAMES[proc]) {
-    return { isGame: true, isPostGameLobby: false, gameName: KNOWN_GAMES[proc], proc };
+    return { isGame: true, isPostGameLobby: false, isLolClient: proc === 'league of legends', isGameLauncher: false, gameName: KNOWN_GAMES[proc], proc };
   }
 
   // Unreal Engine / Unity / Java games identified via proc pattern or title

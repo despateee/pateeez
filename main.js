@@ -133,6 +133,8 @@ let isInGame = false;
 let activeGameSession = null;
 let gameExitGraceTimer = null;
 let lastMatchCelebratedAt = 0;
+let lastLolGreetAt = 0;
+let lastLauncherGreetAt = 0;
 let matchReviewBusy = false;
 
 let virtualBounds = { x: 0, y: 0, width: 1920, height: 1040, displays: [] };
@@ -438,6 +440,7 @@ function loadConfig() {
     autoSpeak: false,
     zenFullscreen: true,
     gameCoachEnabled: true,
+    glassOpacity: 78,
     orbScale: 1.0,
     scatterStrength: 1.0,
     autoMood: true,
@@ -1353,6 +1356,16 @@ async function executeCommand(rawText, opts = {}) {
     'đang vẽ': 'painting', vẽ: 'painting', painting: 'painting',
     'tính toán': 'calculating', tính: 'calculating', calculating: 'calculating',
     quét: 'scanning', scanning: 'scanning',
+    'liên minh': 'lol', 'lmht': 'lol', lol: 'lol', league: 'lol',
+    'chơi game': 'gaming', game: 'gaming', gaming: 'gaming',
+    'cúp': 'trophy', trophy: 'trophy', gg: 'gg',
+    'khóc': 'cry', cry: 'cry', 'cười lớn': 'laugh', laugh: 'laugh', xd: 'laugh',
+    'sốc': 'shock', 'ngạc nhiên': 'shock', shock: 'shock',
+    'ngại': 'blush', blush: 'blush', 'mọt sách': 'nerd', nerd: 'nerd',
+    'lửa': 'fire', 'cháy': 'fire', fire: 'fire',
+    'tên lửa': 'rocket', rocket: 'rocket', 'khiên': 'shield', shield: 'shield',
+    'bướm': 'butterfly', 'cánh bướm': 'butterfly', butterfly: 'butterfly',
+    'mặt trời': 'sun', 'ban mai': 'sun', sun: 'sun',
   };
   if (!attachments.length && shapeAliases[lower]) {
     const st = shapeAliases[lower];
@@ -2203,8 +2216,8 @@ function refreshTrayIdentity() {
 
   tray.setToolTip(
     isEn
-      ? `${id.botName} V2.1 — Living Star AI Desktop Companion`
-      : `${id.botName} V2.1 — Trợ lý Chòm Sao AI Hệ Điều Hành`
+      ? `${id.botName} V1 — Living Star AI Desktop Companion`
+      : `${id.botName} V1 — Trợ lý Chòm Sao AI Hệ Điều Hành`
   );
   tray.setContextMenu(
     Menu.buildFromTemplate([
@@ -3070,7 +3083,7 @@ async function runPostMatchEvaluation({
       reply,
     });
 
-    const mood = finalOutcome === 'win' ? 'crown' : finalOutcome === 'loss' ? 'love' : 'proud';
+    const mood = finalOutcome === 'win' ? 'trophy' : finalOutcome === 'loss' ? 'cry' : 'gg';
     const badgeTag =
       finalOutcome === 'win'
         ? isEn ? '🏆 VICTORY REVIEW' : '🏆 CHÚC MỪNG CHIẾN THẮNG'
@@ -3183,6 +3196,49 @@ async function handleGameMonitorTick(fg) {
       }
     }
     return;
+  }
+
+  // Dedicated League of Legends Client expression (⚔️ Gold L + Hextech Ring!) & General Gaming Launcher (🎮 Gamepad!)
+  if (!isInGame && !isHudOpen && !isBusyThinking && !orbMediaOpen) {
+    if (gInfo.isLolClient) {
+      if (currentShape !== 'lol') {
+        sendOrbState('lol', { durationMs: 0, burst: true });
+      }
+      if (proactive && now - lastLolGreetAt > 10 * 60000 && now - lastMatchCelebratedAt > 25000) {
+        lastLolGreetAt = now;
+        const id = getIdentity(proactive.loadProfile());
+        showWhisperToast({
+          text: proactive.getLolLobbyLine(),
+          state: 'lol',
+          badge: `${id.botUpper} · LEAGUE OF LEGENDS`,
+          proactiveFlag: true,
+          compact: true,
+          dockSideEdge: true,
+          durationMs: 9000,
+          approachCursor: false,
+        });
+      }
+    } else if (gInfo.isGameLauncher) {
+      if (currentShape !== 'gaming') {
+        sendOrbState('gaming', { durationMs: 0, burst: true });
+      }
+      if (proactive && now - lastLauncherGreetAt > 15 * 60000 && now - lastMatchCelebratedAt > 25000) {
+        lastLauncherGreetAt = now;
+        const id = getIdentity(proactive.loadProfile());
+        showWhisperToast({
+          text: proactive.getGamingLauncherLine(gInfo.gameName),
+          state: 'gaming',
+          badge: `${id.botUpper} · GAMING`,
+          proactiveFlag: true,
+          compact: true,
+          dockSideEdge: true,
+          durationMs: 8000,
+          approachCursor: false,
+        });
+      }
+    } else if (currentShape === 'lol' || currentShape === 'gaming') {
+      sendOrbState('sphere', { durationMs: 0 });
+    }
   }
 
   // User left active game window (post-game lobby, alt-tab, or closed game)
@@ -3669,6 +3725,7 @@ app.whenReady().then(async () => {
     const fg = await winDaemon.getForegroundInfo(process.pid);
     if (fg && !fg.isSelf) {
       cachedForegroundApp = fg.appName || '';
+      if (proactive && cachedForegroundApp) proactive.noteActiveApp(cachedForegroundApp);
       await handleGameMonitorTick(fg);
       if (memoryVault && proactive && fg.appName && fg.title) {
         const projFact = memoryVault.observeWindowProject(fg.appName, fg.title, proactive.profile.notes || [], proactive.profile.lang);

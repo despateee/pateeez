@@ -104,6 +104,15 @@
   const btnTtsToggle = document.getElementById('btn-tts-toggle');
   const btnZenToggle = document.getElementById('btn-zen-toggle');
   const btnGameToggle = document.getElementById('btn-game-toggle');
+  const btnGreetToggle = document.getElementById('btn-greet-toggle');
+  const rngOpacity = document.getElementById('rng-opacity');
+  const valOpacity = document.getElementById('val-opacity');
+  const selWorkStart = document.getElementById('sel-work-start');
+  const selLunchHr = document.getElementById('sel-lunch-hr');
+  const selWorkEnd = document.getElementById('sel-work-end');
+  const selLateHr = document.getElementById('sel-late-hr');
+  const selEyeMin = document.getElementById('sel-eye-min');
+  const selMoveMin = document.getElementById('sel-move-min');
   const btnHkReset = document.getElementById('btn-hk-reset');
 
   // Multi-Brain Inputs
@@ -195,6 +204,12 @@
 
   function applySurfaceTone(isLight) {
     document.body.classList.toggle('theme-light', Boolean(isLight));
+  }
+  function applyGlassOpacity(pct) {
+    const clamped = Math.max(15, Math.min(95, Math.round(Number(pct) || 78)));
+    document.documentElement.style.setProperty('--glass-a', (clamped / 100).toFixed(2));
+    if (rngOpacity) rngOpacity.value = String(clamped);
+    if (valOpacity) valOpacity.textContent = `${clamped}%`;
   }
   if (window.pateeez.onHudSurface) {
     window.pateeez.onHudSurface((d) => applySurfaceTone(Boolean(d?.light)));
@@ -617,16 +632,16 @@
     if (pane === 'none' || pane === 'chat') setTimeout(() => cmdInput.focus(), 50);
   }
 
-  // Settings 3-Tab Switcher
+  // Settings 4-Tab Switcher (Chung · Nhắc nhở · Giao diện · Bộ não)
   document.querySelectorAll('.set-tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.dataset.stab || 'personal';
       document.querySelectorAll('.set-tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      ['personal', 'visual', 'brain'].forEach((k) => {
+      ['personal', 'schedule', 'visual', 'brain'].forEach((k) => {
         const el = document.getElementById(`stab-${k}`);
         if (el) el.classList.toggle('hidden', k !== target);
       });
-      if (target === 'brain') refreshMemoryVaultUI();
+      if (target === 'personal') refreshMemoryVaultUI();
     });
   });
 
@@ -1211,12 +1226,14 @@
     const ttsOn = Boolean(currentConfig.autoSpeak);
     const zenOn = currentConfig.zenFullscreen !== false;
     const gameOn = currentConfig.gameCoachEnabled !== false;
+    const greetOn = currentProfile?.schedule?.greetingsEnabled !== false;
     const onTxt = tr('on');
     const offTxt = tr('off');
     if (btnSfxToggle) { btnSfxToggle.classList.toggle('on', sfxOn); btnSfxToggle.textContent = sfxOn ? onTxt : offTxt; }
     if (btnTtsToggle) { btnTtsToggle.classList.toggle('on', ttsOn); btnTtsToggle.textContent = ttsOn ? onTxt : offTxt; }
     if (btnZenToggle) { btnZenToggle.classList.toggle('on', zenOn); btnZenToggle.textContent = zenOn ? onTxt : offTxt; }
     if (btnGameToggle) { btnGameToggle.classList.toggle('on', gameOn); btnGameToggle.textContent = gameOn ? onTxt : offTxt; }
+    if (btnGreetToggle) { btnGreetToggle.classList.toggle('on', greetOn); btnGreetToggle.textContent = greetOn ? onTxt : offTxt; }
     const newsOn = Boolean(currentProfile.aiNewsEnabled);
     if (btnAiNews) { btnAiNews.classList.toggle('on', newsOn); btnAiNews.textContent = newsOn ? onTxt : offTxt; }
     const launchOn = currentConfig.autoLaunch !== false;
@@ -1253,6 +1270,38 @@
       await window.pateeez.saveConfig({ gameCoachEnabled: currentConfig.gameCoachEnabled });
     });
   }
+  if (rngOpacity) {
+    let opDebounce = null;
+    rngOpacity.addEventListener('input', () => {
+      const val = Number(rngOpacity.value) || 78;
+      currentConfig.glassOpacity = val;
+      applyGlassOpacity(val);
+      clearTimeout(opDebounce);
+      opDebounce = setTimeout(() => window.pateeez.saveConfig({ glassOpacity: val }), 120);
+    });
+  }
+  if (btnGreetToggle) {
+    btnGreetToggle.addEventListener('click', async () => {
+      currentProfile.schedule = { ...(currentProfile.schedule || {}), greetingsEnabled: currentProfile?.schedule?.greetingsEnabled === false };
+      syncSmartToggles();
+      await window.pateeez.saveProfile({ schedule: currentProfile.schedule });
+    });
+  }
+  const bindScheduleSelect = (el, section, field) => {
+    if (!el) return;
+    el.addEventListener('change', async () => {
+      const val = parseInt(el.value, 10);
+      if (!Number.isFinite(val)) return;
+      currentProfile[section] = { ...(currentProfile[section] || {}), [field]: val };
+      await window.pateeez.saveProfile({ [section]: currentProfile[section] });
+    });
+  };
+  bindScheduleSelect(selWorkStart, 'schedule', 'workStartHour');
+  bindScheduleSelect(selLunchHr, 'schedule', 'lunchHour');
+  bindScheduleSelect(selWorkEnd, 'schedule', 'eveningHour');
+  bindScheduleSelect(selLateHr, 'schedule', 'lateNightHour');
+  bindScheduleSelect(selEyeMin, 'thresholds', 'eyeBreakMin');
+  bindScheduleSelect(selMoveMin, 'thresholds', 'moveBreakMin');
 
   if (btnOpenGithub) {
     btnOpenGithub.addEventListener('click', () => {
@@ -2173,6 +2222,13 @@
     const pal = currentConfig.palette || 'ice';
     document.querySelectorAll('.pal-btn').forEach((b) => b.classList.toggle('active', b.dataset.palette === pal));
     applyGlobalTheme(pal, currentConfig.customColor || '#7dd3fc');
+    applyGlassOpacity(typeof currentConfig.glassOpacity === 'number' ? currentConfig.glassOpacity : 78);
+    if (selWorkStart) selWorkStart.value = String(currentProfile?.schedule?.workStartHour ?? 8);
+    if (selLunchHr) selLunchHr.value = String(currentProfile?.schedule?.lunchHour ?? 12);
+    if (selWorkEnd) selWorkEnd.value = String(currentProfile?.schedule?.eveningHour ?? 18);
+    if (selLateHr) selLateHr.value = String(currentProfile?.schedule?.lateNightHour ?? 23);
+    if (selEyeMin) selEyeMin.value = String(currentProfile?.thresholds?.eyeBreakMin ?? 50);
+    if (selMoveMin) selMoveMin.value = String(currentProfile?.thresholds?.moveBreakMin ?? 120);
     rngScale.value = Math.round((currentConfig.orbScale || 1.0) * 100);
     valScale.textContent = `${rngScale.value}%`;
     rngScatter.value = Math.round((currentConfig.scatterStrength || 1.0) * 100);

@@ -11,7 +11,7 @@
 [**🇬🇧 English**](./README.md) · [**🇻🇳 Tiếng Việt**](./README.vi.md) · [**⬇️ Tải Bộ Cài `.exe` Mới Nhất**](https://github.com/despateee/pateeez/releases/latest)
 
 [![Platform](https://img.shields.io/badge/Hệ%20điều%20hành-Windows%2010%20%2F%2011-0078D6?style=flat-square&logo=windows)](https://github.com/despateee/pateeez/releases)
-[![Version](https://img.shields.io/badge/Phiên%20bản-v2.2.0-38bdf8?style=flat-square)](https://github.com/despateee/pateeez/releases)
+[![Version](https://img.shields.io/badge/Phiên%20bản-v1.0.0-38bdf8?style=flat-square)](https://github.com/despateee/pateeez/releases)
 [![License: MIT](https://img.shields.io/badge/Giấy%20phép-MIT-34d399?style=flat-square)](./LICENSE)
 
 </div>
@@ -58,7 +58,7 @@ Thay vì nằm chết cứng trong một tab trình duyệt nặng nề, **PATEE
 ## 🚀 Cài Đặt Nhanh
 
 ### Cách 1 — Tải Bộ Cài `.exe` (Dành cho mọi người dùng Windows)
-1. Tải **`PATEEEZ-Setup-2.2.0.exe`** tại mục [**Releases**](https://github.com/despateee/pateeez/releases/latest).
+1. Tải **`PATEEEZ-Setup-1.0.0.exe`** tại mục [**Releases**](https://github.com/despateee/pateeez/releases/latest).
 2. Mở file cài đặt → Quả cầu sao PATEEEZ sẽ xuất hiện ngay ở góc màn hình, tự tạo biểu tượng Desktop và tùy chọn khởi động cùng Windows.
 
 ### Cách 2 — Chạy & Đóng Gói Từ Mã Nguồn (Dành cho Lập trình viên)

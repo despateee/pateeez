@@ -1,49 +1,50 @@
 /* PATEEEZ V2.2.1 — Ultra-Clean 84% See-Through Sheer Glass (Adaptive Dark / Light Ink · Zero Stars · Zero Noise) */
 :root {
-  --glass-bar: rgba(10, 13, 20, 0.16);
-  --glass-panel: rgba(10, 13, 20, 0.18);
-  --glass-sub: rgba(10, 13, 20, 0.12);
-  --glass-input: rgba(10, 13, 20, 0.20);
+  --glass-a: 0.78;
+  --glass-bar: rgba(11, 14, 22, var(--glass-a));
+  --glass-panel: rgba(11, 14, 22, calc(var(--glass-a) + 0.04));
+  --glass-sub: rgba(255, 255, 255, 0.04);
+  --glass-input: rgba(6, 9, 16, 0.42);
   --glass-hover: rgba(255, 255, 255, 0.10);
-  --glass-active: rgba(255, 255, 255, 0.16);
-  --border: rgba(255, 255, 255, 0.18);
-  --border-soft: rgba(255, 255, 255, 0.10);
+  --glass-active: rgba(255, 255, 255, 0.17);
+  --border: rgba(255, 255, 255, 0.16);
+  --border-soft: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.34);
   --top-sheen: rgba(255, 255, 255, 0.14);
-  --ink: #ffffff;
-  --ink-muted: rgba(255, 255, 255, 0.72);
-  --ink-ph: rgba(255, 255, 255, 0.58);
-  --ink-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
-  --send-bg: rgba(255, 255, 255, 0.90);
+  --ink: #f8fafc;
+  --ink-muted: rgba(226, 232, 240, 0.76);
+  --ink-ph: rgba(203, 213, 225, 0.62);
+  --ink-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.55);
+  --send-bg: rgba(255, 255, 255, 0.92);
   --send-ink: #0a0d14;
-  --user-bubble: rgba(255, 255, 255, 0.15);
-  --bot-bubble: rgba(10, 13, 20, 0.18);
-  --code-bg: rgba(6, 9, 16, 0.38);
-  --switch-on-bg: rgba(255, 255, 255, 0.24);
+  --user-bubble: rgba(255, 255, 255, 0.14);
+  --bot-bubble: rgba(255, 255, 255, 0.05);
+  --code-bg: rgba(4, 7, 14, 0.55);
+  --switch-on-bg: rgba(255, 255, 255, 0.22);
   --select-bg: #111622;
 }
 
 body.theme-light {
-  --glass-bar: rgba(255, 255, 255, 0.20);
-  --glass-panel: rgba(255, 255, 255, 0.26);
-  --glass-sub: rgba(255, 255, 255, 0.18);
-  --glass-input: rgba(255, 255, 255, 0.34);
-  --glass-hover: rgba(15, 23, 42, 0.08);
-  --glass-active: rgba(15, 23, 42, 0.14);
-  --border: rgba(15, 23, 42, 0.18);
-  --border-soft: rgba(15, 23, 42, 0.11);
-  --border-strong: rgba(15, 23, 42, 0.36);
-  --top-sheen: rgba(255, 255, 255, 0.72);
+  --glass-bar: rgba(248, 250, 252, calc(var(--glass-a) + 0.05));
+  --glass-panel: rgba(248, 250, 252, calc(var(--glass-a) + 0.07));
+  --glass-sub: rgba(15, 23, 42, 0.04);
+  --glass-input: rgba(255, 255, 255, 0.62);
+  --glass-hover: rgba(15, 23, 42, 0.07);
+  --glass-active: rgba(15, 23, 42, 0.13);
+  --border: rgba(15, 23, 42, 0.16);
+  --border-soft: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.34);
+  --top-sheen: rgba(255, 255, 255, 0.85);
   --ink: #0f172a;
-  --ink-muted: rgba(15, 23, 42, 0.72);
-  --ink-ph: rgba(15, 23, 42, 0.56);
+  --ink-muted: rgba(15, 23, 42, 0.68);
+  --ink-ph: rgba(15, 23, 42, 0.52);
   --ink-shadow: none;
-  --send-bg: rgba(15, 23, 42, 0.88);
+  --send-bg: rgba(15, 23, 42, 0.90);
   --send-ink: #ffffff;
-  --user-bubble: rgba(15, 23, 42, 0.12);
-  --bot-bubble: rgba(255, 255, 255, 0.20);
-  --code-bg: rgba(15, 23, 42, 0.08);
-  --switch-on-bg: rgba(15, 23, 42, 0.18);
+  --user-bubble: rgba(15, 23, 42, 0.10);
+  --bot-bubble: rgba(15, 23, 42, 0.04);
+  --code-bg: rgba(15, 23, 42, 0.07);
+  --switch-on-bg: rgba(15, 23, 42, 0.16);
   --select-bg: #f8fafc;
 }
 
@@ -714,14 +715,19 @@ html, body {
    ========================================================= */
 .set-tabs-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
   padding: 3px;
   margin-bottom: 8px;
   border-radius: 10px;
   background: var(--glass-sub);
   border: 1px solid var(--border-soft);
   flex-shrink: 0;
+}
+.schedule-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
 }
 .set-tab-btn {
   padding: 5px 8px;

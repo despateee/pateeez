@@ -11,7 +11,7 @@
 [**🇬🇧 English**](./README.md) · [**🇻🇳 Tiếng Việt**](./README.vi.md) · [**⬇️ Download Latest `.exe`**](https://github.com/despateee/pateeez/releases/latest)
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square&logo=windows)](https://github.com/despateee/pateeez/releases)
-[![Version](https://img.shields.io/badge/Release-v2.2.0-38bdf8?style=flat-square)](https://github.com/despateee/pateeez/releases)
+[![Version](https://img.shields.io/badge/Release-v1.0.0-38bdf8?style=flat-square)](https://github.com/despateee/pateeez/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-34d399?style=flat-square)](./LICENSE)
 [![Multi-Brain](https://img.shields.io/badge/AI-Gemini%20Web%20%240%20%7C%20Ollama%20%7C%20OpenAI%20%7C%20DeepSeek-a855f7?style=flat-square)](#multi-brain-architecture)
 

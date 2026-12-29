@@ -5,32 +5,33 @@
   <title></title>
   <style>
     :root {
-      --glass-bg: rgba(10, 13, 20, 0.20);
-      --glass-border: rgba(255, 255, 255, 0.20);
-      --glass-highlight: rgba(255, 255, 255, 0.16);
-      --ink: #ffffff;
-      --ink-muted: rgba(255, 255, 255, 0.72);
-      --ink-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+      --glass-a: 0.80;
+      --glass-bg: rgba(11, 14, 22, var(--glass-a));
+      --glass-border: rgba(255, 255, 255, 0.17);
+      --glass-highlight: rgba(255, 255, 255, 0.14);
+      --ink: #f8fafc;
+      --ink-muted: rgba(226, 232, 240, 0.74);
+      --ink-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.52);
       --btn-bg: rgba(255, 255, 255, 0.08);
       --btn-border: rgba(255, 255, 255, 0.18);
-      --btn-hover: rgba(255, 255, 255, 0.18);
-      --code-bg: rgba(10, 13, 20, 0.36);
-      --tail-fill: rgba(10, 13, 20, 0.20);
-      --tail-stroke: rgba(255, 255, 255, 0.22);
+      --btn-hover: rgba(255, 255, 255, 0.16);
+      --code-bg: rgba(6, 9, 16, 0.48);
+      --tail-fill: rgba(11, 14, 22, var(--glass-a));
+      --tail-stroke: rgba(255, 255, 255, 0.18);
     }
     body.theme-light {
-      --glass-bg: rgba(255, 255, 255, 0.24);
-      --glass-border: rgba(15, 23, 42, 0.18);
-      --glass-highlight: rgba(255, 255, 255, 0.72);
+      --glass-bg: rgba(248, 250, 252, calc(var(--glass-a) + 0.06));
+      --glass-border: rgba(15, 23, 42, 0.16);
+      --glass-highlight: rgba(255, 255, 255, 0.85);
       --ink: #0f172a;
-      --ink-muted: rgba(15, 23, 42, 0.70);
+      --ink-muted: rgba(15, 23, 42, 0.68);
       --ink-shadow: none;
       --btn-bg: rgba(15, 23, 42, 0.06);
       --btn-border: rgba(15, 23, 42, 0.16);
-      --btn-hover: rgba(15, 23, 42, 0.14);
-      --code-bg: rgba(15, 23, 42, 0.08);
-      --tail-fill: rgba(255, 255, 255, 0.18);
-      --tail-stroke: rgba(15, 23, 42, 0.18);
+      --btn-hover: rgba(15, 23, 42, 0.13);
+      --code-bg: rgba(15, 23, 42, 0.07);
+      --tail-fill: rgba(248, 250, 252, calc(var(--glass-a) + 0.06));
+      --tail-stroke: rgba(15, 23, 42, 0.16);
     }
     * { box-sizing: border-box; user-select: none; }
     html, body {
@@ -449,6 +450,10 @@
         if (!cfg) return;
         if (cfg.lang) currentLang = cfg.lang;
         if (typeof cfg.autoSpeak === 'boolean') autoSpeakEnabled = cfg.autoSpeak;
+        if (typeof cfg.glassOpacity === 'number') {
+          const a = Math.max(0.15, Math.min(0.95, cfg.glassOpacity / 100));
+          document.documentElement.style.setProperty('--glass-a', a.toFixed(2));
+        }
       });
     }
   </script>
