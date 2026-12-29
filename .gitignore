@@ -1,0 +1,26 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+out/
+release/
+
+# Local User Data, Browser Profiles, Cookies & Secrets (NEVER COMMIT)
+gemini-profile/
+tmp_screens/
+Memory/
+Skills/
+config.json
+user_profile.json
+user_memory.json
+chat_sessions.json
+ai_news_cache.json
+hotkeys.json
+.env
+.env.*
+
+# Logs & OS Metadata
+*.log
+npm-debug.log*
+Thumbs.db
+Desktop.ini
+.DS_Store

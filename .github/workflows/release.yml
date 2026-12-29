@@ -1,0 +1,51 @@
+name: Build & Release Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify JS/MJS syntax
+        shell: pwsh
+        run: |
+          node --check main.js
+          node --check preload.js
+          node --check i18n.js
+          node --check orb.js
+          node --check hud.js
+          node --check actions_engine.js
+          node --check proactive_engine.js
+          node --check ai_news_engine.js
+          node --check gemini_browser.mjs
+
+      - name: Build NSIS Windows Installer (.exe)
+        run: npm run dist:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Release Installer to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/PATEEEZ-Setup-*.exe
+          generate_release_notes: true

@@ -1,0 +1,2214 @@
+/* PATEEEZ V2.1.0 Open-Source Flagship HUD — Bilingual EN/VN, Multi-Brain (Web 0đ + Ollama + Cloud SSE),
+ * /Slash + Community Skills/, Custom Hotkey Recorder, 0.3s Alt+Q Polish, Live Voice Timer Pill & Rich Markdown 2.0
+ */
+(() => {
+  const I18N = window.PTZ_I18N;
+
+  const hudRoot = document.getElementById('hud-root');
+  const commandBar = document.getElementById('command-bar');
+  const upperPanel = document.getElementById('upper-panel');
+  const panelTitle = document.getElementById('panel-title');
+  const btnLangToggle = document.getElementById('btn-lang-toggle');
+  const btnRefreshModels = document.getElementById('btn-refresh-models');
+  const btnNew = document.getElementById('btn-new');
+  const btnCollapsePanel = document.getElementById('btn-collapse-panel');
+
+  const paneOnboard = document.getElementById('pane-onboard');
+  const paneModels = document.getElementById('pane-models');
+  const paneChat = document.getElementById('pane-chat');
+  const paneSettings = document.getElementById('pane-settings');
+
+  // Slash Menu & Context Strip
+  const slashMenu = document.getElementById('slash-menu');
+  const ctxStrip = document.getElementById('ctx-strip');
+  const ctxThumb = document.getElementById('ctx-thumb');
+  const ctxLabel = document.getElementById('ctx-label');
+  const btnCtxClear = document.getElementById('btn-ctx-clear');
+  const ctxActions = document.getElementById('ctx-actions');
+
+  // Bottom Command Bar & Inline Voice Recorder Pill
+  const btnModelPill = document.getElementById('btn-model-pill');
+  const engineDot = document.getElementById('engine-dot');
+  const engineText = document.getElementById('engine-text');
+  const btnAttach = document.getElementById('btn-attach');
+  const btnSnip = document.getElementById('btn-snip');
+  const btnCapVision = document.getElementById('btn-cap-vision');
+  const cmdInput = document.getElementById('cmd-input');
+  const voiceRecPill = document.getElementById('voice-rec-pill');
+  const voiceClock = document.getElementById('voice-clock');
+  const voiceHint = document.getElementById('voice-hint');
+  const btnVoiceSend = document.getElementById('btn-voice-send');
+  const btnVoiceCancel = document.getElementById('btn-voice-cancel');
+  const btnMic = document.getElementById('btn-mic');
+  const btnToggleChat = document.getElementById('btn-toggle-chat');
+  const btnSettings = document.getElementById('btn-settings');
+  const btnSend = document.getElementById('btn-send');
+  const btnClose = document.getElementById('btn-close');
+
+  // Onboarding
+  const obBotName = document.getElementById('ob-bot-name');
+  const obUserName = document.getElementById('ob-user-name');
+  const obPronounRow = document.getElementById('ob-pronoun-row');
+  const obSelf = document.getElementById('ob-self');
+  const obAddr = document.getElementById('ob-addr');
+  const obProf = document.getElementById('ob-prof');
+  const obPersonaDesc = document.getElementById('ob-persona-desc');
+  const btnObLogin = document.getElementById('btn-ob-login');
+  const btnObHideDone = document.getElementById('btn-ob-hide-done');
+  const btnObSkip = document.getElementById('btn-ob-skip');
+  const obStatus = document.getElementById('ob-status');
+
+  // Models pane
+  const modelsMeta = document.getElementById('models-meta');
+  const modelList = document.getElementById('model-list');
+  const effortBar = document.getElementById('effort-bar');
+
+  // Chat pane
+  const btnNewSession = document.getElementById('btn-new-session');
+  const sessionList = document.getElementById('session-list');
+  const chatStream = document.getElementById('chat-stream');
+  const thinkingBar = document.getElementById('thinking-bar');
+  const thinkingText = document.getElementById('thinking-text');
+
+  // Settings pane
+  const valIdentityBadge = document.getElementById('val-identity-badge');
+  const inpBotName = document.getElementById('inp-bot-name');
+  const inpUserName = document.getElementById('inp-user-name');
+  const setPronounGrid = document.getElementById('set-pronoun-grid');
+  const inpSelfRef = document.getElementById('inp-self-ref');
+  const inpAddr = document.getElementById('inp-addr');
+  const identityPreview = document.getElementById('identity-preview');
+  const valPersona = document.getElementById('val-persona');
+  const setPersonaDesc = document.getElementById('set-persona-desc');
+  const inpCustomPersona = document.getElementById('inp-custom-persona');
+  const btnPreviewPersona = document.getElementById('btn-preview-persona');
+
+  const valMemCount = document.getElementById('val-mem-count');
+  const memSubHint = document.getElementById('mem-sub-hint');
+  const btnOpenMemDir = document.getElementById('btn-open-mem-dir');
+  const btnOpenSkillsDir = document.getElementById('btn-open-skills-dir');
+  const btnClearMem = document.getElementById('btn-clear-mem');
+  const notesList = document.getElementById('notes-list');
+  const inpNewNote = document.getElementById('inp-new-note');
+  const btnAddNote = document.getElementById('btn-add-note');
+
+  const rngInterval = document.getElementById('rng-interval');
+  const valInterval = document.getElementById('val-interval');
+  const btnTestTalk = document.getElementById('btn-test-talk');
+  const btnTestTug = document.getElementById('btn-test-tug');
+  const btnSnooze1h = document.getElementById('btn-snooze-1h');
+  const btnAiNews = document.getElementById('btn-ai-news');
+  const btnAutoMood = document.getElementById('btn-auto-mood');
+  const inpCustomColor = document.getElementById('inp-custom-color');
+  const btnSfxToggle = document.getElementById('btn-sfx-toggle');
+  const btnTtsToggle = document.getElementById('btn-tts-toggle');
+  const btnZenToggle = document.getElementById('btn-zen-toggle');
+  const btnHkReset = document.getElementById('btn-hk-reset');
+
+  // Multi-Brain Inputs
+  const stGw = document.getElementById('st-gw');
+  const bsubWeb = document.getElementById('bsub-web');
+  const bsubOllama = document.getElementById('bsub-ollama');
+  const bsubApi = document.getElementById('bsub-api');
+  const btnSetLogin = document.getElementById('btn-set-login');
+  const btnSetHide = document.getElementById('btn-set-hide');
+  const btnSetLogout = document.getElementById('btn-set-logout');
+  const inpOllamaUrl = document.getElementById('inp-ollama-url');
+  const inpOllamaModel = document.getElementById('inp-ollama-model');
+  const btnScanOllama = document.getElementById('btn-scan-ollama');
+  const btnSaveOllama = document.getElementById('btn-save-ollama');
+  const selApiProvider = document.getElementById('sel-api-provider');
+  const inpApiModel = document.getElementById('inp-api-model');
+  const inpApiKey = document.getElementById('inp-api-key');
+  const inpApiBase = document.getElementById('inp-api-base');
+  const btnSaveKey = document.getElementById('btn-save-key');
+
+  const settingsShapeGrid = document.getElementById('settings-shape-grid');
+  const inpProf = document.getElementById('inp-prof');
+  const btnAutoLaunch = document.getElementById('btn-autolaunch');
+  const rngScale = document.getElementById('rng-scale');
+  const valScale = document.getElementById('val-scale');
+  const rngScatter = document.getElementById('rng-scatter');
+  const valScatter = document.getElementById('val-scatter');
+  const btnCheckUpdate = document.getElementById('btn-check-update');
+  const btnOpenGithub = document.getElementById('btn-open-github');
+  const updateStatusMsg = document.getElementById('update-status-msg');
+  const btnQuit = document.getElementById('btn-quit');
+
+  const THEMES = {
+    ice:     { hex: '#7dd3fc', rgb: '125, 211, 252', light: '#bae6fd' },
+    gold:    { hex: '#fbbf24', rgb: '251, 191, 36',  light: '#fde68a' },
+    violet:  { hex: '#c084fc', rgb: '192, 132, 252', light: '#e9d5ff' },
+    rose:    { hex: '#fb7185', rgb: '251, 113, 133', light: '#fecdd3' },
+    emerald: { hex: '#34d399', rgb: '52, 211, 153',  light: '#a7f3d0' },
+    crimson: { hex: '#f87171', rgb: '248, 113, 113', light: '#fecaca' },
+  };
+
+  const DEFAULT_HKS = { summon: 'Alt+Space', snip: 'Alt+S', selection: 'Alt+Q', voice: 'Alt+V' };
+
+  let currentLang = 'vi';
+  let visionOn = false;
+  let activePane = 'none';
+  let busy = false;
+  let activeShape = 'sphere';
+  let selectedPersona = 'bua';
+  let selectedEffort = 'medium';
+  let cachedModels = { ok: false, models: [], currentModel: '', hasEffort: false, mode: 'web' };
+  let sessionsState = { activeId: null, sessions: [] };
+  let communitySkills = [];
+  let slashVisibleItems = [];
+  let slashActiveIdx = 0;
+  let recordingHkTarget = null;
+  let currentConfig = { brainMode: 'web', hotkeys: { ...DEFAULT_HKS } };
+  let currentProfile = {
+    lang: 'vi',
+    botName: 'PATEEEZ',
+    userName: '',
+    selfRef: 'tui',
+    addressUser: 'bro',
+    customPersonaNote: '',
+    profession: 'Tổng hợp',
+    notes: [],
+    talkIntervalSec: 300,
+    aiNewsEnabled: false,
+    onboardingDone: false,
+    persona: 'bua',
+  };
+  let loginPollTimer = null;
+  let stagedCtx = null;
+  let liveStreamMsgEl = null;
+
+  function tr(key, vars = {}) {
+    return I18N ? I18N.t(currentLang, key, vars) : key;
+  }
+
+  function isEn() {
+    return currentLang === 'en';
+  }
+
+  function applyGlobalTheme(palette, customColor) {
+    const p = palette || 'ice';
+    const root = document.documentElement.style;
+    if (p === 'custom' && customColor) {
+      const m = String(customColor).match(/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i);
+      if (m) {
+        const rgb = `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
+        root.setProperty('--accent', customColor);
+        root.setProperty('--accent-rgb', rgb);
+        root.setProperty('--accent-light', customColor);
+        if (inpCustomColor) inpCustomColor.value = customColor;
+        return;
+      }
+    }
+    const th = THEMES[p] || THEMES.ice;
+    root.setProperty('--accent', th.hex);
+    root.setProperty('--accent-rgb', th.rgb);
+    root.setProperty('--accent-light', th.light);
+    if (inpCustomColor) inpCustomColor.value = th.hex;
+  }
+
+  // =========================================================================
+  // BILINGUAL LIVE SWITCHER (VI <-> EN)
+  // =========================================================================
+  function renderPronounPresets() {
+    const list = (I18N && I18N.PRONOUN_I18N[currentLang]) || [];
+    const bindRow = (container, maxCount) => {
+      if (!container) return;
+      container.innerHTML = '';
+      for (const item of list.slice(0, maxCount)) {
+        const b = document.createElement('button');
+        b.className = 'chip-btn pronoun-opt';
+        b.dataset.self = item.self;
+        b.dataset.addr = item.addr;
+        b.textContent = item.label;
+        b.addEventListener('click', async () => {
+          currentProfile.selfRef = item.self;
+          currentProfile.addressUser = item.addr;
+          if (inpSelfRef) inpSelfRef.value = item.self;
+          if (inpAddr) inpAddr.value = item.addr;
+          if (obSelf) obSelf.value = item.self;
+          if (obAddr) obAddr.value = item.addr;
+          applyIdentityUI();
+          await window.pateeez.saveProfile({ selfRef: item.self, addressUser: item.addr });
+        });
+        container.appendChild(b);
+      }
+    };
+    bindRow(obPronounRow, 4);
+    bindRow(setPronounGrid, 6);
+  }
+
+  function applyLanguageUI() {
+    document.documentElement.lang = currentLang;
+    if (btnLangToggle) {
+      btnLangToggle.textContent = isEn() ? '🇬🇧 EN' : '🇻🇳 VN';
+    }
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const k = el.getAttribute('data-i18n');
+      if (k) el.textContent = tr(k);
+    });
+    document.querySelectorAll('[data-i18n-ph]').forEach((el) => {
+      const k = el.getAttribute('data-i18n-ph');
+      if (k) el.setAttribute('placeholder', tr(k));
+    });
+    if (memSubHint) memSubHint.innerHTML = tr('memSubHint');
+    if (voiceHint) voiceHint.textContent = tr('voiceListening');
+    if (btnVoiceSend) btnVoiceSend.textContent = tr('voiceSend');
+    if (btnVoiceCancel) btnVoiceCancel.textContent = tr('voiceCancel');
+
+    const pDict = (I18N && I18N.PERSONA_I18N[currentLang]) || {};
+    document.querySelectorAll('.persona-opt').forEach((b) => {
+      const pk = b.dataset.persona;
+      if (pDict[pk]) b.textContent = pDict[pk].label;
+    });
+
+    renderPronounPresets();
+    syncPersonaUI(selectedPersona);
+    renderShapeGrid();
+    syncSmartToggles();
+    applyIdentityUI();
+    valInterval.textContent = formatInterval(currentProfile.talkIntervalSec || 300);
+    if (stagedCtx) stageContext(stagedCtx);
+    if (activePane === 'chat') renderSessionsUI(sessionsState);
+  }
+
+  if (btnLangToggle) {
+    btnLangToggle.addEventListener('click', async () => {
+      currentLang = currentLang === 'vi' ? 'en' : 'vi';
+      currentProfile.lang = currentLang;
+      if (currentLang === 'en' && ['tui', 'tôi', 'tao', 'em', 'mình'].includes((currentProfile.selfRef || '').toLowerCase())) {
+        currentProfile.selfRef = 'I';
+        if (inpSelfRef) inpSelfRef.value = 'I';
+        if (obSelf) obSelf.value = 'I';
+      } else if (currentLang === 'vi' && (currentProfile.selfRef || '') === 'I') {
+        currentProfile.selfRef = 'tui';
+        if (inpSelfRef) inpSelfRef.value = 'tui';
+        if (obSelf) obSelf.value = 'tui';
+      }
+      applyLanguageUI();
+      await window.pateeez.saveProfile({
+        lang: currentLang,
+        selfRef: currentProfile.selfRef,
+      });
+    });
+  }
+
+  const MIN_SEC = 5;
+  const MAX_SEC = 3600;
+  function sliderToSec(pos) {
+    const t = Math.max(0, Math.min(100, Number(pos))) / 100;
+    const raw = MIN_SEC * Math.pow(MAX_SEC / MIN_SEC, t);
+    if (raw < 20) return Math.max(5, Math.round(raw));
+    if (raw < 60) return Math.round(raw / 5) * 5;
+    if (raw < 600) return Math.round(raw / 30) * 30;
+    return Math.min(3600, Math.round(raw / 60) * 60);
+  }
+  function secToSlider(sec) {
+    const s = Math.max(MIN_SEC, Math.min(MAX_SEC, Number(sec) || 300));
+    return Math.round((Math.log(s / MIN_SEC) / Math.log(MAX_SEC / MIN_SEC)) * 100);
+  }
+  function formatInterval(sec) {
+    if (isEn()) {
+      if (sec < 60) return `Every ${sec}s`;
+      if (sec === 3600) return 'Every 1 hr';
+      const m = Math.floor(sec / 60);
+      const rem = sec % 60;
+      return rem ? `Every ${m}m ${rem}s` : `Every ${m} min`;
+    }
+    if (sec < 60) return `Mỗi ${sec} giây`;
+    if (sec === 3600) return 'Mỗi 1 giờ';
+    const m = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return rem ? `Mỗi ${m}p ${rem}s` : `Mỗi ${m} phút`;
+  }
+
+  function syncHudWindowHeight() {
+    const hasCtx = Boolean(stagedCtx);
+    const hasSlash = !slashMenu.classList.contains('hidden');
+    let winMode = 'bar';
+    if (activePane === 'none') {
+      if (hasSlash) winMode = hasCtx ? 'model_ctx' : 'model';
+      else winMode = hasCtx ? 'bar_ctx' : 'bar';
+    } else if (activePane === 'models') {
+      winMode = hasCtx ? 'model_ctx' : 'model';
+    } else {
+      winMode = 'expand';
+    }
+    window.pateeez.setHudMode(winMode);
+  }
+
+  // =========================================================================
+  // /SLASH COMMAND PALETTE + COMMUNITY SKILLS/*.MD INTEGRATION
+  // =========================================================================
+  async function refreshCommunitySkills() {
+    if (!window.pateeez.listSkills) return;
+    const res = await window.pateeez.listSkills().catch(() => null);
+    if (res?.ok && Array.isArray(res.skills)) {
+      communitySkills = res.skills;
+    }
+  }
+
+  function getAllSlashItems() {
+    const builtins = (I18N && I18N.SLASH_BUILTINS[currentLang]) || [];
+    const skillItems = communitySkills.map((sk) => ({
+      cmd: `${sk.cmd} `,
+      title: `🧩 ${sk.title}`,
+      desc: sk.desc,
+      action: 'prefill',
+      text: `${sk.cmd} `,
+    }));
+    return [...builtins, ...skillItems];
+  }
+
+  function hideSlashMenu() {
+    if (!slashMenu.classList.contains('hidden')) {
+      slashMenu.classList.add('hidden');
+      slashMenu.innerHTML = '';
+      slashVisibleItems = [];
+      syncHudWindowHeight();
+    }
+  }
+
+  function updateSlashMenu() {
+    const val = cmdInput.value;
+    if (!val.startsWith('/') || val.includes(' ')) {
+      hideSlashMenu();
+      return;
+    }
+    const q = val.toLowerCase();
+    const matches = getAllSlashItems().filter(
+      (it) => it.cmd.toLowerCase().includes(q) || it.title.toLowerCase().includes(q)
+    );
+    if (!matches.length) {
+      hideSlashMenu();
+      return;
+    }
+    slashVisibleItems = matches;
+    slashActiveIdx = Math.min(slashActiveIdx, matches.length - 1);
+    slashMenu.innerHTML = '';
+    matches.forEach((it, idx) => {
+      const row = document.createElement('div');
+      row.className = `slash-item${idx === slashActiveIdx ? ' active' : ''}`;
+      row.innerHTML =
+        `<div class="slash-left"><span class="slash-cmd">${escapeHtml(it.cmd.trim())}</span>` +
+        `<span class="slash-title">${escapeHtml(it.title)}</span></div>` +
+        `<span class="slash-desc">${escapeHtml(it.desc || '')}</span>`;
+      row.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        executeSlashItem(it);
+      });
+      slashMenu.appendChild(row);
+    });
+    slashMenu.classList.remove('hidden');
+    syncHudWindowHeight();
+  }
+
+  async function executeSlashItem(it) {
+    hideSlashMenu();
+    if (!it) return;
+    if (it.action === 'snip') {
+      cmdInput.value = '';
+      await window.pateeez.startRegionSnip();
+    } else if (it.action === 'open_mem') {
+      cmdInput.value = '';
+      if (window.pateeez.openMemoryFolder) await window.pateeez.openMemoryFolder();
+    } else if (it.action === 'open_skills') {
+      cmdInput.value = '';
+      if (window.pateeez.openSkillsFolder) await window.pateeez.openSkillsFolder();
+    } else if (it.action === 'toggle_zen') {
+      cmdInput.value = '';
+      if (window.pateeez.toggleZenManual) await window.pateeez.toggleZenManual();
+    } else if (it.action === 'new_chat') {
+      cmdInput.value = '';
+      const data = await window.pateeez.newSession();
+      renderSessionsUI(data);
+    } else if (it.action === 'prefill') {
+      cmdInput.value = it.text;
+      cmdInput.focus();
+    } else if (it.action === 'fill') {
+      cmdInput.value = it.text;
+      await submitMessage();
+    }
+  }
+
+  cmdInput.addEventListener('input', () => {
+    slashActiveIdx = 0;
+    updateSlashMenu();
+  });
+
+  // =========================================================================
+  // STAGED CONTEXT & QUICK CHIPS (Selection + Snip + File)
+  // =========================================================================
+  function stageContext(ctx) {
+    stagedCtx = ctx;
+    if (!ctx) {
+      ctxStrip.classList.add('hidden');
+      ctxThumb.classList.add('hidden');
+      ctxActions.innerHTML = '';
+      syncHudWindowHeight();
+      return;
+    }
+
+    ctxStrip.classList.remove('hidden');
+    ctxLabel.textContent = ctx.label || (isEn() ? 'Attached' : 'Đính kèm');
+    if (ctx.thumbDataUrl) {
+      ctxThumb.src = ctx.thumbDataUrl;
+      ctxThumb.classList.remove('hidden');
+    } else {
+      ctxThumb.classList.add('hidden');
+    }
+
+    let chips = [];
+    if (ctx.kind === 'selection') {
+      chips = isEn()
+        ? [
+            { label: '⚡ 0.3s Translate', fastGtx: true },
+            { label: '✨ Polish Writing', prompt: 'Rewrite and polish this text naturally and professionally while keeping its core meaning:' },
+            { label: 'Summarize', prompt: 'Summarize the key points of this text concisely:' },
+            { label: 'Draft Reply', prompt: 'Draft a smart, tactful, and concise reply to this message:' },
+            { label: 'Explain', prompt: 'Explain this text/code clearly and simply:' },
+          ]
+        : [
+            { label: '⚡ Dịch 0.3s', fastGtx: true },
+            { label: '✨ Viết lại mượt', prompt: 'Hãy viết lại đoạn này cho mạch lạc, tinh tế và chuyên nghiệp hơn (giữ nguyên ý chính):' },
+            { label: 'Dịch sâu AI', prompt: 'Hãy dịch đoạn văn bản này thật tự nhiên, chuẩn thuật ngữ chuyên ngành:' },
+            { label: 'Tóm tắt gọn', prompt: 'Hãy tóm tắt ngắn gọn các ý cốt lõi nhất của đoạn văn bản này:' },
+            { label: 'Viết câu trả lời', prompt: 'Hãy gợi ý câu trả lời khéo léo, thông minh và đúng trọng tâm cho nội dung này:' },
+          ];
+    } else if (ctx.kind === 'snip' || ctx.isImage) {
+      chips = isEn()
+        ? [
+            { label: 'Explain Region', prompt: 'Analyze this image carefully and explain its main content.' },
+            { label: 'OCR & Translate', prompt: 'Extract all visible text from this image and translate it clearly into English.' },
+            { label: 'Extract Numbers', prompt: 'Read all numbers, dimensions, or table values in this image accurately and summarize/calculate them.' },
+            { label: 'Spot Bugs / Review', prompt: 'Audit this screenshot/drawing/UI and point out any bugs, issues, or improvements.' },
+          ]
+        : [
+            { label: 'Giải thích vùng này', prompt: 'Hãy quan sát kỹ hình ảnh này và giải thích chi tiết nội dung chính.' },
+            { label: 'Đọc & Dịch chữ', prompt: 'Hãy trích xuất toàn bộ chữ trong ảnh này và dịch sang tiếng Việt rõ ràng.' },
+            { label: 'Trích số liệu / Tính', prompt: 'Hãy đọc chính xác các số liệu, kích thước hoặc bảng biểu trong ảnh và tổng hợp/tính toán giúp mình.' },
+            { label: 'Soi lỗi / Phản biện', prompt: 'Hãy rà soát kỹ hình ảnh/bản vẽ/giao diện này, chỉ ra các điểm bất hợp lý hoặc lỗi cần sửa.' },
+          ];
+    } else {
+      chips = isEn()
+        ? [
+            { label: 'Key Summary', prompt: 'Read the attached file and summarize the most important points concisely.' },
+            { label: 'Deep Analysis', prompt: 'Provide a thorough technical analysis of the attached file.' },
+            { label: 'Translate', prompt: 'Translate the main content of this attached file into natural English.' },
+            { label: 'Audit & Optimize', prompt: 'Check the attached file for bugs, risks, or improvements.' },
+          ]
+        : [
+            { label: 'Tóm tắt cốt lõi', prompt: 'Hãy đọc kỹ tệp đính kèm và tóm tắt các thông tin quan trọng nhất một cách súc tích.' },
+            { label: 'Phân tích chi tiết', prompt: 'Hãy phân tích chuyên sâu nội dung tệp đính kèm, nêu rõ cấu trúc và các điểm mấu chốt.' },
+            { label: 'Dịch Tiếng Việt', prompt: 'Hãy dịch nội dung chính của tệp đính kèm này sang tiếng Việt chuẩn xác.' },
+            { label: 'Soát lỗi & Tối ưu', prompt: 'Hãy kiểm tra các lỗi, rủi ro hoặc điểm chưa tối ưu trong tệp đính kèm và đề xuất cách cải thiện.' },
+          ];
+    }
+
+    ctxActions.innerHTML = '';
+    for (const c of chips) {
+      const b = document.createElement('button');
+      b.className = 'ctx-chip';
+      b.textContent = c.label;
+      b.addEventListener('click', async () => {
+        if (c.fastGtx && ctx.selectionText) {
+          cmdInput.value = `/translate ${ctx.selectionText}`;
+          stageContext(null);
+          await submitMessage();
+          return;
+        }
+        cmdInput.value = c.prompt;
+        submitMessage();
+      });
+      ctxActions.appendChild(b);
+    }
+    syncHudWindowHeight();
+
+    if (ctx.autoRunPolish && ctx.selectionText) {
+      ctx.autoRunPolish = false;
+      cmdInput.value = isEn()
+        ? 'Translate and polish this text naturally with clear nuance:'
+        : 'Hãy dịch sâu / trau chuốt lại đoạn văn bản này thật tự nhiên, chuẩn xác và mượt mà:';
+      submitMessage();
+      return;
+    }
+    setTimeout(() => cmdInput.focus(), 40);
+  }
+
+  btnCtxClear.addEventListener('click', () => stageContext(null));
+
+  // --- Dynamic Bot Name & Pronoun Preview Sync ---
+  function computeUserCall(addr, uName) {
+    const a = String(addr || 'bro').trim() || 'bro';
+    const n = String(uName || '').trim();
+    if (!n) return a;
+    const lowA = a.toLowerCase();
+    const lowN = n.toLowerCase();
+    if (lowA === lowN || lowA.includes(lowN)) return a;
+    if (['mày', 'cậu', 'bạn', 'bro', 'sếp', 'đại ca', 'cưng', 'boss', 'buddy', 'chief'].includes(lowA)) return a;
+    return `${a} ${n}`;
+  }
+
+  function applyIdentityUI() {
+    const bot = (currentProfile.botName || 'PATEEEZ').trim() || 'PATEEEZ';
+    const selfRef = (currentProfile.selfRef || (isEn() ? 'I' : 'tui')).trim();
+    const addr = (currentProfile.addressUser || 'bro').trim() || 'bro';
+    const uName = (currentProfile.userName || '').trim();
+    const callText = computeUserCall(addr, uName);
+    const hk = (currentConfig.hotkeys && currentConfig.hotkeys.summon) || 'Alt+Space';
+
+    if (!isRecordingVoice) {
+      cmdInput.placeholder = tr('cmdPlaceholder', { BOT: bot, HK: hk });
+    }
+    if (valIdentityBadge) valIdentityBadge.textContent = bot;
+    if (btnQuit) btnQuit.textContent = tr('btnQuit', { BOT: bot });
+    if (identityPreview) {
+      const nameTag = uName && callText === addr ? ` (${uName})` : '';
+      identityPreview.textContent = isEn()
+        ? `→ ${bot} refers to itself as "${selfRef}", calls you "${callText}"${nameTag}`
+        : `→ ${bot} tự xưng "${selfRef}", gọi bạn là "${callText}"${nameTag}`;
+    }
+
+    document.querySelectorAll('.pronoun-opt').forEach((b) => {
+      const match =
+        (b.dataset.self || '').toLowerCase() === selfRef.toLowerCase() &&
+        (b.dataset.addr || '').toLowerCase() === addr.toLowerCase();
+      b.classList.toggle('active', match);
+    });
+
+    updatePanelTitle(activePane);
+  }
+
+  function updatePanelTitle(pane) {
+    const botUpper = ((currentProfile.botName || 'PATEEEZ').trim() || 'PATEEEZ').toUpperCase();
+    const titles = {
+      onboard: tr('onboardTitle', { BOT: botUpper }),
+      models: tr('modelsTitle', { BOT: botUpper }),
+      chat: tr('chatTitle', { BOT: botUpper }),
+      settings: tr('settingsTitle', { BOT: botUpper }),
+    };
+    if (titles[pane]) panelTitle.textContent = titles[pane];
+  }
+
+  function setPane(pane) {
+    activePane = pane;
+    hideSlashMenu();
+    const showUpper = pane !== 'none';
+    upperPanel.classList.toggle('hidden', !showUpper);
+
+    paneOnboard.classList.toggle('hidden', pane !== 'onboard');
+    paneModels.classList.toggle('hidden', pane !== 'models');
+    paneChat.classList.toggle('hidden', pane !== 'chat');
+    paneSettings.classList.toggle('hidden', pane !== 'settings');
+
+    btnModelPill.classList.toggle('active', pane === 'models');
+    btnToggleChat.classList.toggle('active', pane === 'chat');
+    btnSettings.classList.toggle('active', pane === 'settings');
+
+    btnRefreshModels.classList.toggle('hidden', pane !== 'models');
+    btnNew.classList.toggle('hidden', pane !== 'chat');
+
+    updatePanelTitle(pane);
+    syncHudWindowHeight();
+    window.pateeez.pinLogin(pane === 'onboard');
+
+    if (pane === 'settings') {
+      refreshHealth();
+      refreshMemoryVaultUI();
+    }
+    if (pane === 'models') loadAccountModels(false);
+    if (pane === 'chat') loadAndRenderSessions();
+    if (pane === 'none' || pane === 'chat') setTimeout(() => cmdInput.focus(), 50);
+  }
+
+  // Settings 3-Tab Switcher
+  document.querySelectorAll('.set-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.stab || 'personal';
+      document.querySelectorAll('.set-tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      ['personal', 'visual', 'brain'].forEach((k) => {
+        const el = document.getElementById(`stab-${k}`);
+        if (el) el.classList.toggle('hidden', k !== target);
+      });
+      if (target === 'brain') refreshMemoryVaultUI();
+    });
+  });
+
+  async function refreshMemoryVaultUI() {
+    if (!window.pateeez.getMemoryInfo) return;
+    const info = await window.pateeez.getMemoryInfo().catch(() => null);
+    if (!info) return;
+    if (Array.isArray(info.notes)) {
+      currentProfile.notes = info.notes;
+      renderNotes(info.extraDocCount || 0, info.skillsCount || 0);
+    }
+    await refreshCommunitySkills();
+  }
+
+  // =========================================================================
+  // HANDS-FREE VOICE INPUT ENGINE (Live MM:SS Clock + Send/Cancel Buttons!)
+  // =========================================================================
+  let isRecordingVoice = false;
+  let micStream = null;
+  let micAudioCtx = null;
+  let micProcessor = null;
+  let micChunks = [];
+  let micSampleRate = 16000;
+  let speechDetected = false;
+  let silenceSince = 0;
+  let recordStartedAt = 0;
+  let voiceClockTimer = null;
+
+  function encodeMonoWav16k(floatChunks, inputRate) {
+    let totalLen = 0;
+    for (const c of floatChunks) totalLen += c.length;
+    const merged = new Float32Array(totalLen);
+    let offset = 0;
+    for (const c of floatChunks) {
+      merged.set(c, offset);
+      offset += c.length;
+    }
+
+    const targetRate = 16000;
+    const ratio = inputRate / targetRate;
+    const outLen = Math.max(1, Math.floor(merged.length / ratio));
+    const pcm16 = new Int16Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const idx = Math.min(merged.length - 1, Math.floor(i * ratio));
+      const s = Math.max(-1, Math.min(1, merged[idx]));
+      pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+
+    const byteLen = pcm16.length * 2;
+    const buf = new ArrayBuffer(44 + byteLen);
+    const view = new DataView(buf);
+    const writeStr = (pos, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + byteLen, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, targetRate, true);
+    view.setUint32(28, targetRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, byteLen, true);
+    new Uint8Array(buf, 44).set(new Uint8Array(pcm16.buffer));
+
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    }
+    return btoa(binary);
+  }
+
+  async function startVoiceRecording() {
+    if (isRecordingVoice || busy) return;
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      micAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      micSampleRate = micAudioCtx.sampleRate || 44100;
+      const source = micAudioCtx.createMediaStreamSource(micStream);
+      micProcessor = micAudioCtx.createScriptProcessor(2048, 1, 1);
+
+      micChunks = [];
+      speechDetected = false;
+      silenceSince = 0;
+      recordStartedAt = performance.now();
+      isRecordingVoice = true;
+
+      btnMic.classList.add('recording');
+      cmdInput.classList.add('hidden');
+      voiceRecPill.classList.remove('hidden');
+      voiceClock.textContent = '00:00';
+      clearInterval(voiceClockTimer);
+      voiceClockTimer = setInterval(() => {
+        const sec = Math.floor((performance.now() - recordStartedAt) / 1000);
+        const m = String(Math.floor(sec / 60)).padStart(2, '0');
+        const s = String(sec % 60).padStart(2, '0');
+        voiceClock.textContent = `${m}:${s}`;
+      }, 300);
+
+      micProcessor.onaudioprocess = (ev) => {
+        if (!isRecordingVoice) return;
+        const ch = ev.inputBuffer.getChannelData(0);
+        micChunks.push(new Float32Array(ch));
+
+        let sumSq = 0;
+        for (let i = 0; i < ch.length; i++) sumSq += ch[i] * ch[i];
+        const rms = Math.sqrt(sumSq / ch.length);
+        const normLevel = Math.min(1, rms * 8.5);
+        window.pateeez.sendVoiceAudioLevel(normLevel);
+
+        const now = performance.now();
+        if (rms > 0.018) {
+          speechDetected = true;
+          silenceSince = 0;
+        } else if (speechDetected) {
+          if (!silenceSince) silenceSince = now;
+          else if (now - silenceSince > 1800 && now - recordStartedAt > 1100) {
+            stopAndSubmitVoice(true);
+          }
+        } else if (now - recordStartedAt > 10000) {
+          stopAndSubmitVoice(false);
+        }
+      };
+
+      source.connect(micProcessor);
+      micProcessor.connect(micAudioCtx.destination);
+    } catch (_) {
+      isRecordingVoice = false;
+      btnMic.classList.remove('recording');
+      voiceRecPill.classList.add('hidden');
+      cmdInput.classList.remove('hidden');
+      cmdInput.placeholder = tr('noMic');
+      setTimeout(applyIdentityUI, 2500);
+    }
+  }
+
+  async function stopAndSubmitVoice(shouldSend = true) {
+    if (!isRecordingVoice) return;
+    isRecordingVoice = false;
+    clearInterval(voiceClockTimer);
+    btnMic.classList.remove('recording');
+    voiceRecPill.classList.add('hidden');
+    cmdInput.classList.remove('hidden');
+    window.pateeez.sendVoiceAudioLevel(0);
+    applyIdentityUI();
+
+    const chunks = micChunks.slice();
+    const rate = micSampleRate;
+    micChunks = [];
+
+    try { if (micProcessor) micProcessor.disconnect(); } catch (_) {}
+    try { if (micStream) micStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+    try { if (micAudioCtx) await micAudioCtx.close(); } catch (_) {}
+    micProcessor = null;
+    micStream = null;
+    micAudioCtx = null;
+
+    if (!shouldSend || !chunks.length || !speechDetected) return;
+
+    const wavBase64 = encodeMonoWav16k(chunks, rate);
+    const saved = await window.pateeez.saveTempMedia({ ext: 'wav', base64: wavBase64, prefix: 'voice' });
+    if (saved?.ok && saved.filePath) {
+      await submitVoiceFile(saved.filePath);
+    }
+  }
+
+  async function submitVoiceFile(wavPath) {
+    if (busy) return;
+    const typedExtra = cmdInput.value.trim();
+    cmdInput.value = '';
+    const useBubbleMode = activePane !== 'chat';
+    if (activePane === 'models' || activePane === 'settings') setPane('none');
+
+    if (!useBubbleMode) {
+      appendUserMessage(typedExtra ? `🎙️ ${typedExtra}` : (isEn() ? '🎙️ [Voice Message]' : '🎙️ [Tin nhắn giọng nói]'));
+      const bot = (currentProfile.botName || 'PATEEEZ').trim() || 'PATEEEZ';
+      thinkingText.textContent = isEn() ? `${bot} is listening...` : `${bot} đang nghe & phản hồi...`;
+      thinkingBar.classList.remove('hidden');
+    }
+
+    busy = true;
+    btnSend.disabled = true;
+    liveStreamMsgEl = null;
+
+    const res = await window.pateeez.runCommand({
+      text:
+        typedExtra ||
+        (isEn()
+          ? 'Listen to my attached voice recording and directly answer or execute my request (no need to mention that you heard an audio file).'
+          : 'Hãy nghe đoạn ghi âm giọng nói đính kèm của mình và thực hiện hoặc trả lời thẳng yêu cầu trong đó (không cần nhắc lại là bạn vừa nghe file âm thanh).'),
+      displayLabel: typedExtra ? `🎙️ ${typedExtra}` : (isEn() ? '🎙️ [Voice]' : '🎙️ [Giọng nói]'),
+      attachments: [wavPath],
+      voiceInput: true,
+      withScreen: visionOn,
+      bubbleReply: useBubbleMode,
+    });
+
+    thinkingBar.classList.add('hidden');
+    busy = false;
+    btnSend.disabled = false;
+    finalizeBotChatTurn(useBubbleMode, res);
+    refreshHealth();
+  }
+
+  btnMic.addEventListener('click', () => {
+    if (isRecordingVoice) stopAndSubmitVoice(true);
+    else startVoiceRecording();
+  });
+  if (btnVoiceSend) btnVoiceSend.addEventListener('click', () => stopAndSubmitVoice(true));
+  if (btnVoiceCancel) btnVoiceCancel.addEventListener('click', () => stopAndSubmitVoice(false));
+
+  if (window.pateeez.onHudToggleVoice) {
+    window.pateeez.onHudToggleVoice(() => {
+      if (isRecordingVoice) stopAndSubmitVoice(true);
+      else startVoiceRecording();
+    });
+  }
+
+  // =========================================================================
+  // ATTACHMENTS, SNIP (Alt+S), PASTE (Ctrl+V) & DRAG-DROP ON HUD
+  // =========================================================================
+  btnAttach.addEventListener('click', async () => {
+    const res = await window.pateeez.pickAttachmentFiles();
+    if (res?.ok && Array.isArray(res.files) && res.files.length) {
+      const first = res.files[0];
+      stageContext({
+        kind: 'file',
+        files: res.files.map((f) => f.filePath),
+        isImage: Boolean(first.isImage),
+        thumbDataUrl: first.thumbDataUrl || '',
+        label: res.files.length > 1 ? `📎 ${first.name} (+${res.files.length - 1})` : `📎 ${first.name}`,
+      });
+    }
+  });
+
+  btnSnip.addEventListener('click', async () => {
+    await window.pateeez.startRegionSnip();
+  });
+
+  window.addEventListener('paste', async (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
+    if (imgItem) {
+      e.preventDefault();
+      const file = imgItem.getAsFile();
+      if (!file) return;
+      const dataUrl = await new Promise((resolve) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result || ''));
+        fr.onerror = () => resolve('');
+        fr.readAsDataURL(file);
+      });
+      if (!dataUrl) return;
+      const m = dataUrl.match(/^data:image\/([a-z0-9+.-]+);base64,(.+)$/i);
+      if (!m) return;
+      const saved = await window.pateeez.saveTempMedia({ ext: 'png', base64: m[2], prefix: 'clip' });
+      if (saved?.ok) {
+        stageContext({
+          kind: 'snip',
+          files: [saved.filePath],
+          isImage: true,
+          thumbDataUrl: dataUrl,
+          label: isEn() ? '📋 Pasted Image (Ctrl+V)' : '📋 Ảnh vừa dán (Ctrl+V)',
+        });
+      }
+    }
+  });
+
+  hudRoot.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    commandBar.classList.add('drag-hover');
+  });
+  hudRoot.addEventListener('dragleave', () => commandBar.classList.remove('drag-hover'));
+  hudRoot.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    commandBar.classList.remove('drag-hover');
+    const files = Array.from(e.dataTransfer?.files || []);
+    const paths = [];
+    for (const f of files) {
+      const p = window.pateeez.getFilePath ? window.pateeez.getFilePath(f) : f.path || '';
+      if (p) paths.push(p);
+    }
+    if (paths.length) {
+      const name = paths[0].split(/[\\/]/).pop();
+      const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(name);
+      stageContext({
+        kind: 'file',
+        files: paths,
+        isImage: isImg,
+        thumbDataUrl: isImg ? `file:///${encodeURI(paths[0].replace(/\\/g, '/'))}` : '',
+        label: paths.length > 1 ? `📎 ${name} (+${paths.length - 1})` : `📎 ${name}`,
+      });
+    }
+  });
+
+  if (window.pateeez.onHudStageContext) {
+    window.pateeez.onHudStageContext((ctx) => stageContext(ctx));
+  }
+
+  // =========================================================================
+  // MULTI-BRAIN MODEL PICKER & SETTINGS
+  // =========================================================================
+  function syncBrainModeUI(bmode) {
+    const mode = ['web', 'ollama', 'api'].includes(bmode) ? bmode : 'web';
+    currentConfig.brainMode = mode;
+    document.querySelectorAll('.brain-mode-opt').forEach((b) => b.classList.toggle('active', b.dataset.bmode === mode));
+    if (bsubWeb) bsubWeb.classList.toggle('hidden', mode !== 'web');
+    if (bsubOllama) bsubOllama.classList.toggle('hidden', mode !== 'ollama');
+    if (bsubApi) bsubApi.classList.toggle('hidden', mode !== 'api');
+  }
+
+  document.querySelectorAll('.brain-mode-opt').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const mode = btn.dataset.bmode || 'web';
+      syncBrainModeUI(mode);
+      await window.pateeez.saveConfig({ brainMode: mode });
+      await refreshHealth();
+      loadAccountModels(true);
+    });
+  });
+
+  if (btnScanOllama) {
+    btnScanOllama.addEventListener('click', async () => {
+      const url = (inpOllamaUrl.value || 'http://127.0.0.1:11434').trim();
+      btnScanOllama.textContent = '...';
+      const res = await window.pateeez.listOllamaModels(url);
+      btnScanOllama.textContent = tr('btnScanLocal');
+      if (res?.ok && res.models?.length) {
+        inpOllamaModel.value = res.models[0].name;
+        await window.pateeez.saveConfig({ brainMode: 'ollama', ollamaUrl: url, ollamaModel: inpOllamaModel.value });
+        await refreshHealth();
+      } else {
+        stGw.textContent = isEn() ? 'Offline / Not running' : 'Chưa bật Ollama';
+        stGw.className = 'conn-badge warn';
+      }
+    });
+  }
+
+  if (btnSaveOllama) {
+    btnSaveOllama.addEventListener('click', async () => {
+      await window.pateeez.saveConfig({
+        brainMode: 'ollama',
+        ollamaUrl: (inpOllamaUrl.value || 'http://127.0.0.1:11434').trim(),
+        ollamaModel: inpOllamaModel.value.trim(),
+      });
+      btnSaveOllama.textContent = '✓';
+      setTimeout(() => (btnSaveOllama.textContent = tr('btnSaveBrain')), 1100);
+      await refreshHealth();
+      loadAccountModels(true);
+    });
+  }
+
+  if (selApiProvider) {
+    selApiProvider.addEventListener('change', () => {
+      const p = selApiProvider.value;
+      const defaults = {
+        gemini: 'gemini-2.5-flash',
+        openai: 'gpt-4o-mini',
+        deepseek: 'deepseek-chat',
+        openrouter: 'openai/gpt-4o-mini',
+        custom: 'gpt-4o-mini',
+      };
+      inpApiModel.value = defaults[p] || 'gpt-4o-mini';
+      inpApiKey.value = p === 'gemini' ? (currentConfig.geminiApiKey || '') : (currentConfig.openaiApiKey || '');
+    });
+  }
+
+  btnSaveKey.addEventListener('click', async () => {
+    const prov = selApiProvider ? selApiProvider.value : 'gemini';
+    const keyVal = inpApiKey.value.trim();
+    const patch = {
+      brainMode: 'api',
+      apiProvider: prov,
+      apiModel: (inpApiModel && inpApiModel.value.trim()) || 'gemini-2.5-flash',
+      apiBaseUrl: (inpApiBase && inpApiBase.value.trim()) || '',
+    };
+    if (prov === 'gemini') patch.geminiApiKey = keyVal;
+    else patch.openaiApiKey = keyVal;
+    currentConfig = { ...currentConfig, ...patch };
+    await window.pateeez.saveConfig(patch);
+    btnSaveKey.textContent = '✓';
+    setTimeout(() => (btnSaveKey.textContent = tr('btnSaveBrain')), 1200);
+    await refreshHealth();
+    loadAccountModels(true);
+  });
+
+  function renderModelsList(data) {
+    modelList.innerHTML = '';
+    const models = data?.models || [];
+    if (!models.length) {
+      if (data?.mode === 'ollama') {
+        modelsMeta.textContent = isEn()
+          ? 'No local models detected. Start Ollama or LM Studio on your PC, then click ↻.'
+          : 'Chưa thấy Model Local. Hãy bật Ollama hoặc LM Studio trên máy rồi bấm làm mới ↻.';
+      } else {
+        modelsMeta.textContent = isEn()
+          ? 'Sign in once to Google Gemini to auto-discover models in your tier (or switch Brain in Settings).'
+          : 'Hãy đăng nhập Google Gemini để tự quét đúng các Model thuộc gói của bạn (hoặc đổi Bộ não trong Cài đặt).';
+        const loginBtn = document.createElement('button');
+        loginBtn.className = 'chip-btn accent';
+        loginBtn.style.gridColumn = 'span 2';
+        loginBtn.textContent = tr('btnLoginGoogle');
+        loginBtn.addEventListener('click', () => setPane('onboard'));
+        modelList.appendChild(loginBtn);
+      }
+      effortBar.classList.add('hidden');
+      return;
+    }
+
+    modelsMeta.textContent =
+      data.mode === 'ollama'
+        ? (isEn() ? `Local Offline Models (${models.length}):` : `Model AI Offline trên máy bạn (${models.length}):`)
+        : data.mode === 'api'
+        ? (isEn() ? 'Cloud SSE Streaming Models:' : 'Chọn Model Cloud API (SSE Streaming):')
+        : (isEn() ? `Detected ${models.length} models in your Google account:` : `Phát hiện ${models.length} Model trong tài khoản Google của bạn:`);
+
+    for (const m of models) {
+      const btn = document.createElement('button');
+      btn.className = `model-item${m.selected ? ' active' : ''}`;
+      const displayName = m.label || m.name;
+      btn.innerHTML =
+        `<div class="model-item-top"><span>${escapeHtml(displayName)}</span>${m.selected ? '<span style="color:#6ee7b7">●</span>' : ''}</div>` +
+        (m.desc ? `<div class="model-item-desc">${escapeHtml(m.desc)}</div>` : '');
+      btn.addEventListener('click', async () => {
+        const res = await window.pateeez.selectModel({
+          name: m.name,
+          effort: data.hasEffort ? selectedEffort : null,
+        });
+        if (res.ok) {
+          engineText.textContent = shortModelName(displayName);
+          cachedModels.currentModel = m.name;
+          cachedModels.models = models.map((x) => ({ ...x, selected: x.name === m.name }));
+          renderModelsList(cachedModels);
+        }
+      });
+      modelList.appendChild(btn);
+    }
+
+    effortBar.classList.toggle('hidden', !data.hasEffort);
+  }
+
+  function shortModelName(label) {
+    const s = String(label || '').replace(/^gemini\s+/i, '').trim();
+    return s.slice(0, 18) || 'Gemini';
+  }
+
+  async function loadAccountModels(force = false) {
+    modelsMeta.textContent = isEn() ? 'Syncing available models...' : 'Đang đồng bộ danh sách Model...';
+    const data = await window.pateeez.listModels(force);
+    cachedModels = data || { ok: false, models: [] };
+    if (data?.currentModel) engineText.textContent = shortModelName(data.currentModel);
+    if (activePane === 'models') renderModelsList(cachedModels);
+  }
+
+  btnModelPill.addEventListener('click', () => setPane(activePane === 'models' ? 'none' : 'models'));
+  btnRefreshModels.addEventListener('click', () => loadAccountModels(true));
+
+  document.querySelectorAll('.effort-opt').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      selectedEffort = btn.dataset.effort;
+      document.querySelectorAll('.effort-opt').forEach((b) => b.classList.toggle('active', b === btn));
+      if (cachedModels.currentModel) {
+        await window.pateeez.selectModel({ name: cachedModels.currentModel, effort: selectedEffort });
+      }
+    });
+  });
+
+  // =========================================================================
+  // CUSTOM HOTKEY RECORDER (Click-to-Record Global Shortcuts)
+  // =========================================================================
+  function syncHotkeysUI() {
+    const hks = { ...DEFAULT_HKS, ...(currentConfig.hotkeys || {}) };
+    document.querySelectorAll('.hk-recorder').forEach((btn) => {
+      const k = btn.dataset.hk;
+      btn.classList.toggle('recording', recordingHkTarget === btn);
+      btn.textContent = recordingHkTarget === btn ? tr('hkPressKey') : (hks[k] || DEFAULT_HKS[k]);
+    });
+  }
+
+  function keyEventToAccelerator(e) {
+    const mods = [];
+    if (e.ctrlKey) mods.push('CommandOrControl');
+    if (e.altKey) mods.push('Alt');
+    if (e.shiftKey) mods.push('Shift');
+    if (e.metaKey) mods.push('Super');
+
+    const ignoreKeys = ['Control', 'Alt', 'Shift', 'Meta', 'OS'];
+    if (ignoreKeys.includes(e.key)) return '';
+    if (!mods.length) return '';
+
+    let mainKey = '';
+    if (e.code === 'Space' || e.key === ' ') mainKey = 'Space';
+    else if (/^Key([A-Z])$/.test(e.code)) mainKey = e.code.slice(3);
+    else if (/^Digit(\d)$/.test(e.code)) mainKey = e.code.slice(5);
+    else if (/^F([1-9]|1[0-2])$/.test(e.key)) mainKey = e.key.toUpperCase();
+    else if (e.key && e.key.length === 1) mainKey = e.key.toUpperCase();
+    if (!mainKey) return '';
+    return [...mods, mainKey].join('+');
+  }
+
+  document.querySelectorAll('.hk-recorder').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      recordingHkTarget = recordingHkTarget === btn ? null : btn;
+      syncHotkeysUI();
+    });
+  });
+
+  if (btnHkReset) {
+    btnHkReset.addEventListener('click', async () => {
+      recordingHkTarget = null;
+      currentConfig.hotkeys = { ...DEFAULT_HKS };
+      await window.pateeez.updateHotkeys(DEFAULT_HKS);
+      syncHotkeysUI();
+      applyIdentityUI();
+    });
+  }
+
+  window.addEventListener(
+    'keydown',
+    async (e) => {
+      if (!recordingHkTarget) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        recordingHkTarget = null;
+        syncHotkeysUI();
+        return;
+      }
+      const accel = keyEventToAccelerator(e);
+      if (!accel) return;
+      const slot = recordingHkTarget.dataset.hk;
+      recordingHkTarget = null;
+      currentConfig.hotkeys = { ...DEFAULT_HKS, ...(currentConfig.hotkeys || {}), [slot]: accel };
+      await window.pateeez.updateHotkeys(currentConfig.hotkeys);
+      syncHotkeysUI();
+      applyIdentityUI();
+    },
+    true
+  );
+
+  // =========================================================================
+  // PERSONA, AVATAR FORM, SMART TOGGLES & GITHUB UPDATE CHECKER
+  // =========================================================================
+  function syncPersonaUI(key) {
+    const pDict = (I18N && I18N.PERSONA_I18N[currentLang]) || I18N.PERSONA_I18N.vi;
+    selectedPersona = pDict[key] ? key : 'bua';
+    const meta = pDict[selectedPersona];
+    document.querySelectorAll('.persona-opt').forEach((b) => b.classList.toggle('active', b.dataset.persona === selectedPersona));
+    if (obPersonaDesc) obPersonaDesc.textContent = meta.desc;
+    if (setPersonaDesc) setPersonaDesc.textContent = meta.desc;
+    if (valPersona) valPersona.textContent = meta.label;
+  }
+
+  document.querySelectorAll('.persona-opt').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      syncPersonaUI(btn.dataset.persona);
+      currentProfile.persona = selectedPersona;
+      await window.pateeez.saveProfile({ persona: selectedPersona });
+    });
+  });
+
+  document.querySelectorAll('.form-opt').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const f = btn.dataset.form || 'astra';
+      currentConfig.avatarForm = f;
+      document.querySelectorAll('.form-opt').forEach((b) => b.classList.toggle('active', b === btn));
+      window.pateeez.setShape('sphere');
+      await window.pateeez.saveConfig({ avatarForm: f });
+    });
+  });
+
+  function syncSmartToggles() {
+    const sfxOn = currentConfig.sfxEnabled !== false;
+    const ttsOn = Boolean(currentConfig.autoSpeak);
+    const zenOn = currentConfig.zenFullscreen !== false;
+    const onTxt = tr('on');
+    const offTxt = tr('off');
+    if (btnSfxToggle) { btnSfxToggle.classList.toggle('on', sfxOn); btnSfxToggle.textContent = sfxOn ? onTxt : offTxt; }
+    if (btnTtsToggle) { btnTtsToggle.classList.toggle('on', ttsOn); btnTtsToggle.textContent = ttsOn ? onTxt : offTxt; }
+    if (btnZenToggle) { btnZenToggle.classList.toggle('on', zenOn); btnZenToggle.textContent = zenOn ? onTxt : offTxt; }
+    const newsOn = Boolean(currentProfile.aiNewsEnabled);
+    if (btnAiNews) { btnAiNews.classList.toggle('on', newsOn); btnAiNews.textContent = newsOn ? onTxt : offTxt; }
+    const launchOn = currentConfig.autoLaunch !== false;
+    if (btnAutoLaunch) { btnAutoLaunch.classList.toggle('on', launchOn); btnAutoLaunch.textContent = launchOn ? onTxt : offTxt; }
+    const autoOn = currentConfig.autoMood !== false;
+    if (btnAutoMood) { btnAutoMood.classList.toggle('on', autoOn); btnAutoMood.textContent = autoOn ? tr('autoMoodOn') : tr('autoMoodOff'); }
+  }
+
+  if (btnSfxToggle) {
+    btnSfxToggle.addEventListener('click', async () => {
+      currentConfig.sfxEnabled = currentConfig.sfxEnabled === false;
+      syncSmartToggles();
+      await window.pateeez.saveConfig({ sfxEnabled: currentConfig.sfxEnabled });
+    });
+  }
+  if (btnTtsToggle) {
+    btnTtsToggle.addEventListener('click', async () => {
+      currentConfig.autoSpeak = !Boolean(currentConfig.autoSpeak);
+      syncSmartToggles();
+      await window.pateeez.saveConfig({ autoSpeak: currentConfig.autoSpeak });
+    });
+  }
+  if (btnZenToggle) {
+    btnZenToggle.addEventListener('click', async () => {
+      currentConfig.zenFullscreen = currentConfig.zenFullscreen === false;
+      syncSmartToggles();
+      await window.pateeez.saveConfig({ zenFullscreen: currentConfig.zenFullscreen });
+    });
+  }
+
+  if (btnOpenGithub) {
+    btnOpenGithub.addEventListener('click', () => {
+      window.pateeez.openExternal(I18N ? I18N.GITHUB_URL : 'https://github.com/despateee/pateeez');
+    });
+  }
+
+  if (btnCheckUpdate) {
+    btnCheckUpdate.addEventListener('click', async () => {
+      btnCheckUpdate.textContent = '...';
+      const res = await window.pateeez.checkUpdate();
+      btnCheckUpdate.textContent = tr('btnCheckUpdate');
+      if (!updateStatusMsg) return;
+      updateStatusMsg.classList.remove('hidden');
+      if (!res?.ok) {
+        updateStatusMsg.textContent = isEn()
+          ? `Could not reach GitHub Releases right now (Current: v${res?.currentVersion || '2.1.0'}).`
+          : `Chưa kết nối được GitHub Releases (Bản hiện tại: v${res?.currentVersion || '2.1.0'}).`;
+        return;
+      }
+      if (res.upToDate) {
+        updateStatusMsg.textContent = isEn()
+          ? `✅ You're on the latest version (v${res.currentVersion}).`
+          : `✅ Bạn đang dùng bản mới nhất (v${res.currentVersion}).`;
+      } else {
+        updateStatusMsg.innerHTML = isEn()
+          ? `🚀 New version **v${escapeHtml(res.latestVersion)}** is out! Opening download page...`
+          : `🚀 Đã có bản mới **v${escapeHtml(res.latestVersion)}**! Đang mở trang tải...`;
+        window.pateeez.openExternal(res.downloadUrl || res.releaseUrl);
+      }
+    });
+  }
+
+  let idSaveTimer = null;
+  function scheduleIdentitySave() {
+    applyIdentityUI();
+    clearTimeout(idSaveTimer);
+    idSaveTimer = setTimeout(() => {
+      window.pateeez.saveProfile({
+        botName: currentProfile.botName,
+        userName: currentProfile.userName,
+        selfRef: currentProfile.selfRef,
+        addressUser: currentProfile.addressUser,
+        customPersonaNote: currentProfile.customPersonaNote,
+      });
+    }, 240);
+  }
+
+  inpBotName.addEventListener('input', () => {
+    currentProfile.botName = inpBotName.value.trim() || 'PATEEEZ';
+    obBotName.value = inpBotName.value;
+    scheduleIdentitySave();
+  });
+  inpUserName.addEventListener('input', () => {
+    currentProfile.userName = inpUserName.value.trim();
+    obUserName.value = inpUserName.value;
+    scheduleIdentitySave();
+  });
+  inpSelfRef.addEventListener('input', () => {
+    currentProfile.selfRef = inpSelfRef.value.trim() || (isEn() ? 'I' : 'tui');
+    obSelf.value = inpSelfRef.value;
+    scheduleIdentitySave();
+  });
+  inpAddr.addEventListener('input', () => {
+    currentProfile.addressUser = inpAddr.value.trim() || 'bro';
+    obAddr.value = inpAddr.value;
+    scheduleIdentitySave();
+  });
+  inpCustomPersona.addEventListener('input', () => {
+    currentProfile.customPersonaNote = inpCustomPersona.value.trim();
+    scheduleIdentitySave();
+  });
+
+  if (btnPreviewPersona) {
+    btnPreviewPersona.addEventListener('click', async () => {
+      await window.pateeez.saveProfile({
+        lang: currentLang,
+        botName: inpBotName.value.trim() || 'PATEEEZ',
+        userName: inpUserName.value.trim(),
+        selfRef: inpSelfRef.value.trim() || (isEn() ? 'I' : 'tui'),
+        addressUser: inpAddr.value.trim() || 'bro',
+        persona: selectedPersona,
+        customPersonaNote: inpCustomPersona.value.trim(),
+      });
+      await window.pateeez.previewPersona();
+    });
+  }
+
+  // --- Onboarding Flow ---
+  async function finishOnboarding(hideBrowser = true) {
+    clearInterval(loginPollTimer);
+    window.pateeez.pinLogin(false);
+    if (hideBrowser) await window.pateeez.geminiHideBrowser().catch(() => {});
+
+    const botName = (obBotName.value || 'PATEEEZ').trim() || 'PATEEEZ';
+    const userName = (obUserName.value || '').trim();
+    const selfRef = (obSelf.value || (isEn() ? 'I' : 'tui')).trim();
+    const addr = (obAddr.value || 'bro').trim() || 'bro';
+    const prof = obProf.value || 'Tổng hợp';
+
+    currentProfile.botName = botName;
+    currentProfile.userName = userName;
+    currentProfile.selfRef = selfRef;
+    currentProfile.addressUser = addr;
+    currentProfile.profession = prof;
+    currentProfile.persona = selectedPersona;
+    currentProfile.lang = currentLang;
+    currentProfile.onboardingDone = true;
+
+    await window.pateeez.saveProfile({
+      lang: currentLang,
+      botName,
+      userName,
+      selfRef,
+      addressUser: addr,
+      profession: prof,
+      persona: selectedPersona,
+      onboardingDone: true,
+    });
+
+    inpBotName.value = botName;
+    inpUserName.value = userName;
+    inpSelfRef.value = selfRef;
+    inpAddr.value = addr;
+    inpProf.value = prof;
+    applyIdentityUI();
+
+    window.pateeez.setShape('crown');
+    setPane('none');
+    await window.pateeez.previewPersona();
+    await refreshHealth();
+    loadAccountModels(true);
+  }
+
+  btnObLogin.addEventListener('click', async () => {
+    btnObLogin.disabled = true;
+    window.pateeez.pinLogin(true);
+    obStatus.textContent = isEn() ? 'Opening Google Gemini Sign-In...' : 'Đang mở trình duyệt đăng nhập Google Gemini...';
+    const res = await window.pateeez.geminiLogin();
+    btnObLogin.disabled = false;
+    if (!res.ok) {
+      obStatus.textContent = res.error || 'Browser not found.';
+      return;
+    }
+    if (res.status?.ready) {
+      await finishOnboarding(true);
+      return;
+    }
+    obStatus.textContent = isEn()
+      ? 'Browser opened! Sign in to Google — PATEEEZ will auto-hide the window and sync your models as soon as you finish.'
+      : 'Trình duyệt đã mở! Hãy đăng nhập Gmail — Bot sẽ tự ẩn cửa sổ và quét Model của bạn ngay khi xong.';
+    btnObHideDone.classList.remove('hidden');
+
+    clearInterval(loginPollTimer);
+    loginPollTimer = setInterval(async () => {
+      const st = await window.pateeez.getStatus();
+      if (st.ready) await finishOnboarding(true);
+    }, 2000);
+  });
+  btnObHideDone.addEventListener('click', () => finishOnboarding(true));
+  btnObSkip.addEventListener('click', () => finishOnboarding(false));
+
+  // =========================================================================
+  // RICH MARKDOWN 2.0 (Bug #8 Fixed: Safe 5-char HTML & Attribute Escaping)
+  // =========================================================================
+  function escapeHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function stripMdPlain(md) {
+    return String(md || '')
+      .replace(/```[\w-]*\n([\s\S]*?)```/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .trim();
+  }
+
+  function renderMarkdown(md) {
+    const blocks = [];
+    const text = String(md || '').replace(/```([\w-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
+      const idx = blocks.length;
+      blocks.push({ lang: lang || 'code', code: code.trimEnd() });
+      return `@@CODEBLOCK_${idx}@@`;
+    });
+
+    const inlineFmt = (line) =>
+      escapeHtml(line)
+        .replace(/\[([^\]]+)\]\(((?:https?|file):\/\/[^\s)&]+)\)/g, '<a class="chat-link" href="#" data-href="$2">$1 ↗</a>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+    const lines = text.split('\n');
+    let html = '';
+    let listTag = '';
+    let tableRows = [];
+
+    const flushList = () => { if (listTag) { html += `</${listTag}>`; listTag = ''; } };
+    const flushTable = () => {
+      if (!tableRows.length) return;
+      let t = '<table>';
+      tableRows.forEach((row, idx) => {
+        if (/^[\s|:-]+$/.test(row)) return;
+        const cells = row.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        const tag = idx === 0 ? 'th' : 'td';
+        t += `<tr>${cells.map((c) => `<${tag}>${inlineFmt(c)}</${tag}>`).join('')}</tr>`;
+      });
+      t += '</table>';
+      html += t;
+      tableRows = [];
+    };
+
+    const pasteLbl = tr('toastPaste');
+    for (const raw of lines) {
+      const trLine = raw.trim();
+      if (!trLine) { flushList(); flushTable(); continue; }
+      if (trLine.startsWith('|') && trLine.endsWith('|')) {
+        flushList();
+        tableRows.push(trLine);
+        continue;
+      }
+      flushTable();
+
+      const mBlock = trLine.match(/^@@CODEBLOCK_(\d+)@@$/);
+      if (mBlock) {
+        flushList();
+        const b = blocks[Number(mBlock[1])];
+        const enc = encodeURIComponent(b.code);
+        html +=
+          `<div class="code-block"><div class="code-hdr"><span>${escapeHtml(b.lang)}</span>` +
+          `<div style="display:flex;gap:4px;"><button class="copy-btn" data-copy="${enc}">Copy</button>` +
+          `<button class="copy-btn" data-paste="${enc}">${escapeHtml(pasteLbl)}</button></div></div>` +
+          `<pre>${escapeHtml(b.code)}</pre></div>`;
+        continue;
+      }
+      const mHead = trLine.match(/^(#{1,4})\s+(.*)$/);
+      if (mHead) {
+        flushList();
+        const hTag = mHead[1].length <= 2 ? 'h3' : 'h4';
+        html += `<${hTag}>${inlineFmt(mHead[2])}</${hTag}>`;
+        continue;
+      }
+      const mQuote = trLine.match(/^>\s+(.*)$/);
+      if (mQuote) {
+        flushList();
+        html += `<blockquote>${inlineFmt(mQuote[1])}</blockquote>`;
+        continue;
+      }
+      const mUl = raw.match(/^\s*[-*•]\s+(.*)$/);
+      if (mUl) {
+        if (listTag !== 'ul') { flushList(); html += '<ul>'; listTag = 'ul'; }
+        html += `<li>${inlineFmt(mUl[1])}</li>`;
+        continue;
+      }
+      const mOl = raw.match(/^\s*\d+[.)]\s+(.*)$/);
+      if (mOl) {
+        if (listTag !== 'ol') { flushList(); html += '<ol>'; listTag = 'ol'; }
+        html += `<li>${inlineFmt(mOl[1])}</li>`;
+        continue;
+      }
+      flushList();
+      html += `<p>${inlineFmt(raw)}</p>`;
+    }
+    flushList();
+    flushTable();
+    return html || `<p>${escapeHtml(md)}</p>`;
+  }
+
+  function speakInHud(raw, btn) {
+    if (!window.speechSynthesis) return;
+    const listenLbl = isEn() ? '🔊 Speak' : '🔊 Nghe';
+    const stopLbl = isEn() ? '⏹ Stop' : '⏹ Dừng';
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      window.pateeez.notifySpeaking(false);
+      if (btn) btn.textContent = listenLbl;
+      return;
+    }
+    const plain = stripMdPlain(raw).replace(/https?:\/\/\S+/g, '').slice(0, 800);
+    if (!plain) return;
+    const u = new SpeechSynthesisUtterance(plain);
+    const hasViChars = /[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i.test(plain);
+    const wantLang = hasViChars ? 'vi-VN' : (isEn() ? 'en-US' : 'vi-VN');
+    u.lang = wantLang;
+    u.rate = 1.05;
+    const baseCode = wantLang.split('-')[0].toLowerCase();
+    const voices = window.speechSynthesis.getVoices() || [];
+    const best =
+      voices.find((v) => v.lang.toLowerCase().startsWith(baseCode) && /natural|online|hoaimy|namminh|aria|jenny/i.test(v.name)) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(baseCode));
+    if (best) u.voice = best;
+    u.onstart = () => {
+      if (btn) btn.textContent = stopLbl;
+      window.pateeez.notifySpeaking(true);
+    };
+    const done = () => {
+      if (btn) btn.textContent = listenLbl;
+      window.pateeez.notifySpeaking(false);
+    };
+    u.onend = done;
+    u.onerror = done;
+    window.speechSynthesis.speak(u);
+  }
+
+  function wireBotElementInteractions(wrap, rawMd, images = []) {
+    const contentEl = wrap.querySelector('.msg-content');
+    if (Array.isArray(images) && images.length && contentEl) {
+      const gal = document.createElement('div');
+      gal.className = 'chat-img-grid';
+      for (const im of images) {
+        const src = im.dataUrl || (im.filePath ? `file:///${encodeURI(String(im.filePath).replace(/\\/g, '/'))}` : '');
+        if (!src) continue;
+        const card = document.createElement('div');
+        card.className = 'chat-img-card';
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = im.alt || 'AI Image';
+        img.addEventListener('click', () => window.pateeez.showImagesInOrb && window.pateeez.showImagesInOrb(images));
+        const bar = document.createElement('div');
+        bar.className = 'chat-img-actions';
+        const bOrb = document.createElement('button');
+        bOrb.className = 'copy-btn';
+        bOrb.textContent = isEn() ? 'Show in Orb' : 'Chiếu vào bóng';
+        bOrb.addEventListener('click', () => window.pateeez.showImagesInOrb && window.pateeez.showImagesInOrb(images));
+        const bOpen = document.createElement('button');
+        bOpen.className = 'copy-btn';
+        bOpen.textContent = isEn() ? 'Open' : 'Mở ảnh';
+        bOpen.addEventListener('click', () => im.filePath && window.pateeez.orbMediaOpen && window.pateeez.orbMediaOpen(im.filePath));
+        const bSave = document.createElement('button');
+        bSave.className = 'copy-btn';
+        bSave.textContent = isEn() ? 'Save' : 'Lưu';
+        bSave.addEventListener('click', async () => {
+          if (!im.filePath || !window.pateeez.orbMediaSave) return;
+          const r = await window.pateeez.orbMediaSave(im.filePath);
+          if (r?.ok) { bSave.textContent = '✓'; setTimeout(() => (bSave.textContent = isEn() ? 'Save' : 'Lưu'), 1400); }
+        });
+        bar.append(bOrb, bOpen, bSave);
+        card.append(img, bar);
+        gal.appendChild(card);
+      }
+      contentEl.appendChild(gal);
+    }
+
+    wrap.querySelectorAll('.copy-btn').forEach((btn) => {
+      if (btn.dataset.copy) {
+        btn.addEventListener('click', () => {
+          navigator.clipboard.writeText(decodeURIComponent(btn.dataset.copy || ''));
+          btn.textContent = tr('toastCopied');
+          setTimeout(() => (btn.textContent = 'Copy'), 1200);
+        });
+      } else if (btn.dataset.paste) {
+        btn.addEventListener('click', async () => {
+          const code = decodeURIComponent(btn.dataset.paste || '');
+          const r = await window.pateeez.pasteToLastApp(code);
+          btn.textContent = r?.ok ? tr('toastPasted') : tr('toastCopied');
+          setTimeout(() => (btn.textContent = tr('toastPaste')), 1400);
+        });
+      }
+    });
+
+    wrap.querySelectorAll('a.chat-link').forEach((a) => {
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        const href = a.dataset.href || '';
+        if (href.startsWith('file:///')) {
+          const local = decodeURI(href.replace(/^file:\/\/\//, '')).replace(/\//g, '\\');
+          window.pateeez.openLocalPath(local);
+        } else if (/^https?:\/\//i.test(href)) {
+          window.pateeez.openExternal(href);
+        }
+      });
+    });
+
+    const bSpeak = wrap.querySelector('.act-speak');
+    const bCopy = wrap.querySelector('.act-copy');
+    const bPaste = wrap.querySelector('.act-paste');
+    if (bSpeak) bSpeak.addEventListener('click', () => speakInHud(rawMd, bSpeak));
+    if (bCopy) {
+      bCopy.addEventListener('click', () => {
+        navigator.clipboard.writeText(stripMdPlain(rawMd));
+        bCopy.textContent = tr('toastCopied');
+        setTimeout(() => (bCopy.textContent = `📋 ${tr('toastCopy')}`), 1300);
+      });
+    }
+    if (bPaste) {
+      bPaste.addEventListener('click', async () => {
+        const r = await window.pateeez.pasteToLastApp(stripMdPlain(rawMd));
+        bPaste.textContent = r?.ok ? tr('toastPasted') : tr('toastCopied');
+        setTimeout(() => (bPaste.textContent = `📥 ${tr('toastPaste')}`), 1400);
+      });
+    }
+  }
+
+  function buildMsgToolsHtml() {
+    const spk = isEn() ? '🔊 Speak' : '🔊 Nghe';
+    return `<div class="msg-tools"><button class="tool-pill act-speak">${spk}</button><button class="tool-pill act-copy">📋 ${tr('toastCopy')}</button><button class="tool-pill act-paste">📥 ${tr('toastPaste')}</button></div>`;
+  }
+
+  function appendBotMessage(md, images = [], withTools = true) {
+    const wrap = document.createElement('div');
+    wrap.className = 'msg-bot';
+    const toolsHtml = withTools ? buildMsgToolsHtml() : '';
+    wrap.innerHTML = `<div class="bot-line"></div><div class="msg-col"><div class="msg-content">${renderMarkdown(md)}</div>${toolsHtml}</div>`;
+    wireBotElementInteractions(wrap, md, images);
+    chatStream.appendChild(wrap);
+    chatStream.scrollTop = chatStream.scrollHeight;
+    return wrap;
+  }
+
+  function finalizeBotChatTurn(useBubbleMode, res) {
+    if (useBubbleMode) {
+      liveStreamMsgEl = null;
+      return;
+    }
+    const finalMd = res?.reply || (isEn() ? 'Completed.' : 'Hoàn tất.');
+    const imgs = res?.images || [];
+    if (liveStreamMsgEl && liveStreamMsgEl.parentNode === chatStream) {
+      liveStreamMsgEl.innerHTML =
+        `<div class="bot-line"></div><div class="msg-col"><div class="msg-content">${renderMarkdown(finalMd)}</div>${buildMsgToolsHtml()}</div>`;
+      wireBotElementInteractions(liveStreamMsgEl, finalMd, imgs);
+      liveStreamMsgEl = null;
+      chatStream.scrollTop = chatStream.scrollHeight;
+    } else {
+      appendBotMessage(finalMd, imgs, true);
+    }
+    if (currentConfig.autoSpeak && finalMd) {
+      speakInHud(finalMd, null);
+    }
+  }
+
+  if (window.pateeez.onHudStreamChunk) {
+    window.pateeez.onHudStreamChunk((data) => {
+      if (!busy || activePane !== 'chat' || !data?.text) return;
+      if (!liveStreamMsgEl || liveStreamMsgEl.parentNode !== chatStream) {
+        liveStreamMsgEl = document.createElement('div');
+        liveStreamMsgEl.className = 'msg-bot';
+        liveStreamMsgEl.innerHTML = `<div class="bot-line"></div><div class="msg-col"><div class="msg-content"></div></div>`;
+        chatStream.appendChild(liveStreamMsgEl);
+      }
+      const cEl = liveStreamMsgEl.querySelector('.msg-content');
+      if (cEl) cEl.innerHTML = renderMarkdown(data.text);
+      chatStream.scrollTop = chatStream.scrollHeight;
+    });
+  }
+
+  function appendUserMessage(text, thumbUrl = null) {
+    const div = document.createElement('div');
+    div.className = 'msg-user';
+    div.textContent = text;
+    if (thumbUrl) {
+      const img = document.createElement('img');
+      img.className = 'msg-thumb';
+      img.src = thumbUrl;
+      div.appendChild(img);
+    }
+    chatStream.appendChild(div);
+    chatStream.scrollTop = chatStream.scrollHeight;
+    return div;
+  }
+
+  // --- 28 Expressions Grid ---
+  function renderShapeGrid() {
+    if (!settingsShapeGrid) return;
+    settingsShapeGrid.innerHTML = '';
+    const list = (I18N && I18N.SHAPES_I18N[currentLang]) || [];
+    for (const sh of list) {
+      const b = document.createElement('button');
+      b.className = `chip-btn${activeShape === sh.id ? ' active' : ''}`;
+      b.textContent = sh.label;
+      b.dataset.shape = sh.id;
+      b.addEventListener('click', () => {
+        activeShape = sh.id;
+        window.pateeez.setShape(sh.id);
+        updateActiveShapeBtns();
+      });
+      settingsShapeGrid.appendChild(b);
+    }
+  }
+  function updateActiveShapeBtns() {
+    document.querySelectorAll('[data-shape]').forEach((b) => b.classList.toggle('active', b.dataset.shape === activeShape));
+  }
+
+  // --- Bar & Panel Controls ---
+  btnCapVision.addEventListener('click', () => {
+    visionOn = !visionOn;
+    btnCapVision.classList.toggle('active', visionOn);
+  });
+  btnToggleChat.addEventListener('click', () => setPane(activePane === 'chat' ? 'none' : 'chat'));
+  btnSettings.addEventListener('click', () => setPane(activePane === 'settings' ? 'none' : 'settings'));
+  btnCollapsePanel.addEventListener('click', () => setPane('none'));
+  btnClose.addEventListener('click', () => {
+    if (isRecordingVoice) stopAndSubmitVoice(false);
+    window.pateeez.pinLogin(false);
+    window.pateeez.closeHud();
+  });
+
+  // --- Multi-Session Chat History Rendering ---
+  function renderSessionsUI(data) {
+    sessionsState = data || { activeId: null, sessions: [] };
+    sessionList.innerHTML = '';
+    for (const s of sessionsState.sessions || []) {
+      const row = document.createElement('div');
+      row.className = `session-item${s.id === sessionsState.activeId ? ' active' : ''}`;
+      const title = document.createElement('span');
+      title.className = 'session-title';
+      title.textContent = s.title || tr('newChatTitle');
+      title.title = s.title || '';
+      const del = document.createElement('button');
+      del.className = 'session-del';
+      del.textContent = '×';
+      del.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const next = await window.pateeez.deleteSession(s.id);
+        renderSessionsUI(next);
+      });
+      row.addEventListener('click', async () => {
+        const next = await window.pateeez.selectSession(s.id);
+        renderSessionsUI(next);
+      });
+      row.appendChild(title);
+      row.appendChild(del);
+      sessionList.appendChild(row);
+    }
+
+    const active = (sessionsState.sessions || []).find((x) => x.id === sessionsState.activeId);
+    chatStream.innerHTML = '';
+    const bot = (currentProfile.botName || 'PATEEEZ').trim() || 'PATEEEZ';
+    const hks = { ...DEFAULT_HKS, ...(currentConfig.hotkeys || {}) };
+    if (!active || !active.messages || !active.messages.length) {
+      appendBotMessage(
+        tr('welcomeChat', { BOT: bot, HKS: hks.snip, HKQ: hks.selection, HKV: hks.voice }),
+        [],
+        false
+      );
+      return;
+    }
+    for (const m of active.messages) {
+      if (m.role === 'user') appendUserMessage(m.text);
+      else appendBotMessage(m.text, m.images || [], true);
+    }
+  }
+
+  async function loadAndRenderSessions() {
+    const data = await window.pateeez.getSessions();
+    renderSessionsUI(data);
+  }
+
+  if (btnNewSession) {
+    btnNewSession.addEventListener('click', async () => {
+      const data = await window.pateeez.newSession();
+      renderSessionsUI(data);
+      cmdInput.focus();
+    });
+  }
+  btnNew.addEventListener('click', async () => {
+    const data = await window.pateeez.newSession();
+    renderSessionsUI(data);
+    cmdInput.focus();
+  });
+
+  // --- Settings Controls ---
+  let saveIntervalDebounce = null;
+  rngInterval.addEventListener('input', () => {
+    const sec = sliderToSec(rngInterval.value);
+    valInterval.textContent = formatInterval(sec);
+    currentProfile.talkIntervalSec = sec;
+    clearTimeout(saveIntervalDebounce);
+    saveIntervalDebounce = setTimeout(() => window.pateeez.saveProfile({ talkIntervalSec: sec }), 180);
+  });
+  btnTestTalk.addEventListener('click', () => window.pateeez.testTalk());
+  if (btnTestTug) btnTestTug.addEventListener('click', () => window.pateeez.testRestTug());
+  btnSnooze1h.addEventListener('click', () => {
+    window.pateeez.snooze(60);
+    btnSnooze1h.textContent = '✓ 1h';
+    setTimeout(() => (btnSnooze1h.textContent = tr('btnMute1h')), 1500);
+  });
+  btnSetLogin.addEventListener('click', () => setPane('onboard'));
+  btnSetHide.addEventListener('click', () => window.pateeez.geminiHideBrowser());
+  btnSetLogout.addEventListener('click', async () => {
+    btnSetLogout.textContent = '...';
+    await window.pateeez.geminiLogout();
+    btnSetLogout.textContent = tr('btnSwitchAcc');
+    cachedModels = { ok: false, models: [] };
+    setPane('onboard');
+  });
+
+  btnAiNews.addEventListener('click', async () => {
+    currentProfile.aiNewsEnabled = !Boolean(currentProfile.aiNewsEnabled);
+    syncSmartToggles();
+    await window.pateeez.saveProfile({ aiNewsEnabled: currentProfile.aiNewsEnabled });
+  });
+  btnAutoMood.addEventListener('click', async () => {
+    currentConfig.autoMood = !(currentConfig.autoMood !== false);
+    syncSmartToggles();
+    await window.pateeez.saveConfig({ autoMood: currentConfig.autoMood });
+  });
+  btnAutoLaunch.addEventListener('click', async () => {
+    currentConfig.autoLaunch = !(currentConfig.autoLaunch !== false);
+    syncSmartToggles();
+    await window.pateeez.setAutoLaunch(currentConfig.autoLaunch);
+  });
+  if (inpProf) {
+    inpProf.addEventListener('change', () => {
+      currentProfile.profession = inpProf.value;
+      window.pateeez.saveProfile({ profession: inpProf.value });
+    });
+  }
+
+  document.querySelectorAll('.pal-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pal = btn.dataset.palette;
+      currentConfig.palette = pal;
+      document.querySelectorAll('.pal-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      applyGlobalTheme(pal, currentConfig.customColor);
+      await window.pateeez.saveConfig({ palette: pal });
+    });
+  });
+
+  if (inpCustomColor) {
+    let colorDebounce = null;
+    inpCustomColor.addEventListener('input', () => {
+      const hex = inpCustomColor.value;
+      currentConfig.palette = 'custom';
+      currentConfig.customColor = hex;
+      document.querySelectorAll('.pal-btn').forEach((b) => b.classList.remove('active'));
+      applyGlobalTheme('custom', hex);
+      clearTimeout(colorDebounce);
+      colorDebounce = setTimeout(() => window.pateeez.saveConfig({ palette: 'custom', customColor: hex }), 120);
+    });
+  }
+  rngScale.addEventListener('input', () => {
+    valScale.textContent = `${rngScale.value}%`;
+    window.pateeez.saveConfig({ orbScale: Number(rngScale.value) / 100 });
+  });
+  rngScatter.addEventListener('input', () => {
+    valScatter.textContent = `${rngScatter.value}%`;
+    window.pateeez.saveConfig({ scatterStrength: Number(rngScatter.value) / 100 });
+  });
+  document.querySelectorAll('.mode-opt').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      document.querySelectorAll('.mode-opt').forEach((b) => b.classList.toggle('active', b === btn));
+      await window.pateeez.saveConfig({ roamMode: btn.dataset.roam });
+    });
+  });
+
+  function renderNotes(extraDocCount = 0, skillsCount = 0) {
+    notesList.innerHTML = '';
+    const notes = currentProfile.notes || [];
+    const docTag = extraDocCount > 0 ? ` + ${extraDocCount} doc` : '';
+    const skTag = skillsCount > 0 ? ` · ${skillsCount} skills` : '';
+    if (valMemCount) valMemCount.textContent = `${notes.length}${docTag}${skTag}`;
+    if (!notes.length) {
+      notesList.innerHTML = `<div class="note-item" style="color:#94a3b8">${
+        isEn()
+          ? 'No custom memories yet — PATEEEZ learns passively as you work and chat.'
+          : 'Chưa có mục nào — Bot sẽ tự động tích lũy khi bạn làm việc & trò chuyện.'
+      }</div>`;
+      return;
+    }
+    notes.forEach((n, idx) => {
+      const row = document.createElement('div');
+      row.className = 'note-item';
+      const span = document.createElement('span');
+      span.textContent = n;
+      const del = document.createElement('button');
+      del.className = 'note-del';
+      del.textContent = '×';
+      del.addEventListener('click', async () => {
+        currentProfile.notes.splice(idx, 1);
+        await window.pateeez.saveProfile({ notes: currentProfile.notes });
+        renderNotes(extraDocCount, skillsCount);
+      });
+      row.appendChild(span);
+      row.appendChild(del);
+      notesList.appendChild(row);
+    });
+  }
+  if (btnOpenMemDir) {
+    btnOpenMemDir.addEventListener('click', () => window.pateeez.openMemoryFolder && window.pateeez.openMemoryFolder());
+  }
+  if (btnOpenSkillsDir) {
+    btnOpenSkillsDir.addEventListener('click', () => window.pateeez.openSkillsFolder && window.pateeez.openSkillsFolder());
+  }
+  btnAddNote.addEventListener('click', async () => {
+    const val = inpNewNote.value.trim();
+    if (!val) return;
+    inpNewNote.value = '';
+    currentProfile.notes = currentProfile.notes || [];
+    currentProfile.notes.push(val);
+    await window.pateeez.saveProfile({ notes: currentProfile.notes });
+    renderNotes();
+  });
+  if (btnClearMem) {
+    btnClearMem.addEventListener('click', async () => {
+      currentProfile.notes = [];
+      await window.pateeez.clearAllMemories();
+      renderNotes();
+    });
+  }
+  if (window.pateeez.onHudMemoryUpdated) {
+    window.pateeez.onHudMemoryUpdated((data) => {
+      if (Array.isArray(data?.notes)) {
+        currentProfile.notes = data.notes;
+        renderNotes();
+      }
+    });
+  }
+  btnQuit.addEventListener('click', () => window.pateeez.quit());
+
+  async function refreshHealth() {
+    const st = await window.pateeez.getStatus();
+    engineDot.classList.toggle('off', !st.ready);
+    if (st.mode === 'ollama') {
+      engineText.textContent = shortModelName(st.currentModel || 'Ollama');
+      stGw.textContent = st.ready ? 'Ollama Online' : 'Ollama Offline';
+      stGw.className = `conn-badge ${st.ready ? 'ok' : 'warn'}`;
+    } else if (st.mode === 'api') {
+      engineText.textContent = shortModelName(st.currentModel || 'API');
+      stGw.textContent = st.ready ? `${(st.provider || 'API').toUpperCase()} OK` : 'Missing Key';
+      stGw.className = `conn-badge ${st.ready ? 'ok' : 'warn'}`;
+    } else if (st.ready) {
+      const curLabel = cachedModels.currentModel || st.browser?.detectedModel || 'Gemini';
+      engineText.textContent = shortModelName(curLabel);
+      stGw.textContent = isEn() ? 'Signed In' : 'Đã đăng nhập';
+      stGw.className = 'conn-badge ok';
+      if (!cachedModels.ok) loadAccountModels(false);
+    } else {
+      engineText.textContent = isEn() ? 'Sign In' : 'Đăng nhập';
+      stGw.textContent = isEn() ? 'Not Signed In' : 'Chưa đăng nhập';
+      stGw.className = 'conn-badge warn';
+    }
+  }
+
+  // --- Submit Message & Slash Keyboard Navigation ---
+  cmdInput.addEventListener('keydown', (e) => {
+    if (!slashMenu.classList.contains('hidden') && slashVisibleItems.length) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        slashActiveIdx = (slashActiveIdx + 1) % slashVisibleItems.length;
+        updateSlashMenu();
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        slashActiveIdx = (slashActiveIdx - 1 + slashVisibleItems.length) % slashVisibleItems.length;
+        updateSlashMenu();
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && cmdInput.value.trim() === slashVisibleItems[slashActiveIdx]?.cmd.trim())) {
+        e.preventDefault();
+        executeSlashItem(slashVisibleItems[slashActiveIdx]);
+        return;
+      }
+      if (e.key === 'Enter' && !cmdInput.value.includes(' ')) {
+        e.preventDefault();
+        executeSlashItem(slashVisibleItems[slashActiveIdx]);
+        return;
+      }
+    }
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      hideSlashMenu();
+      if (isRecordingVoice) stopAndSubmitVoice(true);
+      else submitMessage();
+    } else if (e.key === 'Escape') {
+      if (!slashMenu.classList.contains('hidden')) { hideSlashMenu(); return; }
+      if (isRecordingVoice) { stopAndSubmitVoice(false); return; }
+      if (stagedCtx) { stageContext(null); return; }
+      if (activePane !== 'none') setPane('none');
+      else { window.pateeez.pinLogin(false); window.pateeez.closeHud(); }
+    }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (recordingHkTarget) return;
+    if (e.key === 'Escape') {
+      if (!slashMenu.classList.contains('hidden')) { hideSlashMenu(); return; }
+      if (isRecordingVoice) { stopAndSubmitVoice(false); return; }
+      if (activePane !== 'none' && activePane !== 'onboard') setPane('none');
+      else { window.pateeez.pinLogin(false); window.pateeez.closeHud(); }
+    }
+  });
+  btnSend.addEventListener('click', () => {
+    hideSlashMenu();
+    if (isRecordingVoice) stopAndSubmitVoice(true);
+    else submitMessage();
+  });
+
+  async function submitMessage() {
+    if (busy) return;
+    const rawTyped = cmdInput.value.trim();
+    const ctx = stagedCtx;
+    if (!rawTyped && !ctx) return;
+
+    // Direct built-in slash shortcuts typed manually
+    if (!ctx && rawTyped.toLowerCase() === '/clear') {
+      cmdInput.value = '';
+      chatStream.innerHTML = '';
+      return;
+    }
+
+    cmdInput.value = '';
+    hideSlashMenu();
+    stageContext(null);
+
+    let fullPrompt = rawTyped;
+    let displayLabel = rawTyped;
+    let attachments = [];
+    let thumbForChat = null;
+
+    if (ctx) {
+      if (ctx.kind === 'selection' && ctx.selectionText) {
+        const ask = rawTyped || (isEn() ? 'Please explain or process this text:' : 'Hãy giải thích hoặc xử lý giúp mình đoạn văn bản này:');
+        fullPrompt = `${ask}\n\n"""\n${ctx.selectionText}\n"""`;
+        displayLabel = `${ask}\n❝ ${ctx.selectionText.slice(0, 90)}${ctx.selectionText.length > 90 ? '...' : ''} ❞`;
+      } else if (Array.isArray(ctx.files) && ctx.files.length) {
+        attachments = ctx.files;
+        thumbForChat = ctx.thumbDataUrl || null;
+        fullPrompt =
+          rawTyped ||
+          (ctx.isImage
+            ? (isEn() ? 'Analyze this attached image carefully and explain its main content.' : 'Hãy quan sát kỹ hình ảnh đính kèm và phân tích chi tiết nội dung chính.')
+            : (isEn() ? 'Read the attached file and summarize/analyze its key content.' : 'Hãy đọc kỹ tệp đính kèm và tóm tắt/phân tích nội dung quan trọng nhất.'));
+        displayLabel = rawTyped ? `${ctx.label} — ${rawTyped}` : `${ctx.label} — ${isEn() ? 'Quick Analysis' : 'Phân tích nhanh'}`;
+      }
+    }
+
+    const useBubbleMode = activePane !== 'chat';
+    if (activePane === 'models' || activePane === 'settings') setPane('none');
+
+    let userEl = null;
+    if (!useBubbleMode) {
+      userEl = appendUserMessage(displayLabel, thumbForChat);
+      const bot = (currentProfile.botName || 'PATEEEZ').trim() || 'PATEEEZ';
+      thinkingText.textContent = visionOn
+        ? (isEn() ? 'Observing your screen...' : 'Đang quan sát màn hình...')
+        : (isEn() ? `${bot} is thinking...` : `${bot} đang phân tích...`);
+      thinkingBar.classList.remove('hidden');
+    }
+
+    busy = true;
+    btnSend.disabled = true;
+    liveStreamMsgEl = null;
+
+    const res = await window.pateeez.runCommand({
+      text: fullPrompt,
+      displayLabel,
+      attachments,
+      withScreen: visionOn && !attachments.length,
+      bubbleReply: useBubbleMode,
+    });
+    if (!useBubbleMode && res?.previewDataUrl && userEl && !thumbForChat) {
+      const img = document.createElement('img');
+      img.className = 'msg-thumb';
+      img.src = res.previewDataUrl;
+      userEl.appendChild(img);
+    }
+
+    thinkingBar.classList.add('hidden');
+    busy = false;
+    btnSend.disabled = false;
+    finalizeBotChatTurn(useBubbleMode, res);
+    refreshHealth();
+    cmdInput.focus();
+  }
+
+  // --- IPC Events ---
+  window.pateeez.onHudOpened(async (data) => {
+    currentConfig = { hotkeys: { ...DEFAULT_HKS }, ...(data.config || {}) };
+    currentProfile = {
+      lang: 'vi',
+      botName: 'PATEEEZ',
+      userName: '',
+      selfRef: 'tui',
+      addressUser: 'bro',
+      customPersonaNote: '',
+      profession: 'Tổng hợp',
+      notes: [],
+      talkIntervalSec: 300,
+      aiNewsEnabled: false,
+      onboardingDone: false,
+      persona: 'bua',
+      ...(data.profile || {}),
+    };
+    currentLang = I18N ? I18N.normalizeLang(currentProfile.lang) : 'vi';
+    activeShape = data.shape || 'sphere';
+
+    obBotName.value = currentProfile.botName || 'PATEEEZ';
+    obUserName.value = currentProfile.userName || '';
+    obSelf.value = currentProfile.selfRef || (isEn() ? 'I' : 'tui');
+    obAddr.value = currentProfile.addressUser || 'bro';
+    obProf.value = currentProfile.profession || 'Tổng hợp';
+
+    inpBotName.value = currentProfile.botName || 'PATEEEZ';
+    inpUserName.value = currentProfile.userName || '';
+    inpSelfRef.value = currentProfile.selfRef || (isEn() ? 'I' : 'tui');
+    inpAddr.value = currentProfile.addressUser || 'bro';
+    inpCustomPersona.value = currentProfile.customPersonaNote || '';
+    if (inpProf) inpProf.value = currentProfile.profession || 'Tổng hợp';
+
+    const sec = currentProfile.talkIntervalSec || 300;
+    rngInterval.value = secToSlider(sec);
+
+    const avForm = currentConfig.avatarForm || 'astra';
+    document.querySelectorAll('.form-opt').forEach((b) => b.classList.toggle('active', b.dataset.form === avForm));
+
+    const pal = currentConfig.palette || 'ice';
+    document.querySelectorAll('.pal-btn').forEach((b) => b.classList.toggle('active', b.dataset.palette === pal));
+    applyGlobalTheme(pal, currentConfig.customColor || '#7dd3fc');
+    rngScale.value = Math.round((currentConfig.orbScale || 1.0) * 100);
+    valScale.textContent = `${rngScale.value}%`;
+    rngScatter.value = Math.round((currentConfig.scatterStrength || 1.0) * 100);
+    valScatter.textContent = `${rngScatter.value}%`;
+    const rm = currentConfig.roamMode || 'smart';
+    document.querySelectorAll('.mode-opt').forEach((b) => b.classList.toggle('active', b.dataset.roam === rm));
+
+    // Multi-Brain Config Sync
+    syncBrainModeUI(currentConfig.brainMode || 'web');
+    if (inpOllamaUrl) inpOllamaUrl.value = currentConfig.ollamaUrl || 'http://127.0.0.1:11434';
+    if (inpOllamaModel) inpOllamaModel.value = currentConfig.ollamaModel || '';
+    const prov = currentConfig.apiProvider || 'gemini';
+    if (selApiProvider) selApiProvider.value = prov;
+    if (inpApiModel) inpApiModel.value = currentConfig.apiModel || 'gemini-2.5-flash';
+    if (inpApiBase) inpApiBase.value = currentConfig.apiBaseUrl || '';
+    if (inpApiKey) inpApiKey.value = prov === 'gemini' ? (currentConfig.geminiApiKey || '') : (currentConfig.openaiApiKey || '');
+
+    syncHotkeysUI();
+    applyLanguageUI();
+    updateActiveShapeBtns();
+
+    if (!data.keepPane) {
+      setPane(currentProfile.onboardingDone ? 'none' : 'onboard');
+    }
+
+    renderNotes();
+    refreshHealth();
+    refreshCommunitySkills();
+  });
+
+  window.pateeez.onHudStatus((data) => { if (data.text) thinkingText.textContent = data.text; });
+  window.pateeez.onHudOrbShape((data) => { if (data.shape) { activeShape = data.shape; updateActiveShapeBtns(); } });
+  window.pateeez.onHudProactive((msg) => {
+    if (msg.text) {
+      const linkSuffix = msg.url ? ` [${msg.urlLabel || tr('toastReadNews')}](${msg.url})` : '';
+      appendBotMessage(`${msg.text}${linkSuffix}`, [], false);
+    }
+  });
+  window.pateeez.onHudSwitchTab((data) => {
+    if (data.tab === 'chat') setPane('chat');
+    else if (data.tab === 'settings') setPane('settings');
+    else if (data.tab === 'models') setPane('models');
+    else setPane('none');
+  });
+  if (window.pateeez.onHudSessionsUpdated) {
+    window.pateeez.onHudSessionsUpdated((data) => {
+      if (activePane === 'chat') renderSessionsUI(data);
+    });
+  }
+})();

@@ -1,0 +1,91 @@
+{
+  "name": "pateeez",
+  "version": "2.1.0",
+  "description": "PATEEEZ — Living 240-Star Constellation AI Desktop Companion for Windows (0.3s Zero-Click Translate, Multi-Brain Gemini Web $0 / Local Ollama / Cloud SSE, Screen Snip, Voice, Auto-Memory & Community Skills)",
+  "author": "despateee",
+  "license": "MIT",
+  "homepage": "https://github.com/despateee/pateeez",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/despateee/pateeez.git"
+  },
+  "keywords": [
+    "ai-companion",
+    "desktop-pet",
+    "windows",
+    "electron",
+    "gemini",
+    "ollama",
+    "openai",
+    "instant-translator",
+    "screen-snip",
+    "visionos"
+  ],
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.despateee.pateeez",
+    "productName": "PATEEEZ",
+    "copyright": "Copyright © 2026 despateee",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "i18n.js",
+      "orb.html",
+      "orb.js",
+      "toast.html",
+      "snip.html",
+      "hud.html",
+      "hud.css",
+      "hud.js",
+      "proactive_engine.js",
+      "actions_engine.js",
+      "ai_news_engine.js",
+      "gemini_browser.mjs",
+      "win32_patch.ps1",
+      "win_ctl.ps1",
+      "cursor_tug.ps1",
+      "assets/icon.ico",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "win32_patch.ps1",
+      "win_ctl.ps1",
+      "cursor_tug.ps1"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "PATEEEZ-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PATEEEZ",
+      "runAfterFinish": true,
+      "uninstallDisplayName": "PATEEEZ V2.1.0"
+    }
+  }
+}

@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title></title>
+  <link rel="stylesheet" href="hud.css" />
+</head>
+<body>
+  <div class="hud-root" id="hud-root">
+    <!-- EXPANDABLE SEE-THROUGH GLASS PANEL -->
+    <section class="upper-panel hidden" id="upper-panel">
+      <!-- PANEL HEADER -->
+      <header class="panel-hdr">
+        <div class="panel-title-wrap">
+          <span class="star-mark">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2l2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3L12 2z"/>
+            </svg>
+          </span>
+          <span class="panel-title" id="panel-title">PATEEEZ V2.1</span>
+        </div>
+        <div class="panel-hdr-actions">
+          <button class="lang-pill-btn" id="btn-lang-toggle" title="Switch Language: Tiếng Việt / English">🇻🇳 VN</button>
+          <button class="hdr-btn hidden" id="btn-refresh-models" title="Refresh Models">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          </button>
+          <button class="hdr-btn hidden" id="btn-new" title="New Chat">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button class="hdr-btn" id="btn-collapse-panel" title="Collapse">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- SUB-VIEW 0: FIRST-RUN ONBOARDING (BILINGUAL VI / EN) -->
+      <div class="pane hidden" id="pane-onboard">
+        <div class="ob-two-col">
+          <div class="glass-card">
+            <div class="field-label" data-i18n="obStep1">1. Đặt tên & Chọn nhân cách</div>
+            <div class="grid-2">
+              <input type="text" class="glass-input" id="ob-bot-name" data-i18n-ph="obBotPh" placeholder="Tên Bot (VD: PATEEEZ)" value="PATEEEZ" />
+              <input type="text" class="glass-input" id="ob-user-name" data-i18n-ph="obUserPh" placeholder="Tên của bạn (tùy chọn)" value="" />
+            </div>
+            <div class="pronoun-row" id="ob-pronoun-row"></div>
+            <div class="grid-2">
+              <input type="text" class="glass-input" id="ob-self" data-i18n-ph="obSelfPh" placeholder="Bot tự xưng (tui/I)" value="tui" />
+              <input type="text" class="glass-input" id="ob-addr" data-i18n-ph="obAddrPh" placeholder="Gọi bạn (bro/boss)" value="bro" />
+            </div>
+            <div class="persona-grid">
+              <button class="chip-btn persona-opt active" data-persona="bua">Bựa duyên</button>
+              <button class="chip-btn persona-opt" data-persona="jarvis">JARVIS</button>
+              <button class="chip-btn persona-opt" data-persona="chill">Chill dịu</button>
+              <button class="chip-btn persona-opt" data-persona="tsundere">Cộc nhưng thương</button>
+              <button class="chip-btn persona-opt" data-persona="thangthan">Thẳng ruột ngựa</button>
+              <button class="chip-btn persona-opt" data-persona="genz">Tăng động</button>
+            </div>
+            <div class="tiny-sub" id="ob-persona-desc">Bạn thân chí cốt mặn mòi, cà khịa nhẹ cực duyên, thông minh hết nấc.</div>
+          </div>
+
+          <div class="glass-card" style="justify-content:space-between;">
+            <div style="display:flex;flex-direction:column;gap:7px;">
+              <div class="field-label" data-i18n="obStep2">2. Đăng nhập Google Gemini (0đ · Mặc định)</div>
+              <div class="tiny-sub" data-i18n="obStep2Sub">Đăng nhập 1 lần — tự quét đúng các Model trong tài khoản Google của bạn (hoặc dùng Ollama / API Key trong Cài đặt).</div>
+              <select class="glass-input" id="ob-prof">
+                <option value="Tổng hợp" data-i18n="profGeneral">Tổng hợp</option>
+                <option value="Kiến trúc sư" data-i18n="profArch">Kiến trúc sư</option>
+                <option value="Lập trình viên" data-i18n="profDev">Lập trình viên</option>
+                <option value="Thiết kế sáng tạo" data-i18n="profCreative">Thiết kế sáng tạo</option>
+                <option value="Văn phòng" data-i18n="profOffice">Văn phòng</option>
+              </select>
+              <button class="google-btn" id="btn-ob-login">
+                <svg width="15" height="15" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.8-5H1.1v3.1C3.1 21.3 7.2 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.2c-.2-.7-.4-1.4-.4-2.2s.1-1.5.4-2.2V6.7H1.1C.4 8.3 0 10.1 0 12s.4 3.7 1.1 5.3l4.1-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.2 0 3.1 2.7 1.1 6.7l4.1 3.1c.9-2.9 3.6-5 6.8-5z"/></svg>
+                <span data-i18n="obLoginBtn">Đăng nhập bằng Google</span>
+              </button>
+              <div class="ob-steps-hint" id="ob-status" data-i18n="obCookieHint">Cookie lưu cục bộ 100% trên máy bạn, không qua máy chủ trung gian.</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px;margin-top:8px;">
+              <button class="chip-btn accent hidden" id="btn-ob-hide-done" data-i18n="obDoneBtn">Đã đăng nhập xong → Vào Chat</button>
+              <button class="chip-btn" id="btn-ob-skip" data-i18n="obSkipBtn">Để sau — vào thanh hỏi ngay</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 1: DYNAMIC MULTI-BRAIN MODEL PICKER -->
+      <div class="pane hidden" id="pane-models">
+        <div class="tiny-sub" id="models-meta" style="margin-bottom:6px;">...</div>
+        <div class="model-list" id="model-list"></div>
+        <div class="effort-bar hidden" id="effort-bar">
+          <span class="field-label" data-i18n="effortLabel">Cấp độ tư duy</span>
+          <div class="effort-pills">
+            <button class="chip-btn effort-opt" data-effort="low" data-i18n="effortLow">Thấp</button>
+            <button class="chip-btn effort-opt active" data-effort="medium" data-i18n="effortMed">Trung bình</button>
+            <button class="chip-btn effort-opt" data-effort="high" data-i18n="effortHigh">Cao</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 2: FULL CHAT HUB WITH LIVE STREAMING & MULTI-SESSION HISTORY SIDEBAR -->
+      <div class="pane hidden" id="pane-chat">
+        <div class="chat-hub-layout">
+          <aside class="chat-sidebar">
+            <button class="chip-btn accent new-chat-btn" id="btn-new-session" data-i18n="newChatSide">+ Đoạn chat mới</button>
+            <div class="session-list" id="session-list"></div>
+          </aside>
+          <div class="chat-main-col">
+            <div class="chat-stream" id="chat-stream"></div>
+            <div class="thinking-bar hidden" id="thinking-bar">
+              <span class="shimmer-dot"></span>
+              <span id="thinking-text" data-i18n="thinkingWait">Đang phân tích...</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 3: CLEAN, AIRY 3-TAB SETTINGS -->
+      <div class="pane hidden" id="pane-settings">
+        <div class="set-tabs-bar">
+          <button class="set-tab-btn active" data-stab="personal" data-i18n="tabPersonal">Cá nhân & Giọng</button>
+          <button class="set-tab-btn" data-stab="visual" data-i18n="tabVisual">Giao diện & Phím tắt</button>
+          <button class="set-tab-btn" data-stab="brain" data-i18n="tabBrain">Bộ não, Ký ức & GitHub</button>
+        </div>
+
+        <!-- TAB 1: PERSONALITY, NAME, PRONOUNS & TALK FREQUENCY -->
+        <div class="stab-pane" id="stab-personal">
+          <div class="glass-card">
+            <div class="field-row">
+              <span class="field-label" data-i18n="lblIdentity">Tên gọi & Cách xưng hô</span>
+              <span class="field-val" id="val-identity-badge">PATEEEZ</span>
+            </div>
+            <div class="grid-2">
+              <div>
+                <div class="micro-lbl" data-i18n="lblBotName">Tên Bot</div>
+                <input type="text" class="glass-input" id="inp-bot-name" placeholder="PATEEEZ" value="PATEEEZ" />
+              </div>
+              <div>
+                <div class="micro-lbl" data-i18n="lblUserName">Tên của bạn</div>
+                <input type="text" class="glass-input" id="inp-user-name" data-i18n-ph="inpUserNamePh" placeholder="VD: Minh, Alex..." value="" />
+              </div>
+            </div>
+            <div class="pronoun-grid-6" id="set-pronoun-grid"></div>
+            <div class="grid-2">
+              <input type="text" class="glass-input" id="inp-self-ref" data-i18n-ph="obSelfPh" placeholder="Tự xưng" value="tui" />
+              <input type="text" class="glass-input" id="inp-addr" data-i18n-ph="obAddrPh" placeholder="Gọi bạn" value="bro" />
+            </div>
+            <div class="identity-preview" id="identity-preview"></div>
+          </div>
+
+          <div class="glass-card">
+            <div class="field-row">
+              <span class="field-label" data-i18n="lblPersona">Nhân cách nói chuyện</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="field-val" id="val-persona">Bựa duyên</span>
+                <button class="mini-pill-btn" id="btn-preview-persona" data-i18n="btnPreviewVoice">Thử giọng</button>
+              </div>
+            </div>
+            <div class="persona-grid-3">
+              <button class="chip-btn persona-opt" data-persona="bua">Bựa duyên</button>
+              <button class="chip-btn persona-opt" data-persona="jarvis">JARVIS</button>
+              <button class="chip-btn persona-opt" data-persona="chill">Chill dịu</button>
+              <button class="chip-btn persona-opt" data-persona="tsundere">Cộc nhưng thương</button>
+              <button class="chip-btn persona-opt" data-persona="thangthan">Thẳng ruột ngựa</button>
+              <button class="chip-btn persona-opt" data-persona="genz">Tăng động</button>
+            </div>
+            <div class="tiny-sub" id="set-persona-desc"></div>
+            <input type="text" class="glass-input" id="inp-custom-persona" data-i18n-ph="customPersonaPh" placeholder="Dặn thêm tính cách riêng..." />
+          </div>
+
+          <div class="glass-card">
+            <div class="field-row">
+              <span class="field-label" data-i18n="lblProactive">Tự động bắt chuyện & Nhắc nghỉ ngơi</span>
+              <span class="field-val" id="val-interval">Mỗi 5 phút</span>
+            </div>
+            <input type="range" id="rng-interval" min="0" max="100" step="1" value="62" />
+            <div class="range-ends"><span data-i18n="rngFast">5 giây (Liên tục)</span><span data-i18n="rngSlow">1 giờ (Yên tĩnh)</span></div>
+            <div class="quick-test-row">
+              <button class="chip-btn accent" id="btn-test-talk" data-i18n="btnTestTalk">Nói thử 1 câu</button>
+              <button class="chip-btn" id="btn-test-tug" data-i18n="btnTestTug">Thử kéo chuột nghỉ</button>
+              <button class="chip-btn" id="btn-snooze-1h" data-i18n="btnMute1h">Im lặng 1h</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: APPEARANCE, SMART SENSES & CUSTOM HOTKEY RECORDER -->
+        <div class="stab-pane hidden" id="stab-visual">
+          <div class="glass-card">
+            <div class="field-label" data-i18n="lblOrbForm">Hình thái Quả cầu</div>
+            <div class="pronoun-row">
+              <button class="chip-btn form-opt active" data-form="astra" data-i18n="formAstra">Chòm sao</button>
+              <button class="chip-btn form-opt" data-form="jarvis" data-i18n="formJarvis">Lõi JARVIS</button>
+              <button class="chip-btn form-opt" data-form="quantum" data-i18n="formQuantum">Hố đen</button>
+              <button class="chip-btn form-opt" data-form="fireflies" data-i18n="formFireflies">Đom đóm</button>
+            </div>
+
+            <div class="field-row" style="margin-top:4px;">
+              <span class="field-label" data-i18n="lblAccent">Màu sắc chủ đạo</span>
+              <label class="color-pick-pill">
+                <input type="color" id="inp-custom-color" value="#7dd3fc" />
+                <span data-i18n="lblCustomColor">Tự chọn màu</span>
+              </label>
+            </div>
+            <div class="palette-grid-6" style="display:grid;">
+              <button class="pal-btn" data-palette="ice"><span class="sw sw-ice"></span><span data-i18n="palIce">Băng</span></button>
+              <button class="pal-btn" data-palette="gold"><span class="sw sw-gold"></span><span data-i18n="palGold">Vàng</span></button>
+              <button class="pal-btn" data-palette="violet"><span class="sw sw-violet"></span><span data-i18n="palViolet">Tím</span></button>
+              <button class="pal-btn" data-palette="rose"><span class="sw sw-rose"></span><span data-i18n="palRose">Hồng</span></button>
+              <button class="pal-btn" data-palette="emerald"><span class="sw sw-emerald"></span><span data-i18n="palEmerald">Ngọc</span></button>
+              <button class="pal-btn" data-palette="crimson"><span class="sw sw-crimson"></span><span data-i18n="palCrimson">Đỏ</span></button>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="field-row">
+              <span class="field-label" data-i18n="lblHotkeys">Phím tắt toàn cục (Bấm vào ô để đổi phím mới)</span>
+              <button class="mini-pill-btn" id="btn-hk-reset" data-i18n="hkReset">Mặc định</button>
+            </div>
+            <div class="hk-grid">
+              <div class="hk-item">
+                <span class="micro-lbl" data-i18n="hkSummon">Gọi Bot</span>
+                <button class="hk-recorder" data-hk="summon">Alt+Space</button>
+              </div>
+              <div class="hk-item">
+                <span class="micro-lbl" data-i18n="hkSnip">Khoanh vùng</span>
+                <button class="hk-recorder" data-hk="snip">Alt+S</button>
+              </div>
+              <div class="hk-item">
+                <span class="micro-lbl" data-i18n="hkSelect">Dịch chữ bôi đen (0.3s)</span>
+                <button class="hk-recorder" data-hk="selection">Alt+Q</button>
+              </div>
+              <div class="hk-item">
+                <span class="micro-lbl" data-i18n="hkVoice">Giọng nói</span>
+                <button class="hk-recorder" data-hk="voice">Alt+V</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="field-label" data-i18n="lblSmartExp">Trải nghiệm thông minh</div>
+            <div class="clean-switch-list">
+              <div class="clean-switch-item">
+                <div>
+                  <div class="sw-title" data-i18n="swSfxTitle">Âm thanh hiệu ứng tinh thể</div>
+                  <div class="tiny-sub" data-i18n="swSfxSub">Âm thanh nhẹ khi gọi Bot, thả tệp, dịch nhanh hoặc nở ảnh</div>
+                </div>
+                <button class="switch-btn on" id="btn-sfx-toggle">BẬT</button>
+              </div>
+              <div class="clean-switch-item">
+                <div>
+                  <div class="sw-title" data-i18n="swTtsTitle">Tự đọc câu trả lời bằng giọng nói</div>
+                  <div class="tiny-sub" data-i18n="swTtsSub">Đọc tự động theo ngôn ngữ (hoặc bấm 🔊 trên bong bóng)</div>
+                </div>
+                <button class="switch-btn" id="btn-tts-toggle">TẮT</button>
+              </div>
+              <div class="clean-switch-item">
+                <div>
+                  <div class="sw-title" data-i18n="swZenTitle">Tự tàng hình khi xem phim / chơi game</div>
+                  <div class="tiny-sub" data-i18n="swZenSub">Tự mờ đi & im lặng khi bạn mở ứng dụng Fullscreen</div>
+                </div>
+                <button class="switch-btn on" id="btn-zen-toggle">BẬT</button>
+              </div>
+            </div>
+          </div>
+
+          <details class="fold-card">
+            <summary data-i18n="foldMotion">Chuyển động, Kích thước & Xem thử 28 Biểu cảm</summary>
+            <div class="fold-body">
+              <div class="field-row">
+                <span class="field-label" data-i18n="lblMoveMode">Cách di chuyển trên màn hình</span>
+                <button class="switch-btn on" id="btn-auto-mood">Auto biểu cảm: BẬT</button>
+              </div>
+              <div class="mode-row">
+                <button class="chip-btn mode-opt" data-roam="smart" data-i18n="roamSmart">Tự né chuột</button>
+                <button class="chip-btn mode-opt" data-roam="dock" data-i18n="roamDock">Đứng ở góc</button>
+                <button class="chip-btn mode-opt" data-roam="still" data-i18n="roamStill">Đứng yên</button>
+              </div>
+              <div class="grid-2">
+                <div>
+                  <div class="field-row"><span class="micro-lbl" data-i18n="lblScale">Cỡ quả cầu</span><span class="field-val" id="val-scale">100%</span></div>
+                  <input type="range" id="rng-scale" min="75" max="120" value="100" />
+                </div>
+                <div>
+                  <div class="field-row"><span class="micro-lbl" data-i18n="lblScatter">Độ bung sao</span><span class="field-val" id="val-scatter">100%</span></div>
+                  <input type="range" id="rng-scatter" min="50" max="160" value="100" />
+                </div>
+              </div>
+              <div class="micro-lbl" data-i18n="lblTryShapes">Bấm để xem thử 28 biểu cảm xếp sao:</div>
+              <div class="shape-grid-4" id="settings-shape-grid"></div>
+            </div>
+          </details>
+        </div>
+
+        <!-- TAB 3: MULTI-BRAIN (WEB 0Đ + OLLAMA + CLOUD API), MEMORY/SKILLS VAULT & GITHUB -->
+        <div class="stab-pane hidden" id="stab-brain">
+          <div class="glass-card">
+            <div class="field-row">
+              <span class="field-label" data-i18n="lblBrainMode">Chế độ Bộ Não AI (Multi-Brain)</span>
+              <span class="conn-badge" id="st-gw">...</span>
+            </div>
+            <div class="mode-row">
+              <button class="chip-btn brain-mode-opt active" data-bmode="web" data-i18n="brainWeb">Gemini Web (0đ)</button>
+              <button class="chip-btn brain-mode-opt" data-bmode="ollama" data-i18n="brainOllama">Local Ollama / LM Studio</button>
+              <button class="chip-btn brain-mode-opt" data-bmode="api" data-i18n="brainApi">Cloud API (Streaming)</button>
+            </div>
+
+            <!-- Brain Sub-panel 1: Gemini Web 0đ -->
+            <div class="brain-sub" id="bsub-web">
+              <div class="quick-test-row">
+                <button class="chip-btn accent" id="btn-set-login" data-i18n="btnLoginGoogle">Đăng nhập Google</button>
+                <button class="chip-btn" id="btn-set-hide" data-i18n="btnHideWeb">Ẩn cửa sổ Web</button>
+                <button class="chip-btn" id="btn-set-logout" data-i18n="btnSwitchAcc">Đổi tài khoản</button>
+              </div>
+            </div>
+
+            <!-- Brain Sub-panel 2: Local Ollama / LM Studio Offline -->
+            <div class="brain-sub hidden" id="bsub-ollama">
+              <div class="add-note-row">
+                <input type="text" class="glass-input" id="inp-ollama-url" data-i18n-ph="ollamaUrlPh" placeholder="http://127.0.0.1:11434" value="http://127.0.0.1:11434" />
+                <button class="chip-btn accent" id="btn-scan-ollama" data-i18n="btnScanLocal">Quét Model</button>
+              </div>
+              <div class="add-note-row">
+                <input type="text" class="glass-input" id="inp-ollama-model" data-i18n-ph="ollamaModelPh" placeholder="qwen2.5:7b / llama3.2..." />
+                <button class="chip-btn accent" id="btn-save-ollama" data-i18n="btnSaveBrain">Lưu</button>
+              </div>
+            </div>
+
+            <!-- Brain Sub-panel 3: Cloud API SSE Streaming -->
+            <div class="brain-sub hidden" id="bsub-api">
+              <div class="grid-2">
+                <select class="glass-input" id="sel-api-provider">
+                  <option value="gemini">Google Gemini API (SSE)</option>
+                  <option value="openai">OpenAI (ChatGPT SSE)</option>
+                  <option value="deepseek">DeepSeek (V3 / R1 SSE)</option>
+                  <option value="openrouter">OpenRouter (Claude / All)</option>
+                  <option value="custom">Custom OpenAI-Compatible</option>
+                </select>
+                <input type="text" class="glass-input" id="inp-api-model" data-i18n-ph="apiModelPh" placeholder="gemini-2.5-flash" />
+              </div>
+              <div class="add-note-row">
+                <input type="password" class="glass-input" id="inp-api-key" data-i18n-ph="apiKeyPh" placeholder="API Key..." />
+                <input type="text" class="glass-input" id="inp-api-base" data-i18n-ph="apiBasePh" placeholder="Custom Base URL (optional)" style="max-width:175px;" />
+                <button class="chip-btn accent" id="btn-save-key" data-i18n="btnSaveBrain">Lưu</button>
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-top:2px;">
+              <div class="clean-switch-inline">
+                <span data-i18n="swAutolaunch">Bật cùng Windows</span>
+                <button class="switch-btn on" id="btn-autolaunch">BẬT</button>
+              </div>
+              <div class="clean-switch-inline">
+                <span data-i18n="swAiNews">Báo tin AI mới</span>
+                <button class="switch-btn" id="btn-ai-news">TẮT</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="field-row">
+              <span class="field-label" data-i18n="lblMemoryVault">Kho Ký Ức & Kỹ Năng Cộng Đồng</span>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <span class="field-val" id="val-mem-count">0</span>
+                <button class="mini-pill-btn" id="btn-open-mem-dir" data-i18n="btnOpenMem">📂 Ký ức</button>
+                <button class="mini-pill-btn" id="btn-open-skills-dir" data-i18n="btnOpenSkills">🧩 Skills</button>
+                <button class="mini-pill-btn" id="btn-clear-mem" style="opacity:0.8;" data-i18n="btnClearMem">Xóa hết</button>
+              </div>
+            </div>
+            <div class="tiny-sub" id="mem-sub-hint">
+              Bot tự học dự án đang mở vào <code>Memory/</code>. Thả thêm file <code>.md</code> vào <code>Skills/</code> để tạo lệnh <code>/skill</code> mới!
+            </div>
+            <div class="notes-list" id="notes-list"></div>
+            <div class="add-note-row">
+              <input type="text" class="glass-input" id="inp-new-note" data-i18n-ph="addNotePh" placeholder="Ghi nhanh điều bạn muốn Bot luôn nhớ..." />
+              <button class="chip-btn accent" id="btn-add-note" data-i18n="btnAddNote">Thêm</button>
+            </div>
+          </div>
+
+          <details class="fold-card">
+            <summary data-i18n="foldAdvanced">Lĩnh vực chuyên môn, Kiểm tra cập nhật GitHub & Tắt Bot</summary>
+            <div class="fold-body">
+              <div class="grid-2">
+                <div>
+                  <div class="micro-lbl" data-i18n="lblProfession">Lĩnh vực công việc</div>
+                  <select class="glass-input" id="inp-prof">
+                    <option value="Tổng hợp" data-i18n="profGeneral">Tổng hợp</option>
+                    <option value="Kiến trúc sư" data-i18n="profArch">Kiến trúc sư</option>
+                    <option value="Lập trình viên" data-i18n="profDev">Lập trình viên</option>
+                    <option value="Thiết kế sáng tạo" data-i18n="profCreative">Thiết kế sáng tạo</option>
+                    <option value="Văn phòng" data-i18n="profOffice">Văn phòng</option>
+                  </select>
+                </div>
+                <div>
+                  <div class="micro-lbl" data-i18n="lblGithubUpdate">Mã nguồn mở & Cập nhật GitHub</div>
+                  <div class="add-note-row">
+                    <button class="chip-btn accent" id="btn-check-update" style="flex:1;" data-i18n="btnCheckUpdate">Kiểm tra bản mới</button>
+                    <button class="chip-btn" id="btn-open-github" data-i18n="btnOpenGithub">⭐ GitHub Repo</button>
+                  </div>
+                </div>
+              </div>
+              <div class="tiny-sub hidden" id="update-status-msg"></div>
+              <button class="danger-full" id="btn-quit">Tắt PATEEEZ</button>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- V2.1 /SLASH AUTOCOMPLETE PALETTE (Built-ins + Community Skills/*.md) -->
+    <div class="slash-menu hidden" id="slash-menu"></div>
+
+    <!-- STAGED CONTEXT & 1-TAP QUICK-ACTION STRIP -->
+    <div class="ctx-strip hidden" id="ctx-strip">
+      <div class="ctx-badge-pill">
+        <img class="ctx-thumb hidden" id="ctx-thumb" alt="" />
+        <span class="ctx-label" id="ctx-label">Context</span>
+        <button class="ctx-clear" id="btn-ctx-clear">×</button>
+      </div>
+      <div class="ctx-actions" id="ctx-actions"></div>
+    </div>
+
+    <!-- ALWAYS-READY BOTTOM-CENTER SPOTLIGHT COMMAND BAR -->
+    <footer class="command-bar" id="command-bar">
+      <button class="model-pill" id="btn-model-pill">
+        <span class="dot" id="engine-dot"></span>
+        <span id="engine-text">Gemini</span>
+        <span class="chev">▾</span>
+      </button>
+
+      <button class="bar-icon" id="btn-attach" title="Attach file / PDF / image">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+      </button>
+
+      <button class="bar-icon" id="btn-snip" title="Snip Screen Region (Alt+S)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+      </button>
+
+      <button class="bar-icon" id="btn-cap-vision" title="Toggle Full-Screen Vision">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+
+      <input type="text" id="cmd-input" autocomplete="off" placeholder="Hỏi PATEEEZ, gõ / mở lệnh nhanh..." />
+
+      <!-- LIVE VOICE RECORDING INLINE STATUS PILL (Bug #7 Fixed: Timer + Send + Cancel!) -->
+      <div class="voice-rec-pill hidden" id="voice-rec-pill">
+        <span class="rec-dot"></span>
+        <span class="rec-clock" id="voice-clock">00:00</span>
+        <span class="rec-hint" id="voice-hint">Đang nghe...</span>
+        <button class="mini-pill-btn" id="btn-voice-send">Gửi ↵</button>
+        <button class="mini-pill-btn danger" id="btn-voice-cancel">Hủy ×</button>
+      </div>
+
+      <div class="bar-right">
+        <button class="bar-icon" id="btn-mic" title="Voice Input (Alt+V)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg>
+        </button>
+        <button class="bar-icon" id="btn-toggle-chat" title="Chat Hub">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button class="bar-icon" id="btn-settings" title="Settings">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2" fill="#0b1120"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2" fill="#0b1120"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="10" cy="18" r="2" fill="#0b1120"/></svg>
+        </button>
+        <button class="send-orb" id="btn-send" title="Send (Enter)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+        <button class="bar-icon close" id="btn-close" title="Close (Esc)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="hud.js"></script>
+</body>
+</html>

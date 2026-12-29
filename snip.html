@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title></title>
+  <style>
+    :root {
+      --accent: #7dd3fc;
+      --accent-rgb: 125, 211, 252;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: transparent;
+      cursor: crosshair;
+      font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", -apple-system, sans-serif;
+    }
+    #bg-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #shade {
+      position: absolute;
+      inset: 0;
+      background: rgba(4, 8, 18, 0.42);
+      pointer-events: none;
+    }
+    #sel-box {
+      position: absolute;
+      display: none;
+      border: 1.5px solid var(--accent);
+      box-shadow:
+        0 0 0 9999px rgba(4, 8, 18, 0.46),
+        0 0 20px rgba(var(--accent-rgb), 0.55),
+        inset 0 0 12px rgba(var(--accent-rgb), 0.22);
+      border-radius: 6px;
+      pointer-events: none;
+    }
+    #size-pill {
+      position: absolute;
+      left: 0;
+      top: -26px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(6, 11, 24, 0.84);
+      border: 1px solid rgba(var(--accent-rgb), 0.55);
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    #hint-pill {
+      position: fixed;
+      top: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 7px 16px;
+      border-radius: 999px;
+      background: linear-gradient(155deg, rgba(10, 16, 30, 0.76), rgba(6, 10, 22, 0.86));
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(var(--accent-rgb), 0.48);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bg-canvas"></canvas>
+  <div id="shade"></div>
+  <div id="sel-box"><div id="size-pill">0 × 0</div></div>
+  <div id="hint-pill">
+    <span class="dot"></span>
+    <span id="hint-txt">Kéo chuột khoanh vùng cần hỏi PATEEEZ • Nhấn Esc hoặc Chuột phải để hủy</span>
+  </div>
+
+  <script>
+    const bgCanvas = document.getElementById('bg-canvas');
+    const bgCtx = bgCanvas.getContext('2d');
+    const shadeEl = document.getElementById('shade');
+    const selBox = document.getElementById('sel-box');
+    const sizePill = document.getElementById('size-pill');
+    const hintTxt = document.getElementById('hint-txt');
+
+    let sourceImg = null;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let curRect = { x: 0, y: 0, w: 0, h: 0 };
+
+    window.pateeez.onSnipInit((payload) => {
+      if (payload?.accentHex) {
+        document.documentElement.style.setProperty('--accent', payload.accentHex);
+      }
+      if (payload?.accentRgb) {
+        document.documentElement.style.setProperty('--accent-rgb', payload.accentRgb);
+      }
+      if (hintTxt) {
+        hintTxt.textContent = payload?.lang === 'en'
+          ? 'Drag to snip a screen region for PATEEEZ • Press Esc or Right-Click to cancel'
+          : 'Kéo chuột khoanh vùng cần hỏi PATEEEZ • Nhấn Esc hoặc Chuột phải để hủy';
+      }
+      dragging = false;
+      selBox.style.display = 'none';
+      shadeEl.style.display = 'block';
+
+      const img = new Image();
+      img.onload = () => {
+        sourceImg = img;
+        bgCanvas.width = img.naturalWidth;
+        bgCanvas.height = img.naturalHeight;
+        bgCtx.drawImage(img, 0, 0);
+      };
+      img.src = payload.dataUrl;
+    });
+
+    window.addEventListener('mousedown', (e) => {
+      if (e.button === 2) {
+        window.pateeez.snipCancel();
+        return;
+      }
+      if (e.button !== 0) return;
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      curRect = { x: startX, y: startY, w: 0, h: 0 };
+      shadeEl.style.display = 'none';
+      selBox.style.display = 'block';
+      updateBox();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const x1 = Math.min(startX, e.clientX);
+      const y1 = Math.min(startY, e.clientY);
+      const w = Math.abs(e.clientX - startX);
+      const h = Math.abs(e.clientY - startY);
+      curRect = { x: x1, y: y1, w, h };
+      updateBox();
+    });
+
+    function updateBox() {
+      selBox.style.left = `${curRect.x}px`;
+      selBox.style.top = `${curRect.y}px`;
+      selBox.style.width = `${curRect.w}px`;
+      selBox.style.height = `${curRect.h}px`;
+      sizePill.textContent = `${Math.round(curRect.w)} × ${Math.round(curRect.h)}`;
+      sizePill.style.top = curRect.y < 32 ? '6px' : '-26px';
+      sizePill.style.left = '0px';
+    }
+
+    window.addEventListener('mouseup', (e) => {
+      if (!dragging || e.button !== 0) return;
+      dragging = false;
+      if (!sourceImg || curRect.w < 14 || curRect.h < 14) {
+        window.pateeez.snipCancel();
+        return;
+      }
+      const scaleX = sourceImg.naturalWidth / window.innerWidth;
+      const scaleY = sourceImg.naturalHeight / window.innerHeight;
+      const sx = Math.max(0, Math.round(curRect.x * scaleX));
+      const sy = Math.max(0, Math.round(curRect.y * scaleY));
+      const sw = Math.min(sourceImg.naturalWidth - sx, Math.max(1, Math.round(curRect.w * scaleX)));
+      const sh = Math.min(sourceImg.naturalHeight - sy, Math.max(1, Math.round(curRect.h * scaleY)));
+
+      const out = document.createElement('canvas');
+      out.width = sw;
+      out.height = sh;
+      out.getContext('2d').drawImage(sourceImg, sx, sy, sw, sh, 0, 0, sw, sh);
+      const croppedDataUrl = out.toDataURL('image/png');
+      window.pateeez.snipDone({
+        dataUrl: croppedDataUrl,
+        rect: {
+          x: Math.round(curRect.x),
+          y: Math.round(curRect.y),
+          w: Math.round(curRect.w),
+          h: Math.round(curRect.h),
+        },
+      });
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') window.pateeez.snipCancel();
+    });
+    window.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      window.pateeez.snipCancel();
+    });
+  </script>
+</body>
+</html>
