@@ -460,11 +460,11 @@
       } else if (i < 190) {
         const u = ((i - 110) / 80) * Math.PI * 2;
         const r = 24 + (i % 3) * 5;
-        arr.push({ x: Math.cos(u) * r, y: Math.sin(u) * r, z: 32, b: 1.38 });
+        arr.push({ x: Math.cos(u) * r, y: Math.sin(u) * r, z: 32, b: 1.38, pupilGaze: 0.75 });
       } else {
         const u = ((i - 190) / 50) * Math.PI * 2;
         const r = (i % 5) * 2.5;
-        arr.push({ x: Math.cos(u) * r, y: Math.sin(u) * r, z: 42, b: 1.5 });
+        arr.push({ x: Math.cos(u) * r, y: Math.sin(u) * r, z: 42, b: 1.5, pupilGaze: 1.25 });
       }
     }
     return arr;
@@ -2258,11 +2258,15 @@
         arr.push({ x: lerp(ear[seg][0], ear[seg + 1][0], u), y: lerp(ear[seg][1], ear[seg + 1][1], u), z: 36, b: 1.54, catEarSide: side });
       }
     }
-    // Bright cute round eyes
+    // Bright cute round eyes + cursor-tracking pupils!
     for (let side of [-26, 26]) {
-      for (let k = 0; k < 24; k++) {
-        const a = (k / 24) * Math.PI * 2;
-        arr.push({ x: side + Math.cos(a) * 11, y: -8 + Math.sin(a) * 11, z: 42, b: 1.6 });
+      for (let k = 0; k < 20; k++) {
+        const a = (k / 20) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 12, y: -8 + Math.sin(a) * 12, z: 40, b: 1.56, blinkEyeY: -8 });
+      }
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 4.5, y: -8 + Math.sin(a) * 4.5, z: 46, b: 1.68, pupilGaze: 0.55, blinkEyeY: -8 });
       }
     }
     // Iconic ":3" cat mouth!
@@ -2494,6 +2498,118 @@
     return padToN(arr);
   }
 
+  // --- 3 ULTRA-CUTE CURSOR-TRACKING EXPRESSIONS (TOTAL 77!) ---
+  function genPeekCursor() {
+    // Cute Big Curious Eyes that actively track & follow your mouse cursor + gentle blinks!
+    const arr = [];
+    for (let side of [-35, 35]) {
+      // Wide glossy eye outline
+      for (let k = 0; k < 44; k++) {
+        const a = (k / 44) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 24, y: -12 + Math.sin(a) * 25, z: 36, b: 1.5, blinkEyeY: -12 });
+      }
+      // Cursor-tracking glowing iris/pupil
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        const r = k < 16 ? 10.5 : 4.2;
+        arr.push({ x: side + Math.cos(a) * r, y: -12 + Math.sin(a) * r, z: 44, b: 1.66, pupilGaze: 1.05, blinkEyeY: -12, hueOverride: '125, 211, 252' });
+      }
+      // Sparkling eye catchlight dot
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        arr.push({ x: side - 5 + Math.cos(a) * 2.8, y: -18 + Math.sin(a) * 2.8, z: 48, b: 1.72, pupilGaze: 0.9, blinkEyeY: -12, hueOverride: '255, 255, 255' });
+      }
+    }
+    // Adorable small curved happy mouth
+    for (let i = 0; i < 36; i++) {
+      const u = i / 35;
+      const a = Math.PI * 0.16 + u * Math.PI * 0.68;
+      arr.push({ x: Math.cos(a) * 22, y: 26 + Math.sin(a) * 16, z: 38, b: 1.48 });
+    }
+    // Soft rosy cheek dots
+    for (let side of [-58, 58]) {
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 7, y: 18 + Math.sin(a) * 4.5, z: 38, b: 1.4, blushCheek: true, hueOverride: '251, 165, 195' });
+      }
+    }
+    return padToN(arr);
+  }
+
+  function genUwuGaze() {
+    // Glossy Sparkling Puppy/Kitten Eyes Following Your Mouse + Blush Cheeks + Tiny 'w' Mouth!
+    const arr = [];
+    for (let side of [-34, 34]) {
+      // Big adorable glistening eyes
+      for (let k = 0; k < 46; k++) {
+        const a = (k / 46) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 26, y: -12 + Math.sin(a) * 27, z: 36, b: 1.54, blinkEyeY: -12 });
+      }
+      // Cursor-tracking bright starlight pupil + twin glossy sparkles
+      for (let k = 0; k < 20; k++) {
+        const a = (k / 20) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 11, y: -11 + Math.sin(a) * 12, z: 44, b: 1.65, pupilGaze: 1.0, blinkEyeY: -12, hueOverride: '192, 132, 252' });
+      }
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2;
+        const ox = k < 6 ? -7 : 6;
+        const oy = k < 6 ? -18 : -5;
+        const r = k < 6 ? 4.2 : 2.5;
+        arr.push({ x: side + ox + Math.cos(a) * r, y: oy + Math.sin(a) * r, z: 48, b: 1.72, pupilGaze: 0.95, blinkEyeY: -12, hueOverride: '255, 255, 255' });
+      }
+    }
+    // Rosy pink cute blush hashes
+    for (let i = 0; i < 42; i++) {
+      const side = i < 21 ? -54 : 54;
+      const sIdx = Math.floor((i % 21) / 7);
+      const u = (i % 7) / 6;
+      const bx = side + (sIdx - 1) * 8;
+      arr.push({ x: bx - 3 + u * 6, y: 18 + u * 10, z: 40, b: 1.52, blushCheek: true, hueOverride: '244, 114, 182' });
+    }
+    // Adorable small "w" cat-smile mouth
+    for (let i = 0; i < 36; i++) {
+      const u = i / 35;
+      const x = lerp(-18, 18, u);
+      const y = 26 + Math.abs(Math.sin(u * Math.PI * 2)) * 9;
+      arr.push({ x, y, z: 40, b: 1.5, hueOverride: '251, 207, 232' });
+    }
+    return padToN(arr);
+  }
+
+  function genShyPeek() {
+    // Shy Cute Eyes Peeking Over Two Little Starlight Paws — Tracking Your Cursor!
+    const arr = [];
+    // Cute peeking eyes sitting just above the paws
+    for (let side of [-32, 32]) {
+      for (let k = 0; k < 36; k++) {
+        const a = (k / 36) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 20, y: -16 + Math.sin(a) * 19, z: 36, b: 1.52, blinkEyeY: -16 });
+      }
+      for (let k = 0; k < 20; k++) {
+        const a = (k / 20) * Math.PI * 2;
+        const r = k < 14 ? 8.5 : 3.5;
+        arr.push({ x: side + Math.cos(a) * r, y: -16 + Math.sin(a) * r, z: 44, b: 1.68, pupilGaze: 0.95, blinkEyeY: -16, hueOverride: '125, 211, 252' });
+      }
+    }
+    // Rosy shy blush cheeks
+    for (let side of [-56, 56]) {
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 8, y: 4 + Math.sin(a) * 5, z: 40, b: 1.48, blushCheek: true, hueOverride: '244, 114, 182' });
+      }
+    }
+    // Two adorable little rounded paws holding the bottom edge peeking up!
+    for (let side of [-36, 36]) {
+      for (let k = 0; k < 44; k++) {
+        const u = k / 43;
+        const a = Math.PI + u * Math.PI;
+        const toeBump = Math.abs(Math.sin(u * Math.PI * 3)) * 4;
+        arr.push({ x: side + Math.cos(a) * 26, y: 38 + Math.sin(a) * 22 - toeBump, z: 46, b: 1.54, pawSide: side });
+      }
+    }
+    return padToN(arr);
+  }
+
   const FORMATIONS = {
     sphere: genSphere(),
     jarvis_core: genJarvisCore(),
@@ -2573,6 +2689,9 @@
     snow: genSnow(),
     rain: genRain(),
     dragon: genDragon(),
+    peek_cursor: genPeekCursor(),
+    uwu_gaze: genUwuGaze(),
+    shy_peek: genShyPeek(),
   };
 
   function resolveActiveTargets(shapeKey) {
@@ -2620,7 +2739,8 @@
     if (shape === 'fire' || shape === 'rocket' || shape === 'leesin_r' || shape === 'lol_penta') return { halo: '251, 146, 60', core: '255, 247, 237', line: '249, 115, 22' };
     if (shape === 'cry' || shape === 'rain' || shape === 'sweat' || shape === 'ghost') return { halo: '96, 165, 250', core: '239, 246, 255', line: '59, 130, 246' };
     if (shape === 'shield' || shape === 'butterfly' || shape === 'dragon') return { halo: '52, 211, 153', core: '236, 253, 245', line: '16, 185, 129' };
-    if (shape === 'love' || shape === 'blush' || shape === 'ahri_e' || shape === 'jinx_r' || shape === 'kiss' || shape === 'cat') return { halo: '251, 165, 195', core: '255, 245, 248', line: '244, 114, 182' };
+    if (shape === 'love' || shape === 'blush' || shape === 'ahri_e' || shape === 'jinx_r' || shape === 'kiss' || shape === 'cat' || shape === 'uwu_gaze' || shape === 'shy_peek') return { halo: '251, 165, 195', core: '255, 245, 248', line: '244, 114, 182' };
+    if (shape === 'peek_cursor') return { halo: '125, 211, 252', core: '255, 255, 255', line: '186, 230, 253' };
     if (paletteKey === 'gold') return { halo: '251, 207, 120', core: '255, 252, 238', line: '245, 185, 80' };
     if (paletteKey === 'violet') return { halo: '196, 181, 253', core: '250, 248, 255', line: '167, 139, 250' };
     if (paletteKey === 'rose') return { halo: '251, 113, 133', core: '255, 241, 245', line: '244, 63, 94' };
@@ -2765,14 +2885,17 @@
     const is3dBody = ['sphere', 'galaxy', 'halo', 'calculating', 'blackhole'].includes(currentShape);
     const isFrontIcon = !is3dBody;
 
+    const isGazeFace = ['peek_cursor', 'uwu_gaze', 'shy_peek', 'cat', 'eye', 'shock'].includes(currentShape);
     const rotY = isHalo
       ? Math.sin(t * 0.35) * 0.08
       : isCalc
       ? t * 1.15
       : currentShape === 'blackhole'
       ? 0
+      : isGazeFace
+      ? Math.sin(t * 0.65) * 0.08 + gaze.x * 0.022
       : isFrontIcon
-      ? Math.sin(t * 0.85) * 0.14 + gaze.x * 0.011
+      ? Math.sin(t * 0.85) * 0.14 + gaze.x * 0.012
       : currentShape === 'sphere' && (avatarForm === 'jarvis' || avatarForm === 'fireflies')
       ? Math.sin(t * 0.4) * 0.22 + gaze.x * 0.022
       : t * (currentShape === 'galaxy' ? 1.05 : 0.42) + gaze.x * 0.025;
@@ -2783,6 +2906,8 @@
       ? 0.48 + Math.sin(t * 0.9) * 0.32
       : currentShape === 'blackhole'
       ? 0.22
+      : isGazeFace
+      ? Math.sin(t * 0.5) * 0.05 + gaze.y * 0.018
       : isFrontIcon
       ? Math.sin(t * 0.6) * 0.07 + gaze.y * 0.009
       : (currentShape === 'galaxy' ? 0.68 : 0.25) + Math.sin(t * 0.3) * 0.14 + gaze.y * 0.02;
@@ -3204,6 +3329,22 @@
         }
       }
 
+      // Live Cute Eye-Pupil Cursor Tracking + Soft Periodic Eye Blink!
+      if (typeof tgt.pupilGaze === 'number') {
+        baseX += clamp(gaze.x * tgt.pupilGaze * 1.15, -13, 13);
+        baseY += clamp(gaze.y * tgt.pupilGaze * 1.05, -11, 11);
+      }
+      if (typeof tgt.blinkEyeY === 'number') {
+        const bPhase = t % 3.4;
+        if (bPhase > 3.24) {
+          const closeAmt = Math.sin(((bPhase - 3.24) / 0.16) * Math.PI);
+          baseY = lerp(baseY, tgt.blinkEyeY, closeAmt * 0.88);
+        }
+      }
+      if (currentShape === 'shy_peek' && tgt.pawSide) {
+        baseY += Math.sin(t * 3.6 + tgt.pawSide) * 2.4;
+      }
+
       const audioWave = audioSmooth > 0.02
         ? 1 + Math.sin(t * 14 + (i % 7) * 1.1) * audioSmooth * 0.42
         : 1;
@@ -3282,6 +3423,7 @@
       'wink', 'smile', 'angry', 'overthink', 'thinking', 'hand', 'proud', 'dizzy', 'sleepy',
       'cry', 'laugh', 'shock', 'blush', 'nerd', 'kiss', 'smirk', 'yawn', 'sweat', 'angel',
       'devil', 'star_eyes', 'money', 'cat', 'ghost', 'alien', 'lol_ping', 'teemo_r', 'rain',
+      'peek_cursor', 'uwu_gaze', 'shy_peek',
     ].includes(currentShape)
       ? 0.08
       : currentShape === 'sphere' && avatarForm === 'fireflies'
@@ -3563,9 +3705,9 @@
   // IPC LISTENERS
   // =========================================================================
   window.pateeez.onOrbCursor((pt) => {
-    if (Math.hypot(pt.dx, pt.dy) < 220 || Math.hypot(pt.vx || 0, pt.vy || 0) > 0.4) wakeEco();
-    gazeTarget.x = clamp(pt.dx / 240, -1, 1) * 10;
-    gazeTarget.y = clamp(pt.dy / 240, -1, 1) * 8;
+    if (Math.hypot(pt.dx, pt.dy) < 240 || Math.hypot(pt.vx || 0, pt.vy || 0) > 0.4) wakeEco();
+    gazeTarget.x = clamp(pt.dx / 210, -1, 1) * 11;
+    gazeTarget.y = clamp(pt.dy / 210, -1, 1) * 9;
     flyVel.x = mediaMode ? 0 : (pt.vx || 0);
     flyVel.y = mediaMode ? 0 : (pt.vy || 0);
   });

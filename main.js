@@ -171,6 +171,7 @@ let isSleeping = false;
 let lastCursor = { x: 0, y: 0 };
 let lastSentCursor = { dx: NaN, dy: NaN };
 let lastDodgeAt = 0;
+let lastCuteGlanceAt = 0;
 let fastFlyUntil = 0;
 let speechHoldUntil = 0;
 let tugLockUntil = 0;
@@ -1064,7 +1065,8 @@ async function askGeminiBrain(
   if (autoLook) {
     sendOrbState('scanning', { durationMs: 0, burst: true });
     sendHudStatus(isEn ? 'Observing your active screen...' : 'Đang quan sát màn hình hiện tại...');
-    screenObj = await captureScreenJpeg();
+    const isCadApp = ['AutoCAD', 'SketchUp', 'Rhino', 'Revit', 'Blender'].includes(cachedForegroundApp);
+    screenObj = isCadApp ? await captureScreenJpeg(1536, 864, false) : await captureScreenJpeg();
   }
 
   const isImageRequest =
@@ -1428,6 +1430,9 @@ async function executeCommand(rawText, opts = {}) {
     'tên lửa': 'rocket', rocket: 'rocket', 'khiên': 'shield', shield: 'shield',
     'bướm': 'butterfly', 'cánh bướm': 'butterfly', butterfly: 'butterfly',
     'mặt trời': 'sun', 'ban mai': 'sun', sun: 'sun',
+    'ngó chuột': 'peek_cursor', 'nhìn chuột': 'peek_cursor', peek: 'peek_cursor',
+    'mắt long lanh': 'uwu_gaze', uwu: 'uwu_gaze', 'long lanh': 'uwu_gaze',
+    'lén nhìn': 'shy_peek', 'nhìn lén': 'shy_peek', shy: 'shy_peek',
   };
   if (!attachments.length && shapeAliases[lower]) {
     const st = shapeAliases[lower];
@@ -1688,8 +1693,15 @@ function computeNearCursorOrbPos() {
   };
 }
 
+let orbShapeRevertTimer = null;
 function sendOrbState(shape, opts = {}) {
   currentShape = shape || 'sphere';
+  clearTimeout(orbShapeRevertTimer);
+  if (opts.durationMs && opts.durationMs > 0 && currentShape !== 'moon') {
+    orbShapeRevertTimer = setTimeout(() => {
+      if (!orbMediaOpen) currentShape = 'sphere';
+    }, opts.durationMs + 60);
+  }
   if (orbWin && !orbWin.isDestroyed()) {
     orbWin.webContents.send('orb:state', { shape: currentShape, ...opts });
   }
@@ -2168,6 +2180,26 @@ function createWindows() {
     }
 
     const holdingForSpeech = isToastVisible || orbMediaOpen || now < speechHoldUntil;
+
+    // Adorable curious cursor-tracking glance when mouse glides gently near the resting orb!
+    if (
+      currentShape === 'sphere' &&
+      !isDragging &&
+      !isHudOpen &&
+      !holdingForSpeech &&
+      !isSleeping &&
+      !isInGame &&
+      !isZenActive &&
+      distToOrb >= 115 &&
+      distToOrb <= 285 &&
+      cursorSpeed >= 3 &&
+      cursorSpeed <= 28 &&
+      now - lastCuteGlanceAt > 30000
+    ) {
+      lastCuteGlanceAt = now;
+      const gazePool = ['peek_cursor', 'uwu_gaze', 'shy_peek', 'cat'];
+      sendOrbState(gazePool[Math.floor(Math.random() * gazePool.length)], { durationMs: 5600, burst: false });
+    }
 
     if (
       (roamMode === 'smart' || roamMode === 'roam') &&
@@ -3918,12 +3950,13 @@ app.whenReady().then(async () => {
     }
   }, 2000);
 
-  // Ambient Auto-Mood Loop
+  // Ambient Auto-Mood & Periodic Cute Cursor-Gaze Loop
   let wasAway = false;
   let lastAmbientAt = 0;
+  let nextAmbientDelayMs = 42000;
   setInterval(async () => {
     const cfgNow = loadConfig();
-    if (cfgNow.autoMood === false || isHudOpen || isDragging || isToastVisible || isZenActive) return;
+    if (cfgNow.autoMood === false || isHudOpen || isDragging || isToastVisible || isZenActive || isInGame) return;
     const now = Date.now();
     const idleMs = proactive ? now - proactive.lastActivityMs : 0;
 
@@ -3938,25 +3971,32 @@ app.whenReady().then(async () => {
     if (wasAway) {
       wasAway = false;
       isSleeping = false;
-      sendOrbState('wink', { durationMs: 3200, burst: true });
+      sendOrbState('uwu_gaze', { durationMs: 5000, burst: true });
       lastAmbientAt = now;
       return;
     }
-    if (currentShape === 'sphere' && now - lastAmbientAt > 95000) {
+    if (currentShape === 'sphere' && now - lastAmbientAt > nextAmbientDelayMs) {
       lastAmbientAt = now;
+      nextAmbientDelayMs = 36000 + Math.floor(Math.random() * 24000);
+      // 60% of periodic idle moods are adorable cursor-tracking eye expressions watching your mouse!
+      if (Math.random() < 0.6) {
+        const cuteGaze = ['peek_cursor', 'uwu_gaze', 'shy_peek', 'cat', 'blush', 'wink'];
+        sendOrbState(cuteGaze[Math.floor(Math.random() * cuteGaze.length)], { durationMs: 6500 });
+        return;
+      }
       const appHint = cachedForegroundApp;
       if (['AutoCAD', 'SketchUp', 'Rhino', 'Revit'].includes(appHint)) {
-        const cadMoods = ['compass', 'idea', 'nerd', 'spark'];
-        sendOrbState(cadMoods[Math.floor(Math.random() * cadMoods.length)], { durationMs: 4800 });
+        const cadMoods = ['compass', 'idea', 'nerd', 'spark', 'peek_cursor'];
+        sendOrbState(cadMoods[Math.floor(Math.random() * cadMoods.length)], { durationMs: 5200 });
       } else if (['Chrome', 'Edge', 'Cốc Cốc'].includes(appHint)) {
-        const webMoods = ['eye', 'wink', 'smirk', 'cat', 'star_eyes'];
-        sendOrbState(webMoods[Math.floor(Math.random() * webMoods.length)], { durationMs: 4500 });
+        const webMoods = ['uwu_gaze', 'shy_peek', 'wink', 'smirk', 'cat', 'star_eyes'];
+        sendOrbState(webMoods[Math.floor(Math.random() * webMoods.length)], { durationMs: 5200 });
       } else {
         const casual = ['smile', 'wink', 'smirk', 'cat', 'butterfly', 'star_eyes', 'angel', 'ghost', 'rainbow', 'dragon', 'kiss', 'idea', 'proud'];
-        sendOrbState(casual[Math.floor(Math.random() * casual.length)], { durationMs: 4800 });
+        sendOrbState(casual[Math.floor(Math.random() * casual.length)], { durationMs: 5200 });
       }
     }
-  }, 15000);
+  }, 10000);
 });
 
 app.on('will-quit', () => {

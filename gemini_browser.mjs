@@ -159,12 +159,13 @@ const GEMINI_INSPECT_EXPR = `(() => {
   ];
   const stopBtn = Array.from(document.querySelectorAll(stopSels.join(", "))).find(isVis) || null;
   const extractCleanText = (el) => {
-    // Prefer real answer markdown container first (avoids reading "Gemini đã nói" or thinking header as answer!)
-    const mdNodes = Array.from(el.querySelectorAll('message-content .markdown, .model-response-text .markdown, .markdown'));
+    // Prefer real answer markdown container first AND strictly skip <model-thoughts> so Neon thinking never pollutes the answer!
+    const mdNodes = Array.from(el.querySelectorAll('message-content .markdown, .model-response-text .markdown, .markdown'))
+      .filter((m) => !m.closest('model-thoughts'));
     if (mdNodes.length) {
       const mdText = mdNodes.map((m) => {
         const clone = m.cloneNode(true);
-        clone.querySelectorAll('button, [role="toolbar"], [role="menu"], svg, style, script').forEach((n) => n.remove());
+        clone.querySelectorAll('button, [role="toolbar"], [role="menu"], svg, style, script, model-thoughts').forEach((n) => n.remove());
         return (clone.innerText || clone.textContent || "").replace(/\\n{3,}/g, "\\n\\n").trim();
       }).filter(Boolean).join("\\n\\n").trim();
       if (mdText) return mdText;
@@ -213,7 +214,12 @@ const GEMINI_INSPECT_EXPR = `(() => {
   // Chỉ trích xuất text từ 1–2 phản hồi cuối thay vì cloneNode(true) toàn bộ lịch sử hội thoại
   const lastRespEl = respEls.length ? respEls[respEls.length - 1] : null;
   const lastRaw = lastRespEl ? extractCleanText(lastRespEl) : "";
-  const hasActiveThought = Boolean(lastRespEl && lastRespEl.querySelector('model-thoughts, [class*="thought"], mat-progress-bar, mat-spinner') && !lastRaw);
+  // Do NOT match permanent static "has-thoughts" wrapper class — only match real active spinners/progress/thinking state!
+  const hasActiveThought = Boolean(
+    lastRespEl &&
+    !lastRaw &&
+    lastRespEl.querySelector('mat-progress-bar, mat-spinner, [role="progressbar"], [aria-busy="true"], [class*="thinking-indicator"], model-thoughts')
+  );
   const isThinking = isThinkingPlaceholder(lastRaw) || isToolLogGarbage(lastRaw) || hasActiveThought;
   const hasVisibleAllowBtn = (root) => {
     if (!root) return false;
@@ -563,6 +569,7 @@ export class GeminiBrowser {
       "--disable-background-timer-throttling",
       "--disable-backgrounding-occluded-windows",
       "--disable-renderer-backgrounding",
+      "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling",
       "--disable-component-update",
       "--disable-domain-reliability",
       "--disable-sync",
@@ -1965,19 +1972,19 @@ export class GeminiBrowser {
           }).catch(() => null);
           const prevPreviewCount = Number(prevPreviewRes?.result?.value || 0);
 
+          const isAllImages = attachments.every((fp) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(fp));
           const findFileNode = async (docDepth, pierce) => {
             const doc = await send("DOM.getDocument", { depth: docDepth, pierce }).catch(() => null);
             if (!doc?.root?.nodeId) return 0;
-            const qMulti = await send("DOM.querySelector", {
-              nodeId: doc.root.nodeId,
-              selector: 'input[type="file"][multiple]',
-            }).catch(() => null);
-            if (qMulti?.nodeId) return qMulti.nodeId;
-            const qAny = await send("DOM.querySelector", {
-              nodeId: doc.root.nodeId,
-              selector: 'input[type="file"]',
-            }).catch(() => null);
-            return qAny?.nodeId || 0;
+            // Gemini Web has separate file inputs (docs-only vs image/*,video/*) — pick the matching input!
+            const selectors = isAllImages
+              ? ['input[type="file"][accept*="image" i]', 'input[type="file"][multiple]', 'input[type="file"]']
+              : ['input[type="file"][accept*=".pdf" i]', 'input[type="file"][multiple]', 'input[type="file"]'];
+            for (const sel of selectors) {
+              const q = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: sel }).catch(() => null);
+              if (q?.nodeId) return q.nodeId;
+            }
+            return 0;
           };
 
           let fileNodeId = await findFileNode(1, false);
@@ -1991,8 +1998,8 @@ export class GeminiBrowser {
             nodeId: fileNodeId,
             files: attachments,
           });
-          await sleep(750);
-          for (let w = 0; w < 35; w += 1) {
+          await sleep(320);
+          for (let w = 0; w < 22; w += 1) {
             const uploadState = await send("Runtime.evaluate", {
               expression: `(() => {
                 const spinners = document.querySelectorAll('[role="progressbar"], mat-progress-spinner, .upload-progress, [aria-label*="Uploading" i], [aria-label*="Loading" i], [aria-label*="Đang tải" i]');
@@ -2001,17 +2008,17 @@ export class GeminiBrowser {
                   const s = getComputedStyle(el);
                   return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
                 });
-                const previews = document.querySelectorAll('button[aria-label*="Xoá" i], button[aria-label*="Xóa" i], button[aria-label*="Remove" i]').length;
+                const previews = document.querySelectorAll('uploader-file-preview, [data-test-id*="image-preview"], button[aria-label*="Xoá" i], button[aria-label*="Xóa" i], button[aria-label*="Remove" i]').length;
                 return { busySpin, previews };
               })()`,
               returnByValue: true,
             }).catch(() => null);
             const st = uploadState?.result?.value || {};
             const hasNewPreview = Number(st.previews || 0) > prevPreviewCount;
-            if (!st.busySpin && (hasNewPreview || w >= 6)) break;
-            await sleep(420);
+            if (!st.busySpin && (hasNewPreview || w >= 4)) break;
+            await sleep(260);
           }
-          await sleep(380);
+          await sleep(180);
         }
 
         // Kiểm tra toàn vẹn nội dung trong ô nhập trước khi gửi để tuyệt đối KHÔNG bao giờ gửi nhầm/lặp chữ
@@ -2078,7 +2085,8 @@ export class GeminiBrowser {
       });
 
       const sentAt = Date.now();
-      const deadline = sentAt + timeoutMs;
+      let deadline = sentAt + timeoutMs;
+      const maxHardDeadline = sentAt + timeoutMs + 75000;
       let stableTicks = 0;
       let busDoneTicks = 0;
       let latestReply = "";
@@ -2089,11 +2097,12 @@ export class GeminiBrowser {
       let errorTicks = 0;
       let retriedUnsent = false;
 
-      // Giữ 1 kết nối WebSocket CDP duy nhất trong suốt vòng chờ (tránh mở/đóng ~133 WS/phút gây spike CPU Chrome)
+      // Giữ 1 kết nối WebSocket CDP duy nhất + Focus Emulation bật liên tục để Chrome ẩn KHÔNG BAO GIỜ throttle stream!
       while (Date.now() < deadline) {
         let loopReturn = null;
         try {
           loopReturn = await this.withSocket(page.webSocketDebuggerUrl, async (send) => {
+            await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
             const inspectFast = async () => {
               const r = await send("Runtime.evaluate", {
                 expression: GEMINI_INSPECT_EXPR,
@@ -2108,7 +2117,7 @@ export class GeminiBrowser {
               if (this._stopRequested) {
                 return { ok: true, stopped: true, reply: latestReply || "", url: page.url || "" };
               }
-              await sleep(280);
+              await sleep(260);
               if (this._stopRequested) {
                 return { ok: true, stopped: true, reply: latestReply || "", url: page.url || "" };
               }
@@ -2123,6 +2132,11 @@ export class GeminiBrowser {
 
               const cur = await inspectFast().catch(() => null);
               if (!cur) continue;
+
+              // If a heavy model (e.g. Neon + CAD Vision) is STILL actively generating near deadline, extend gracefully instead of throwing away a nearly finished answer!
+              if (cur.generating && deadline - Date.now() < 8000 && deadline < maxHardDeadline) {
+                deadline = Math.min(maxHardDeadline, deadline + 20000);
+              }
 
               if (cur.permissionPrompt) {
                 permissionTicks += 1;
@@ -2256,13 +2270,23 @@ export class GeminiBrowser {
         if (loopReturn) return loopReturn;
       }
 
+      // Last-chance DOM check right at deadline so an answer that just landed is NEVER discarded!
+      const finalSnap = await inspectSafe();
+      if (finalSnap && finalSnap.lastText && finalSnap.lastText !== prevText && !/^(đang tư duy|thinking|đang xử lý)/i.test(finalSnap.lastText.trim())) {
+        return { ok: true, reply: finalSnap.lastText, url: finalSnap.url || page.url || "" };
+      }
       if (hasBusReply()) {
         return { ok: true, reply: "", viaBus: true, url: page.url || "" };
       }
       if (latestReply) {
         return { ok: true, reply: latestReply, partial: true, url: page.url || "" };
       }
-      return { ok: false, error: promptedPermission ? "Đang chờ bạn bấm 'Luôn cho phép' trên Chrome Gemini Web." : "Quá thời gian chờ Gemini Web trả lời." };
+      return {
+        ok: false,
+        error: promptedPermission
+          ? "Đang chờ bạn bấm 'Luôn cho phép' trên Chrome Gemini Web."
+          : "Gemini Web xử lý quá lâu (model Neon + ảnh + hội thoại dài). Thử bấm '+ Đoạn chat mới' hoặc chọn model nhanh hơn trong menu góc trái nhé!",
+      };
     } finally {
       if (autoPoppedChrome) {
         await this.setWindowVisible(false).catch(() => {});
