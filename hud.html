@@ -7,8 +7,9 @@
 </head>
 <body>
   <div class="hud-root" id="hud-root">
-    <!-- EXPANDABLE SEE-THROUGH GLASS PANEL -->
+    <!-- EXPANDABLE STAR-CONSTELLATION GLASS PANEL -->
     <section class="upper-panel hidden" id="upper-panel">
+      <canvas id="panel-stars" class="starfield-canvas"></canvas>
       <!-- PANEL HEADER -->
       <header class="panel-hdr">
         <div class="panel-title-wrap">
@@ -20,7 +21,7 @@
           <span class="panel-title" id="panel-title">PATEEEZ V2.1</span>
         </div>
         <div class="panel-hdr-actions">
-          <button class="lang-pill-btn" id="btn-lang-toggle" title="Switch Language: Tiếng Việt / English">🇻🇳 VN</button>
+          <button class="lang-pill-btn" id="btn-lang-toggle" title="Switch Language: Tiếng Việt / English">🌐 VN</button>
           <button class="hdr-btn hidden" id="btn-refresh-models" title="Refresh Models">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           </button>
@@ -418,8 +419,9 @@
       <div class="ctx-actions" id="ctx-actions"></div>
     </div>
 
-    <!-- ALWAYS-READY BOTTOM-CENTER SPOTLIGHT COMMAND BAR -->
+    <!-- ALWAYS-READY BOTTOM-CENTER STAR-CONSTELLATION COMMAND BAR -->
     <footer class="command-bar" id="command-bar">
+      <canvas id="bar-stars" class="starfield-canvas"></canvas>
       <button class="model-pill" id="btn-model-pill">
         <span class="dot" id="engine-dot"></span>
         <span id="engine-text">Gemini</span>
@@ -438,7 +440,7 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
 
-      <input type="text" id="cmd-input" autocomplete="off" placeholder="Hỏi PATEEEZ, gõ / mở lệnh nhanh..." />
+      <input type="text" id="cmd-input" autocomplete="off" placeholder="Hỏi PATEEEZ... (gõ / lệnh nhanh)" />
 
       <!-- LIVE VOICE RECORDING INLINE STATUS PILL (Bug #7 Fixed: Timer + Send + Cancel!) -->
       <div class="voice-rec-pill hidden" id="voice-rec-pill">

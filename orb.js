@@ -42,7 +42,38 @@
 
   let paletteKey = 'ice';
   let customRgb = '125, 211, 252';
+  let currentLang = 'vi';
   let avatarForm = 'astra'; // 'astra' | 'jarvis' | 'quantum' | 'fireflies'
+  const dropHint = document.getElementById('drop-hint');
+
+  function syncOrbLangUI() {
+    const en = currentLang === 'en';
+    if (dropHint) dropHint.textContent = en ? '✦ Drop files into Star Orb' : '✦ Thả tệp vào chòm sao';
+    if (mbFit) mbFit.textContent = mediaSphere.classList.contains('contain-mode')
+      ? (en ? 'Sphere' : 'Bóng tròn')
+      : (en ? 'Fit Frame' : 'Đủ khung');
+    if (mbOpen) mbOpen.textContent = en ? 'Open' : 'Mở ảnh';
+    if (mbSave) mbSave.textContent = en ? 'Save' : 'Lưu';
+  }
+
+  function syncOrbAccentVars(pal, hex) {
+    const map = {
+      ice: { rgb: '125, 211, 252', light: '#bae6fd' },
+      gold: { rgb: '251, 191, 36', light: '#fde68a' },
+      violet: { rgb: '192, 132, 252', light: '#e9d5ff' },
+      rose: { rgb: '251, 113, 133', light: '#fecdd3' },
+      emerald: { rgb: '52, 211, 153', light: '#a7f3d0' },
+      crimson: { rgb: '248, 113, 113', light: '#fecaca' },
+    };
+    if (pal === 'custom' && hex) {
+      document.documentElement.style.setProperty('--accent-rgb', hexToRgbTuple(hex));
+      document.documentElement.style.setProperty('--accent-light', hex);
+      return;
+    }
+    const th = map[pal] || map.ice;
+    document.documentElement.style.setProperty('--accent-rgb', th.rgb);
+    document.documentElement.style.setProperty('--accent-light', th.light);
+  }
   let sfxEnabled = true;
   let orbScale = 1.0;
   let scatterStrength = 1.0;
@@ -1594,8 +1625,8 @@
   mbNext.addEventListener('click', (e) => { e.stopPropagation(); mediaIndex += 1; renderActiveMedia(); });
   mbFit.addEventListener('click', (e) => {
     e.stopPropagation();
-    const isContain = mediaSphere.classList.toggle('contain-mode');
-    mbFit.textContent = isContain ? 'Bóng tròn' : 'Đủ khung';
+    mediaSphere.classList.toggle('contain-mode');
+    syncOrbLangUI();
   });
   mbOpen.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1608,8 +1639,8 @@
     if (!cur?.filePath || !window.pateeez.orbMediaSave) return;
     const res = await window.pateeez.orbMediaSave(cur.filePath);
     if (res?.ok) {
-      mbSave.textContent = 'Đã lưu ✓';
-      setTimeout(() => (mbSave.textContent = 'Lưu'), 1600);
+      mbSave.textContent = currentLang === 'en' ? 'Saved ✓' : 'Đã lưu ✓';
+      setTimeout(syncOrbLangUI, 1600);
     }
   });
   mbClose.addEventListener('click', (e) => {
@@ -1650,14 +1681,17 @@
 
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
+    if (!Number.isFinite(e.screenX) || !Number.isFinite(e.screenY)) return;
     wakeEco();
     if (Math.hypot(e.screenX - dragStart.sx, e.screenY - dragStart.sy) > 5) dragStart.moved = true;
     const nowTs = performance.now();
     const dt = Math.max(8, nowTs - lastDragPt.ts);
     const vx = e.screenX - lastDragPt.sx;
     const vy = e.screenY - lastDragPt.sy;
-    throwVel.vx = lerp(throwVel.vx, (vx / dt) * 18, 0.55);
-    throwVel.vy = lerp(throwVel.vy, (vy / dt) * 18, 0.55);
+    const nextVx = lerp(throwVel.vx || 0, (vx / dt) * 18, 0.55);
+    const nextVy = lerp(throwVel.vy || 0, (vy / dt) * 18, 0.55);
+    throwVel.vx = Number.isFinite(nextVx) ? nextVx : 0;
+    throwVel.vy = Number.isFinite(nextVy) ? nextVy : 0;
 
     if (!mediaMode && lastDragPt.vx !== 0 && Math.sign(vx) !== Math.sign(lastDragPt.vx) && Math.abs(vx) > 12) {
       shakeEnergy += Math.abs(vx);
@@ -1676,8 +1710,8 @@
     if (!dragging) return;
     dragging = false;
     const age = performance.now() - lastDragPt.ts;
-    const flickVx = age < 90 ? clamp(throwVel.vx, -42, 42) : 0;
-    const flickVy = age < 90 ? clamp(throwVel.vy, -42, 42) : 0;
+    const flickVx = age < 90 && Number.isFinite(throwVel.vx) ? clamp(throwVel.vx, -38, 38) : 0;
+    const flickVy = age < 90 && Number.isFinite(throwVel.vy) ? clamp(throwVel.vy, -38, 38) : 0;
     window.pateeez.orbDrag({ dragging: false, vx: flickVx, vy: flickVy });
     if (!dragStart.moved && !mediaMode) {
       playSfx('summon');
@@ -1751,8 +1785,13 @@
   window.pateeez.onOrbConfig((cfg) => {
     if (!cfg) return;
     wakeEco();
+    if (cfg.lang) {
+      currentLang = cfg.lang;
+      syncOrbLangUI();
+    }
     if (cfg.palette) paletteKey = cfg.palette;
     if (cfg.customColor) customRgb = hexToRgbTuple(cfg.customColor);
+    syncOrbAccentVars(paletteKey, cfg.customColor);
     if (cfg.avatarForm) avatarForm = cfg.avatarForm;
     if (typeof cfg.sfxEnabled === 'boolean') sfxEnabled = cfg.sfxEnabled;
     if (typeof cfg.orbScale === 'number') orbScale = clamp(cfg.orbScale, 0.72, 1.25);

@@ -195,7 +195,11 @@ const GEMINI_INSPECT_EXPR = `(() => {
   const isThinkingPlaceholder = (t) => {
     const s = (t || "").trim();
     if (!s) return false;
-    return /^(đang tư duy|thinking|đang suy nghĩ|show thinking|hiện quá trình tư duy|đang xử lý|generating|gemini đã nói|gemini said|đang kết nối.*)[\\s.…]*$/i.test(s) || /^[*•·.\\s…]+$/.test(s);
+    return (
+      /^(đang tư duy|thinking|đang suy nghĩ|show thinking|hiện quá trình tư duy|đang xử lý|generating|gemini đã nói|gemini said|đang kết nối.*|đang tạo hình ảnh.*|đang vẽ.*|creating.*image.*|generating.*image.*|loading.*image.*)[\\s.…!]*$/i.test(s) ||
+      (/nano banana|imagen/i.test(s) && s.length < 120) ||
+      /^[*•·.\\s…]+$/.test(s)
+    );
   };
   const isToolLogGarbage = (t) =>
     /mcp_tool_call/i.test(t || "");
@@ -1924,7 +1928,7 @@ export class GeminiBrowser {
           ok: false,
           error: lastEvalErr
             ? `Lỗi đọc trang Gemini Web (${lastEvalErr}). Hãy thử gửi lại.`
-            : "Trang Gemini Web chưa sẵn sàng ô nhập chat. Hãy thử gửi lại hoặc bấm Show Chrome (Alt+G) kiểm tra kết nối mạng.",
+            : "Trang Gemini Web chưa sẵn sàng ô nhập chat. Hãy kiểm tra mạng hoặc đăng nhập lại trong Cài đặt.",
           url: before?.url || page.url || "",
         };
       }
@@ -2177,25 +2181,44 @@ export class GeminiBrowser {
               if (!sawActivity && !promptedPermission && elapsedSinceSend > 28000) {
                 return {
                   ok: false,
-                  error: `Gemini Web không bắt đầu phản hồi sau 28s (${cur.url || page.url || ""}). Hãy bấm Show Chrome (Alt+G) để kiểm tra hoặc thử gửi lại.`,
+                  error: `Gemini Web không bắt đầu phản hồi sau 28s. Hãy kiểm tra mạng hoặc thử gửi lại nhé.`,
                   url: cur.url || page.url || "",
                 };
               }
 
+              const isTransientStatus = (t) => {
+                const s = String(t || "").trim();
+                if (!s) return true;
+                return (
+                  /^(đang tạo hình ảnh|đang vẽ|creating.*image|generating.*image|đang tư duy|thinking|đang xử lý)/i.test(s) ||
+                  (/nano banana|imagen/i.test(s) && s.length < 120)
+                );
+              };
+
+              const usableText = cur.lastText && !isTransientStatus(cur.lastText) ? cur.lastText : "";
               const neededStable = toolActive ? 4 : 2;
               if (changed) {
                 emptyIdleTicks = 0;
-                if (cur.lastText === latestReply && !cur.generating) {
+                if (expectImage && !usableText) {
+                  // Wait for real generated image without streaming intermediate "Đang tạo hình ảnh bằng Nano Banana 3" banner!
+                  if (!cur.generating) {
+                    const imgs = await this.extractGeneratedImages(send, { expectImage: false });
+                    if (imgs.length) {
+                      return { ok: true, reply: "", images: imgs, url: cur.url };
+                    }
+                  }
+                  stableTicks = 0;
+                } else if (usableText && usableText === latestReply && !cur.generating) {
                   stableTicks += 1;
                   if (stableTicks >= neededStable) {
                     const extracted = await this.appendExtractedImages(send, latestReply, { expectImage });
                     return { ok: true, reply: extracted.text, images: extracted.images, url: cur.url };
                   }
+                } else if (usableText && usableText !== latestReply) {
+                  latestReply = usableText;
+                  try { onPartial(latestReply); } catch {}
+                  stableTicks = 0;
                 } else {
-                  if (cur.lastText && cur.lastText !== latestReply) {
-                    latestReply = cur.lastText;
-                    try { onPartial(latestReply); } catch {}
-                  }
                   stableTicks = 0;
                 }
               } else if (sawActivity && !cur.generating && latestReply) {
@@ -2206,8 +2229,7 @@ export class GeminiBrowser {
                   return { ok: true, reply: extracted.text, images: extracted.images, url: cur.url };
                 }
               } else if (sawActivity && !cur.generating && !latestReply && !toolActive && !cur.permissionPrompt) {
-                // Sometimes Gemini generates ONLY an image with zero text! Check images early!
-                if (expectImage && emptyIdleTicks >= 8 && emptyIdleTicks % 6 === 0) {
+                if (expectImage && emptyIdleTicks >= 6 && emptyIdleTicks % 5 === 0) {
                   const imgs = await this.extractGeneratedImages(send, { expectImage: false });
                   if (imgs.length) {
                     return { ok: true, reply: "", images: imgs, url: cur.url };
@@ -2217,7 +2239,7 @@ export class GeminiBrowser {
                 if (emptyIdleTicks >= 75) {
                   return {
                     ok: false,
-                    error: "Gemini Web phản hồi chậm hoặc đang bận. Anh thử bấm gửi lại nhé.",
+                    error: "Gemini Web phản hồi chậm hoặc đang bận. Bạn thử bấm gửi lại nhé.",
                     url: cur.url || page.url || "",
                   };
                 }

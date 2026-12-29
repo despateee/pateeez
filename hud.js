@@ -186,6 +186,7 @@
     return currentLang === 'en';
   }
 
+  let hudAccentRgb = '125, 211, 252';
   function applyGlobalTheme(palette, customColor) {
     const p = palette || 'ice';
     const root = document.documentElement.style;
@@ -193,6 +194,7 @@
       const m = String(customColor).match(/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i);
       if (m) {
         const rgb = `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
+        hudAccentRgb = rgb;
         root.setProperty('--accent', customColor);
         root.setProperty('--accent-rgb', rgb);
         root.setProperty('--accent-light', customColor);
@@ -201,11 +203,139 @@
       }
     }
     const th = THEMES[p] || THEMES.ice;
+    hudAccentRgb = th.rgb;
     root.setProperty('--accent', th.hex);
     root.setProperty('--accent-rgb', th.rgb);
     root.setProperty('--accent-light', th.light);
     if (inpCustomColor) inpCustomColor.value = th.hex;
   }
+
+  // =========================================================================
+  // LIVING STAR-CONSTELLATION BACKDROP FOR COMMAND BAR & EXPANDABLE HUB PANEL
+  // =========================================================================
+  function createConstellationLayer(canvasEl, hostEl, count, linkDist) {
+    if (!canvasEl || !hostEl) return null;
+    const ctx = canvasEl.getContext('2d');
+    const stars = Array.from({ length: count }, (_, i) => {
+      // Cluster 40% of stars gracefully near the borders/corners so the frame feels woven from stars!
+      const edgeBias = i < count * 0.42;
+      let rx = ((i * 29 + 11) % 100) / 100;
+      let ry = ((i * 47 + 7) % 100) / 100;
+      if (edgeBias) {
+        const side = i % 4;
+        if (side === 0) ry = 0.04 + (i % 5) * 0.025;
+        else if (side === 1) ry = 0.96 - (i % 5) * 0.025;
+        else if (side === 2) rx = 0.02 + (i % 4) * 0.022;
+        else rx = 0.98 - (i % 4) * 0.022;
+      }
+      const major = i % 7 === 0;
+      return {
+        rx,
+        ry,
+        vx: ((i % 7) - 3) * 0.00011,
+        vy: ((i % 5) - 2) * 0.00011,
+        r: major ? 1.85 : i % 3 === 0 ? 1.25 : 0.85,
+        major,
+        phase: (i * 0.83) % (Math.PI * 2),
+      };
+    });
+    const ptr = { x: -999, y: -999, active: false };
+    hostEl.addEventListener('mousemove', (e) => {
+      const rc = hostEl.getBoundingClientRect();
+      ptr.x = e.clientX - rc.left;
+      ptr.y = e.clientY - rc.top;
+      ptr.active = true;
+    });
+    hostEl.addEventListener('mouseleave', () => {
+      ptr.active = false;
+    });
+    return { canvasEl, hostEl, ctx, stars, linkDist, ptr };
+  }
+
+  const starLayers = [
+    createConstellationLayer(document.getElementById('bar-stars'), commandBar, 38, 66),
+    createConstellationLayer(document.getElementById('panel-stars'), upperPanel, 64, 88),
+  ].filter(Boolean);
+
+  function renderHudConstellations(ts) {
+    requestAnimationFrame(renderHudConstellations);
+    if (document.hidden) return;
+    const t = ts * 0.0014;
+    const speedBoost = busy ? 2.4 : 1.0;
+
+    for (const layer of starLayers) {
+      const w = Math.floor(layer.hostEl.clientWidth || 0);
+      const h = Math.floor(layer.hostEl.clientHeight || 0);
+      if (w < 20 || h < 20) continue;
+      if (layer.canvasEl.width !== w || layer.canvasEl.height !== h) {
+        layer.canvasEl.width = w;
+        layer.canvasEl.height = h;
+      }
+      const ctx = layer.ctx;
+      ctx.clearRect(0, 0, w, h);
+
+      const pts = [];
+      for (const s of layer.stars) {
+        s.rx = (s.rx + s.vx * speedBoost + 1) % 1;
+        s.ry = (s.ry + s.vy * speedBoost + 1) % 1;
+        let px = s.rx * w;
+        let py = s.ry * h;
+        let boost = 0;
+        if (layer.ptr.active) {
+          const dx = layer.ptr.x - px;
+          const dy = layer.ptr.y - py;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 95 && dist > 1) {
+            const pull = (1 - dist / 95);
+            px += dx * pull * 0.14;
+            py += dy * pull * 0.14;
+            boost = pull * 0.55;
+          }
+        }
+        const twinkle = 0.34 + 0.52 * (0.5 + 0.5 * Math.sin(t * (busy ? 3.2 : 1.7) + s.phase));
+        pts.push({ x: px, y: py, r: s.r * (1 + boost * 0.45), major: s.major, a: Math.min(1, twinkle + boost) });
+      }
+
+      const maxD2 = layer.linkDist * layer.linkDist;
+      ctx.lineWidth = 0.72;
+      for (let i = 0; i < pts.length; i++) {
+        for (let j = i + 1; j < pts.length; j++) {
+          const d2 = (pts[i].x - pts[j].x) ** 2 + (pts[i].y - pts[j].y) ** 2;
+          if (d2 < maxD2) {
+            const al = (1 - d2 / maxD2) * (busy ? 0.42 : 0.28);
+            ctx.strokeStyle = `rgba(${hudAccentRgb}, ${al.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(pts[i].x, pts[i].y);
+            ctx.lineTo(pts[j].x, pts[j].y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      for (const p of pts) {
+        const glowR = p.r * 3.4;
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowR);
+        g.addColorStop(0, `rgba(255, 255, 255, ${(p.a * 0.92).toFixed(3)})`);
+        g.addColorStop(0.42, `rgba(${hudAccentRgb}, ${(p.a * 0.45).toFixed(3)})`);
+        g.addColorStop(1, `rgba(${hudAccentRgb}, 0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (p.major) {
+          const fl = 6.2;
+          ctx.strokeStyle = `rgba(255, 255, 255, ${(p.a * 0.78).toFixed(3)})`;
+          ctx.lineWidth = 0.85;
+          ctx.beginPath();
+          ctx.moveTo(p.x - fl, p.y); ctx.lineTo(p.x + fl, p.y);
+          ctx.moveTo(p.x, p.y - fl); ctx.lineTo(p.x, p.y + fl);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+  requestAnimationFrame(renderHudConstellations);
 
   // =========================================================================
   // BILINGUAL LIVE SWITCHER (VI <-> EN)
@@ -241,7 +371,7 @@
   function applyLanguageUI() {
     document.documentElement.lang = currentLang;
     if (btnLangToggle) {
-      btnLangToggle.textContent = isEn() ? '🇬🇧 EN' : '🇻🇳 VN';
+      btnLangToggle.textContent = isEn() ? '🌐 EN' : '🌐 VN';
     }
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const k = el.getAttribute('data-i18n');

@@ -125,6 +125,13 @@ class WinDaemonBridge {
     return Boolean(raw && raw.startsWith('OK'));
   }
 
+  async ensureTopmost(hwndList = []) {
+    const clean = hwndList.filter(Boolean);
+    if (!clean.length) return false;
+    const raw = await this.send('TOPMOST', clean.join(',')).catch(() => 'ERR');
+    return Boolean(raw && raw.startsWith('OK'));
+  }
+
   quit() {
     if (this.proc) {
       try { this.proc.stdin.write('QUIT\n', 'utf8'); } catch (_) {}

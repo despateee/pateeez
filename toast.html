@@ -16,36 +16,47 @@
     }
     .wrap {
       width: 100%; height: 100%;
-      padding: 26px 32px;
+      padding: 18px 24px;
       display: flex; align-items: center; justify-content: center;
     }
     .bubble-shell {
       position: relative;
       width: 100%;
-      max-height: 216px;
+      max-height: 230px;
       animation: slideIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
     }
     @keyframes slideIn {
       from { opacity: 0; transform: translateX(8px) scale(0.97); }
       to { opacity: 1; transform: translateX(0) scale(1); }
     }
+    /* ZERO BLACK OUTER SHADOW — Deep Cosmic Starlight Constellation Bubble! */
     .pill {
       position: relative;
       width: 100%;
-      max-height: 216px;
+      max-height: 230px;
       padding: 11px 13px;
       border-radius: 20px;
+      overflow: hidden;
       background:
-        radial-gradient(120% 90% at 15% 0%, rgba(var(--accent-rgb), 0.18), transparent 55%),
-        linear-gradient(155deg, rgba(12, 19, 34, 0.54), rgba(7, 12, 24, 0.68));
-      backdrop-filter: blur(22px) saturate(175%);
-      border: 1px solid rgba(var(--accent-rgb), 0.38);
-      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+        radial-gradient(125% 110% at 12% 0%, rgba(var(--accent-rgb), 0.22), transparent 55%),
+        radial-gradient(90% 90% at 92% 100%, rgba(var(--accent-rgb), 0.14), transparent 55%),
+        linear-gradient(155deg, rgba(7, 11, 24, 0.91), rgba(5, 8, 18, 0.94));
+      border: 1px solid rgba(var(--accent-rgb), 0.52);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.26),
+        inset 0 0 18px rgba(var(--accent-rgb), 0.10);
       color: #ffffff;
-      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.88);
       display: flex;
       gap: 10px;
       align-items: flex-start;
+    }
+    #toast-stars {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
     }
     .tail-svg {
       position: absolute;
@@ -60,26 +71,28 @@
     .bubble-shell.tail-left .tail-svg.left { display: block; left: -9px; }
 
     .sig {
+      position: relative; z-index: 2;
       width: 27px; height: 27px; border-radius: 10px; flex-shrink: 0;
-      background: rgba(var(--accent-rgb), 0.22);
-      border: 1px solid rgba(var(--accent-rgb), 0.46);
+      background: rgba(var(--accent-rgb), 0.20);
+      border: 1px solid rgba(var(--accent-rgb), 0.55);
       display: flex; align-items: center; justify-content: center;
       color: #ffffff;
     }
-    .sig.alert { background: rgba(251, 191, 36, 0.24); border-color: rgba(251, 191, 36, 0.5); color: #fde047; }
-    .sig.angry { background: rgba(239, 68, 68, 0.26); border-color: rgba(248, 113, 113, 0.55); color: #fecaca; }
-    .sig.news { background: rgba(167, 139, 250, 0.24); border-color: rgba(196, 181, 253, 0.48); color: #ede9fe; }
+    .sig.alert { background: rgba(251, 191, 36, 0.24); border-color: rgba(251, 191, 36, 0.55); color: #fde047; }
+    .sig.angry { background: rgba(239, 68, 68, 0.26); border-color: rgba(248, 113, 113, 0.58); color: #fecaca; }
+    .sig.news { background: rgba(167, 139, 250, 0.24); border-color: rgba(196, 181, 253, 0.52); color: #ede9fe; }
     .body {
+      position: relative; z-index: 2;
       flex: 1; min-width: 0;
       display: flex; flex-direction: column;
-      max-height: 192px;
+      max-height: 204px;
     }
     .meta-row {
       display: flex; align-items: center; justify-content: space-between;
       margin-bottom: 3px;
     }
     .meta {
-      font-size: 9.6px; letter-spacing: 1.2px; text-transform: uppercase;
+      font-size: 9.6px; letter-spacing: 1.25px; text-transform: uppercase;
       color: var(--accent-light); font-weight: 700;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
@@ -96,13 +109,13 @@
     @keyframes blinkDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 
     .close-x {
-      border: none; background: transparent; color: rgba(226, 232, 240, 0.72);
+      border: none; background: transparent; color: rgba(226, 232, 240, 0.78);
       font-size: 13px; line-height: 1; cursor: pointer; padding: 0 2px;
     }
     .close-x:hover { color: #ffffff; }
     .text {
-      font-size: 12.5px; line-height: 1.48; color: #ffffff; font-weight: 450;
-      overflow-y: auto; max-height: 126px; padding-right: 4px;
+      font-size: 12.6px; line-height: 1.5; color: #f8fafc; font-weight: 450;
+      overflow-y: auto; max-height: 132px; padding-right: 4px;
       user-select: text;
     }
     .text::-webkit-scrollbar { width: 4px; }
@@ -114,38 +127,33 @@
     .text h4 { margin: 3px 0 4px; font-size: 12.5px; color: var(--accent-light); }
     .text code {
       font-family: "Cascadia Code", Consolas, monospace; font-size: 11px;
-      padding: 1px 4px; border-radius: 5px; background: rgba(15, 23, 42, 0.68); color: var(--accent-light);
+      padding: 1px 4px; border-radius: 5px; background: rgba(15, 23, 42, 0.85); color: var(--accent-light);
     }
     .text pre {
       margin: 4px 0; padding: 6px 8px; border-radius: 8px;
-      background: rgba(2, 6, 23, 0.72); border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(255, 255, 255, 0.16);
       font-family: "Cascadia Code", Consolas, monospace; font-size: 10.8px;
       overflow-x: auto; white-space: pre-wrap;
     }
-    .text table {
-      width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 11px;
-    }
-    .text th, .text td {
-      border: 1px solid rgba(255, 255, 255, 0.18); padding: 3px 6px; text-align: left;
-    }
-    .text th { background: rgba(var(--accent-rgb), 0.18); }
+    .text table { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 11px; }
+    .text th, .text td { border: 1px solid rgba(255, 255, 255, 0.18); padding: 3px 6px; text-align: left; }
+    .text th { background: rgba(var(--accent-rgb), 0.20); }
     .text a.t-link { color: var(--accent-light); text-decoration: underline; cursor: pointer; }
 
     .actions { display: flex; gap: 4px; margin-top: 7px; flex-wrap: nowrap; flex-shrink: 0; align-items: center; }
     .actions.hidden { display: none; }
     .btn {
       padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 600;
-      border: 1px solid rgba(255, 255, 255, 0.24);
-      background: rgba(8, 14, 28, 0.48); color: #f1f5f9; cursor: pointer;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(15, 23, 42, 0.72); color: #f1f5f9; cursor: pointer;
       transition: all 0.15s ease; white-space: nowrap;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
     }
-    .btn:hover { background: rgba(255, 255, 255, 0.22); border-color: rgba(255, 255, 255, 0.5); }
-    .btn.primary { background: rgba(var(--accent-rgb), 0.30); border-color: rgba(var(--accent-rgb), 0.58); color: #ffffff; }
-    .btn.primary:hover { background: rgba(var(--accent-rgb), 0.46); }
-    .btn.magic { background: rgba(168, 85, 247, 0.32); border-color: rgba(216, 180, 254, 0.58); color: #ffffff; }
-    .btn.magic:hover { background: rgba(168, 85, 247, 0.50); }
-    .btn.link { background: rgba(167, 139, 250, 0.32); border-color: rgba(221, 214, 254, 0.55); color: #ffffff; }
+    .btn:hover { background: rgba(var(--accent-rgb), 0.28); border-color: rgba(var(--accent-rgb), 0.65); color: #ffffff; }
+    .btn.primary { background: rgba(var(--accent-rgb), 0.30); border-color: rgba(var(--accent-rgb), 0.62); color: #ffffff; }
+    .btn.primary:hover { background: rgba(var(--accent-rgb), 0.48); }
+    .btn.magic { background: rgba(168, 85, 247, 0.34); border-color: rgba(216, 180, 254, 0.60); color: #ffffff; }
+    .btn.magic:hover { background: rgba(168, 85, 247, 0.54); }
+    .btn.link { background: rgba(167, 139, 250, 0.34); border-color: rgba(221, 214, 254, 0.58); color: #ffffff; }
     .btn.hidden { display: none; }
   </style>
 </head>
@@ -153,6 +161,7 @@
   <div class="wrap">
     <div class="bubble-shell tail-right" id="bubble-shell">
       <div class="pill" id="pill">
+        <canvas id="toast-stars"></canvas>
         <div class="sig" id="sig">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z"/>
@@ -179,12 +188,12 @@
       </div>
 
       <svg class="tail-svg right" viewBox="0 0 10 18" fill="none">
-        <path d="M0 1 L9 9 L0 17 Z" fill="rgba(10, 16, 30, 0.56)"/>
-        <path d="M0 1 L9 9 L0 17" stroke="rgba(255, 255, 255, 0.28)" stroke-width="1" stroke-linejoin="round"/>
+        <path d="M0 1 L9 9 L0 17 Z" fill="rgba(7, 11, 24, 0.94)"/>
+        <path d="M0 1 L9 9 L0 17" stroke="var(--accent-light)" stroke-opacity="0.58" stroke-width="1" stroke-linejoin="round"/>
       </svg>
       <svg class="tail-svg left" viewBox="0 0 10 18" fill="none">
-        <path d="M10 1 L1 9 L10 17 Z" fill="rgba(10, 16, 30, 0.56)"/>
-        <path d="M10 1 L1 9 L10 17" stroke="rgba(255, 255, 255, 0.28)" stroke-width="1" stroke-linejoin="round"/>
+        <path d="M10 1 L1 9 L10 17 Z" fill="rgba(7, 11, 24, 0.94)"/>
+        <path d="M10 1 L1 9 L10 17" stroke="var(--accent-light)" stroke-opacity="0.58" stroke-width="1" stroke-linejoin="round"/>
       </svg>
     </div>
   </div>
@@ -192,6 +201,9 @@
   <script>
     const I18N = window.PTZ_I18N;
     const shellEl = document.getElementById('bubble-shell');
+    const pillEl = document.getElementById('pill');
+    const starsCanvas = document.getElementById('toast-stars');
+    const sctx = starsCanvas.getContext('2d');
     const metaEl = document.getElementById('toast-meta');
     const textEl = document.getElementById('toast-text');
     const actionsEl = document.getElementById('toast-actions');
@@ -210,14 +222,80 @@
     let currentRawText = '';
     let currentLang = 'vi';
     let currentTtsLang = '';
+    let accentRgbStr = '125, 211, 252';
     let autoSpeakEnabled = false;
     let isSpeaking = false;
+
+    // Living Mini-Constellation Stars Inside Speech Bubble (Synced to Bot!)
+    const toastStars = Array.from({ length: 28 }, (_, i) => ({
+      rx: ((i * 37) % 100) / 100,
+      ry: i < 14 ? (i % 2 === 0 ? 0.08 + (i % 5) * 0.04 : 0.88 - (i % 4) * 0.04) : ((i * 53) % 100) / 100,
+      vx: ((i % 5) - 2) * 0.00018,
+      vy: ((i % 3) - 1) * 0.00016,
+      r: i % 6 === 0 ? 1.8 : 1.0,
+      major: i % 6 === 0,
+      phase: i * 0.9,
+    }));
+
+    function drawToastStars(ts) {
+      requestAnimationFrame(drawToastStars);
+      if (document.hidden) return;
+      const w = Math.max(100, pillEl.clientWidth || 420);
+      const h = Math.max(60, pillEl.clientHeight || 120);
+      if (starsCanvas.width !== w || starsCanvas.height !== h) {
+        starsCanvas.width = w;
+        starsCanvas.height = h;
+      }
+      sctx.clearRect(0, 0, w, h);
+      const t = ts * 0.0014;
+      const pts = [];
+      for (const s of toastStars) {
+        s.rx = (s.rx + s.vx + 1) % 1;
+        s.ry = (s.ry + s.vy + 1) % 1;
+        pts.push({
+          x: s.rx * w,
+          y: s.ry * h,
+          r: s.r,
+          major: s.major,
+          a: 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.8 + s.phase)),
+        });
+      }
+      sctx.lineWidth = 0.6;
+      for (let i = 0; i < pts.length; i++) {
+        for (let j = i + 1; j < pts.length; j++) {
+          const d2 = (pts[i].x - pts[j].x) ** 2 + (pts[i].y - pts[j].y) ** 2;
+          if (d2 < 3400) {
+            const al = (1 - d2 / 3400) * 0.22;
+            sctx.strokeStyle = `rgba(${accentRgbStr}, ${al.toFixed(3)})`;
+            sctx.beginPath();
+            sctx.moveTo(pts[i].x, pts[i].y);
+            sctx.lineTo(pts[j].x, pts[j].y);
+            sctx.stroke();
+          }
+        }
+      }
+      for (const p of pts) {
+        sctx.fillStyle = `rgba(255, 255, 255, ${(p.a * 0.82).toFixed(3)})`;
+        sctx.beginPath();
+        sctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        sctx.fill();
+        if (p.major) {
+          const fl = 5.5;
+          sctx.strokeStyle = `rgba(${accentRgbStr}, ${(p.a * 0.72).toFixed(3)})`;
+          sctx.lineWidth = 0.8;
+          sctx.beginPath();
+          sctx.moveTo(p.x - fl, p.y); sctx.lineTo(p.x + fl, p.y);
+          sctx.moveTo(p.x, p.y - fl); sctx.lineTo(p.x, p.y + fl);
+          sctx.stroke();
+        }
+      }
+    }
+    requestAnimationFrame(drawToastStars);
 
     function tr(key) {
       return I18N ? I18N.t(currentLang, key) : key;
     }
 
-    // Bug #8 Fixed: Escape all 5 HTML & attribute characters (& < > " ')
     function esc(s) {
       return String(s || '')
         .replace(/&/g, '&amp;')
@@ -460,12 +538,14 @@
       if (p === 'custom' && cfg.customColor) {
         const m = String(cfg.customColor).match(/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i);
         if (m) {
-          document.documentElement.style.setProperty('--accent-rgb', `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`);
+          accentRgbStr = `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
+          document.documentElement.style.setProperty('--accent-rgb', accentRgbStr);
           document.documentElement.style.setProperty('--accent-light', cfg.customColor);
           return;
         }
       }
       const th = THEME_MAP[p] || THEME_MAP.ice;
+      accentRgbStr = th.rgb;
       document.documentElement.style.setProperty('--accent-rgb', th.rgb);
       document.documentElement.style.setProperty('--accent-light', th.light);
     }

@@ -1,15 +1,16 @@
-﻿# Win32 Persistent OS Bridge cho PATEEEZ V2.0 (Chrome CDP + Foreground Sensor + Fullscreen Zen + Copy/Paste/Media + WS_POPUP Harden)
-# Giao thức TAB-separated qua stdin -> trả đúng 1 dòng UTF-8 "OK ..." hoặc "ERR ...":
+﻿# Win32 Persistent OS Bridge for PATEEEZ V2.1.1 (Browser CDP + Foreground Sensor + Fullscreen Zen + Copy/Paste/Media + WS_POPUP Harden + TopMost Keep-Alive)
+# Protocol: TAB-separated lines over stdin -> single UTF-8 reply "OK ..." or "ERR ...":
 #   FIND <profileDir>               -> "OK <hwnd>"
-#   SHOW <hwnd> <x> <y> <w> <h>     -> hiện cửa sổ, đưa lên trước
-#   HIDE <hwnd>                     -> ẩn hoàn toàn
+#   SHOW <hwnd> <x> <y> <w> <h>     -> show window, bring to front
+#   HIDE <hwnd>                     -> hide completely off-screen
 #   STATE <hwnd>                    -> "OK <visible:0|1> <L> <T> <W> <H>"
-#   CLOSE <hwnd>                    -> gửi WM_CLOSE
-#   FG_INFO <ignorePid>             -> "OK <json>" (hwnd, pid, proc, cls, title, fullscreen)
-#   COPY_SEL                        -> nhả phím Alt/Win nếu đang giữ, bắn Ctrl+C vào cửa sổ hiện hành -> "OK <hwnd>"
-#   PASTE_TO <hwnd>                 -> focus lại <hwnd> và bắn Ctrl+V -> "OK"
-#   MEDIA_KEY <vk> <count>          -> bắn phím media/volume -> "OK"
-#   HARDEN <hwnd1,hwnd2,...>        -> ép WS_POPUP + WS_EX_TOOLWINDOW + tắt viền bo Win11 -> "OK"
+#   CLOSE <hwnd>                    -> post WM_CLOSE
+#   FG_INFO <ignorePid>             -> "OK <json>" (hwnd, pid, proc, cls, title, fullscreen, isSelf)
+#   COPY_SEL                        -> release Alt/Win safely + Ctrl+C -> "OK <hwnd>"
+#   PASTE_TO <hwnd>                 -> focus target <hwnd> + Ctrl+V -> "OK"
+#   MEDIA_KEY <vk> <count>          -> send media/volume key -> "OK"
+#   HARDEN <hwnd1,hwnd2,...>        -> enforce WS_POPUP + WS_EX_TOOLWINDOW + WS_EX_TOPMOST + disable Win11 rounding -> "OK"
+#   TOPMOST <hwnd1,hwnd2,...>       -> silent SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE) -> "OK"
 #   QUIT
 $ErrorActionPreference = "Stop"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -23,7 +24,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Runtime.InteropServices;
 
-public class AgyChromeWin {
+public class PtzWinBridge {
   public delegate bool EnumProc(IntPtr h, IntPtr l);
 
   [StructLayout(LayoutKind.Sequential)]
@@ -47,12 +48,15 @@ public class AgyChromeWin {
   const uint WS_MINIMIZEBOX = 0x00020000;
   const uint WS_MAXIMIZEBOX = 0x00010000;
   const uint WS_POPUP       = 0x80000000;
+  const uint WS_EX_TOPMOST    = 0x00000008;
   const uint WS_EX_TOOLWINDOW = 0x00000080;
   const uint WS_EX_APPWINDOW  = 0x00040000;
 
   const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
   const int DWMWCP_DONOTROUND = 1;
   const uint KEYEVENTF_KEYUP = 0x0002;
+
+  static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
 
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
@@ -102,11 +106,18 @@ public class AgyChromeWin {
     uint newSt = (st & ~strip) | WS_POPUP;
     SetWindowLongPtr64(h, GWL_STYLE, new IntPtr(unchecked((long)newSt)));
     uint ex = unchecked((uint)GetWindowLongPtr64(h, GWL_EXSTYLE).ToInt64());
-    uint newEx = (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
+    uint newEx = (ex | WS_EX_TOOLWINDOW | WS_EX_TOPMOST) & ~WS_EX_APPWINDOW;
     SetWindowLongPtr64(h, GWL_EXSTYLE, new IntPtr(unchecked((long)newEx)));
     int noRound = DWMWCP_DONOTROUND;
     DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, ref noRound, sizeof(int));
-    SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020);
+    // Re-assert HWND_TOPMOST without stealing focus (SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE|SWP_FRAMECHANGED)
+    SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0020);
+  }
+
+  public static void EnsureTopmost(long rawHwnd) {
+    IntPtr h = new IntPtr(rawHwnd);
+    if (h == IntPtr.Zero || !IsWindow(h) || !IsWindowVisible(h)) return;
+    SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
   }
 
   public static bool IsWindowFullscreen(IntPtr h, string cls) {
@@ -126,14 +137,12 @@ public class AgyChromeWin {
   }
 
   public static void ReleaseModifiers() {
-    // Wait up to 360ms for physical Alt/Shift/Win release
     for (int i = 0; i < 24; i++) {
       bool altDown = (GetAsyncKeyState(0x12) & 0x8000) != 0;
       bool shfDown = (GetAsyncKeyState(0x10) & 0x8000) != 0;
       if (!altDown && !shfDown) break;
       Thread.Sleep(15);
     }
-    // Tap unassigned mask key 0xE8 BEFORE releasing Alt so Windows NEVER activates app Menu Bar (File/Edit) and NEVER loses text selection!
     bool anyAlt = ((GetAsyncKeyState(0x12) & 0x8000) != 0) || ((GetAsyncKeyState(0xA4) & 0x8000) != 0) || ((GetAsyncKeyState(0xA5) & 0x8000) != 0);
     if (anyAlt) {
       keybd_event(0xE8, 0, 0, UIntPtr.Zero);
@@ -151,7 +160,6 @@ public class AgyChromeWin {
     IntPtr fg = GetForegroundWindow();
     ReleaseModifiers();
     Thread.Sleep(24);
-    // Ctrl + C
     keybd_event(0x11, 0, 0, UIntPtr.Zero);
     keybd_event(0x43, 0, 0, UIntPtr.Zero);
     Thread.Sleep(22);
@@ -169,7 +177,6 @@ public class AgyChromeWin {
     SetForegroundWindow(h);
     Thread.Sleep(65);
     ReleaseModifiers();
-    // Ctrl + V
     keybd_event(0x11, 0, 0, UIntPtr.Zero);
     keybd_event(0x56, 0, 0, UIntPtr.Zero);
     Thread.Sleep(18);
@@ -200,19 +207,19 @@ function Escape-Json([string]$s) {
 function Find-ChromeWindow([string]$profile) {
   $norm = $profile.Replace("/", "\").TrimEnd("\").ToLowerInvariant()
   for ($i = 0; $i -lt 120; $i++) {
-    $procs = Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe' OR Name='brave.exe'" -ErrorAction SilentlyContinue |
+    $procs = Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe' OR Name='brave.exe' OR Name='browser.exe' OR Name='vivaldi.exe' OR Name='opera.exe'" -ErrorAction SilentlyContinue |
       Where-Object {
         $_.CommandLine -and
         $_.CommandLine.Replace("/", "\").ToLowerInvariant().Contains($norm) -and
         -not $_.CommandLine.Contains("--type=")
       }
     foreach ($p in $procs) {
-      $h = [AgyChromeWin]::FindTopWindow([uint32]$p.ProcessId)
+      $h = [PtzWinBridge]::FindTopWindow([uint32]$p.ProcessId)
       if ($h -ne [IntPtr]::Zero) { return $h }
     }
     Start-Sleep -Milliseconds 100
   }
-  throw "Không tìm thấy cửa sổ Chrome của profile này."
+  throw "Browser window for this profile not found."
 }
 
 while ($true) {
@@ -227,85 +234,92 @@ while ($true) {
       }
       "SHOW" {
         $h = Hwnd $f[1]
-        if (-not [AgyChromeWin]::IsWindow($h)) { throw "HWND không còn tồn tại." }
+        if (-not [PtzWinBridge]::IsWindow($h)) { throw "HWND no longer exists." }
         $x = [int]$f[2]; $y = [int]$f[3]; $w = [int]$f[4]; $hh = [int]$f[5]
-        [AgyChromeWin]::ShowWindow($h, 9) | Out-Null
-        [AgyChromeWin]::SetWindowPos($h, [IntPtr]::Zero, $x, $y, $w, $hh, 0x0040) | Out-Null
-        [AgyChromeWin]::BringWindowToTop($h) | Out-Null
-        [AgyChromeWin]::SetForegroundWindow($h) | Out-Null
+        [PtzWinBridge]::ShowWindow($h, 9) | Out-Null
+        [PtzWinBridge]::SetWindowPos($h, [IntPtr]::Zero, $x, $y, $w, $hh, 0x0040) | Out-Null
+        [PtzWinBridge]::BringWindowToTop($h) | Out-Null
+        [PtzWinBridge]::SetForegroundWindow($h) | Out-Null
         Reply "OK"
       }
       "HIDE" {
         $h = Hwnd $f[1]
-        if (-not [AgyChromeWin]::IsWindow($h)) { Reply "OK"; break }
-        [AgyChromeWin]::ShowWindow($h, 0) | Out-Null
-        [AgyChromeWin]::SetWindowPos($h, [IntPtr]::Zero, -30000, -30000, 0, 0, 0x0015) | Out-Null
+        if (-not [PtzWinBridge]::IsWindow($h)) { Reply "OK"; break }
+        [PtzWinBridge]::ShowWindow($h, 0) | Out-Null
+        [PtzWinBridge]::SetWindowPos($h, [IntPtr]::Zero, -30000, -30000, 0, 0, 0x0015) | Out-Null
         Reply "OK"
       }
       "STATE" {
         $h = Hwnd $f[1]
-        if (-not [AgyChromeWin]::IsWindow($h)) { throw "HWND không còn tồn tại." }
-        $vis = if ([AgyChromeWin]::IsWindowVisible($h)) { 1 } else { 0 }
-        $r = New-Object AgyChromeWin+RECT
-        [AgyChromeWin]::GetWindowRect($h, [ref]$r) | Out-Null
+        if (-not [PtzWinBridge]::IsWindow($h)) { throw "HWND no longer exists." }
+        $vis = if ([PtzWinBridge]::IsWindowVisible($h)) { 1 } else { 0 }
+        $r = New-Object PtzWinBridge+RECT
+        [PtzWinBridge]::GetWindowRect($h, [ref]$r) | Out-Null
         Reply ("OK " + $vis + " " + $r.L + " " + $r.T + " " + ($r.R - $r.L) + " " + ($r.B - $r.T))
       }
       "CLOSE" {
         $h = Hwnd $f[1]
-        if ([AgyChromeWin]::IsWindow($h)) {
-          [AgyChromeWin]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        if ([PtzWinBridge]::IsWindow($h)) {
+          [PtzWinBridge]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
         }
         Reply "OK"
       }
       "FG_INFO" {
         $ignorePid = if ($f.Length -gt 1 -and $f[1] -match '^\d+$') { [uint32]$f[1] } else { [uint32]0 }
-        $h = [AgyChromeWin]::GetForegroundWindow()
+        $h = [PtzWinBridge]::GetForegroundWindow()
         if ($h -eq [IntPtr]::Zero) {
-          Reply 'OK {"hwnd":0,"pid":0,"proc":"","cls":"","title":"","fullscreen":false}'
+          Reply 'OK {"hwnd":0,"pid":0,"proc":"","cls":"","title":"","fullscreen":false,"isSelf":false}'
           break
         }
         $wpid = [uint32]0
-        [AgyChromeWin]::GetWindowThreadProcessId($h, [ref]$wpid) | Out-Null
+        [PtzWinBridge]::GetWindowThreadProcessId($h, [ref]$wpid) | Out-Null
         $sbTitle = New-Object System.Text.StringBuilder 260
-        [AgyChromeWin]::GetWindowTextW($h, $sbTitle, 260) | Out-Null
+        [PtzWinBridge]::GetWindowTextW($h, $sbTitle, 260) | Out-Null
         $sbCls = New-Object System.Text.StringBuilder 128
-        [AgyChromeWin]::GetClassNameW($h, $sbCls, 128) | Out-Null
+        [PtzWinBridge]::GetClassNameW($h, $sbCls, 128) | Out-Null
         $cls = $sbCls.ToString()
         $procName = ""
         try {
           if ($wpid -gt 0) { $procName = (Get-Process -Id $wpid -ErrorAction SilentlyContinue).ProcessName }
         } catch {}
         $isSelf = ($ignorePid -gt 0 -and $wpid -eq $ignorePid) -or ($procName -ieq "PATEEEZ")
-        $fs = (-not $isSelf) -and [AgyChromeWin]::IsWindowFullscreen($h, $cls)
+        $fs = (-not $isSelf) -and [PtzWinBridge]::IsWindowFullscreen($h, $cls)
         $fsBool = if ($fs) { "true" } else { "false" }
         $selfBool = if ($isSelf) { "true" } else { "false" }
         $json = '{"hwnd":' + [int64]$h + ',"pid":' + $wpid + ',"proc":"' + (Escape-Json $procName) + '","cls":"' + (Escape-Json $cls) + '","title":"' + (Escape-Json $sbTitle.ToString()) + '","fullscreen":' + $fsBool + ',"isSelf":' + $selfBool + '}'
         Reply ("OK " + $json)
       }
       "COPY_SEL" {
-        $fg = [AgyChromeWin]::CopySelection()
+        $fg = [PtzWinBridge]::CopySelection()
         Reply ("OK " + $fg)
       }
       "PASTE_TO" {
         $target = [int64]$f[1]
-        $ok = [AgyChromeWin]::PasteToWindow($target)
-        if ($ok) { Reply "OK" } else { Reply "ERR Cửa sổ đích không còn mở." }
+        $ok = [PtzWinBridge]::PasteToWindow($target)
+        if ($ok) { Reply "OK" } else { Reply "ERR Target window closed." }
       }
       "MEDIA_KEY" {
         $vk = [byte][int]$f[1]
         $cnt = if ($f.Length -gt 2) { [int]$f[2] } else { 1 }
-        [AgyChromeWin]::TapKey($vk, $cnt)
+        [PtzWinBridge]::TapKey($vk, $cnt)
         Reply "OK"
       }
       "HARDEN" {
         foreach ($part in ($f[1] -split ',')) {
           $trim = $part.Trim()
-          if ($trim -match '^\d+$') { [AgyChromeWin]::HardenHwnd([int64]$trim) }
+          if ($trim -match '^\d+$') { [PtzWinBridge]::HardenHwnd([int64]$trim) }
+        }
+        Reply "OK"
+      }
+      "TOPMOST" {
+        foreach ($part in ($f[1] -split ',')) {
+          $trim = $part.Trim()
+          if ($trim -match '^\d+$') { [PtzWinBridge]::EnsureTopmost([int64]$trim) }
         }
         Reply "OK"
       }
       "QUIT" { Reply "OK"; exit 0 }
-      default { Reply ("ERR lệnh không hợp lệ: " + $f[0]) }
+      default { Reply ("ERR invalid command: " + $f[0]) }
     }
   } catch {
     Reply ("ERR " + $_.Exception.Message)

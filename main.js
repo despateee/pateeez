@@ -47,6 +47,19 @@ if (!gotLock) {
   app.quit();
 }
 
+// Global crash shield — log errors cleanly to disk instead of popping uncaught Electron dialogs
+function logMainError(kind, err) {
+  try {
+    const dir = USER_DATA || (app && app.getPath ? app.getPath('userData') : '');
+    if (!dir) return;
+    fs.mkdirSync(dir, { recursive: true });
+    const msg = `[${new Date().toISOString()}] [${kind}] ${err && err.stack ? err.stack : String(err)}\r\n`;
+    fs.appendFileSync(path.join(dir, 'error.log'), msg, 'utf-8');
+  } catch (_) {}
+}
+process.on('uncaughtException', (err) => logMainError('uncaughtException', err));
+process.on('unhandledRejection', (err) => logMainError('unhandledRejection', err));
+
 const UNPACKED_DIR = __dirname.replace('app.asar', 'app.asar.unpacked');
 const WIN32_PATCH_PS1 = path.join(UNPACKED_DIR, 'win32_patch.ps1');
 const WIN_CTL_PS1 = path.join(UNPACKED_DIR, 'win_ctl.ps1');
@@ -1399,14 +1412,67 @@ function computeVirtualBounds() {
 }
 
 function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
+  const lo = Number.isFinite(min) ? min : 0;
+  const hi = Number.isFinite(max) ? max : lo;
+  if (lo > hi) return (lo + hi) / 2;
+  const num = Number(v);
+  if (!Number.isFinite(num)) return (lo + hi) / 2;
+  return Math.max(lo, Math.min(hi, num));
+}
+
+function recoverOrbPosSafe() {
+  const disp = screen.getPrimaryDisplay();
+  const wa = (disp && disp.workArea) || { x: 0, y: 0, width: 1920, height: 1040 };
+  orbPos.x = wa.x + wa.width - 115;
+  orbPos.y = wa.y + wa.height - 110;
+  orbTarget.x = orbPos.x;
+  orbTarget.y = orbPos.y;
+  orbVel.x = 0;
+  orbVel.y = 0;
+  isThrown = false;
 }
 
 function setOrbPosition(cx, cy) {
   if (!orbWin || orbWin.isDestroyed()) return;
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
+    recoverOrbPosSafe();
+    cx = orbPos.x;
+    cy = orbPos.y;
+  }
   const w = orbMediaOpen ? ORB_MEDIA_W : ORB_W;
   const h = orbMediaOpen ? ORB_MEDIA_H : ORB_H;
-  orbWin.setPosition(Math.round(cx - w / 2), Math.round(cy - h / 2), false);
+  const px = Math.round(cx - w / 2);
+  const py = Math.round(cy - h / 2);
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return;
+  try {
+    orbWin.setPosition(px, py, false);
+  } catch (_) {}
+}
+
+function reassertTopmostWindows() {
+  if (process.platform !== 'win32') return;
+  const wins = [];
+  if (orbWin && !orbWin.isDestroyed() && orbWin.isVisible()) {
+    try { orbWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
+    wins.push(orbWin);
+  }
+  if (toastWin && !toastWin.isDestroyed() && toastWin.isVisible()) {
+    try { toastWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
+    wins.push(toastWin);
+  }
+  if (hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) {
+    try { hudWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
+    wins.push(hudWin);
+  }
+  if (snipWin && !snipWin.isDestroyed() && snipWin.isVisible()) {
+    try { snipWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
+    wins.push(snipWin);
+  }
+  if (!wins.length || !winDaemon) return;
+  const hwnds = wins.map(readHwndString).filter(Boolean);
+  if (hwnds.length) {
+    winDaemon.ensureTopmost(hwnds).catch(() => {});
+  }
 }
 
 function hydrateMediaItems(images = []) {
@@ -1645,6 +1711,7 @@ function showWhisperToast({
     if (!toastWin || toastWin.isDestroyed()) return;
     if (isHudOpen && !allowOverBar && !['bar', 'bar_ctx'].includes(currentHudMode)) return;
     toastWin.showInactive();
+    reassertTopmostWindows();
   }, revealDelay);
 
   if (effDuration > 0 && !streaming) {
@@ -1711,9 +1778,11 @@ function openHud(opts = {}) {
   const prof = proactive ? proactive.loadProfile() : {};
   const initMode = !prof.onboardingDone ? 'expand' : opts.keepPane ? currentHudMode : 'bar';
   applyHudBounds(initMode);
+  hudWin.setAlwaysOnTop(true, 'screen-saver');
   hudWin.show();
   hudWin.moveTop();
   hudWin.focus();
+  reassertTopmostWindows();
   hudWin.webContents.send('hud:opened', {
     config: loadConfig(),
     profile: prof,
@@ -1783,8 +1852,9 @@ function createWindows() {
   orbWin.loadFile(path.join(__dirname, 'orb.html'));
   orbWin.webContents.on('did-finish-load', () => {
     hardenWindowsNative([orbWin, toastWin, hudWin]);
-    orbWin.webContents.send('orb:config', cfg);
+    orbWin.webContents.send('orb:config', { ...cfg, lang: getCurrentLang() });
     sendOrbState('smile', { durationMs: 2800, burst: true });
+    reassertTopmostWindows();
   });
 
   toastWin = new BrowserWindow({
@@ -1815,7 +1885,7 @@ function createWindows() {
     show: false,
   });
   hudWin.setTitle('');
-  hudWin.setAlwaysOnTop(true, 'floating');
+  hudWin.setAlwaysOnTop(true, 'screen-saver');
   hudWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   hudWin.loadFile(path.join(__dirname, 'hud.html'));
   hudWin.on('blur', () => {
@@ -1841,6 +1911,14 @@ function createWindows() {
 
   loopTimer = setInterval(() => {
     if (!orbWin || orbWin.isDestroyed()) return;
+    if (!Number.isFinite(orbPos.x) || !Number.isFinite(orbPos.y) || !Number.isFinite(orbTarget.x) || !Number.isFinite(orbTarget.y)) {
+      recoverOrbPosSafe();
+    }
+    if (!Number.isFinite(orbVel.x) || !Number.isFinite(orbVel.y)) {
+      orbVel.x = 0;
+      orbVel.y = 0;
+      isThrown = false;
+    }
     const now = Date.now();
     const pt = screen.getCursorScreenPoint();
     const cursorSpeed = Math.hypot(pt.x - lastCursor.x, pt.y - lastCursor.y);
@@ -2095,10 +2173,11 @@ function toggleSummon() {
 ipcMain.on('orb:click', () => toggleHud());
 
 ipcMain.on('orb:drag', (_e, data) => {
+  if (!data || typeof data !== 'object') return;
   isDragging = Boolean(data.dragging);
   if (isDragging) {
     isThrown = false;
-    if (typeof data.screenX === 'number' && typeof data.screenY === 'number') {
+    if (Number.isFinite(data.screenX) && Number.isFinite(data.screenY)) {
       const pad = orbMediaOpen ? ORB_MEDIA_W / 2 : 90;
       orbPos.x = clamp(data.screenX, virtualBounds.x + pad, virtualBounds.x + virtualBounds.width - pad);
       orbPos.y = clamp(data.screenY, virtualBounds.y + pad, virtualBounds.y + virtualBounds.height - pad);
@@ -2107,8 +2186,10 @@ ipcMain.on('orb:drag', (_e, data) => {
       setOrbPosition(orbPos.x, orbPos.y);
     }
   } else {
-    const vx = Number(data.vx) || 0;
-    const vy = Number(data.vy) || 0;
+    const rawVx = Number(data.vx);
+    const rawVy = Number(data.vy);
+    const vx = Number.isFinite(rawVx) ? clamp(rawVx, -38, 38) : 0;
+    const vy = Number.isFinite(rawVy) ? clamp(rawVy, -38, 38) : 0;
     if (Math.hypot(vx, vy) > 3.2) {
       isThrown = true;
       orbVel.x = vx;
@@ -2649,6 +2730,13 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
     const stripped = extractAndStripAiMemory(String(partialRaw || '').replace(/\[TIMER\s*:[^\]]*\]?/gi, '')).cleanText;
     const cleanPartial = stripped.trim();
     if (!cleanPartial || cleanPartial.length < 6) return;
+    // Never pop up transient Gemini image-generation status banners like "Đang tạo hình ảnh cho bạn bằng Nano Banana 3"
+    if (
+      /^(?:đang tạo hình ảnh|đang vẽ|creating.*image|generating.*image|loading.*image|đang tư duy|thinking)/i.test(cleanPartial) ||
+      (/nano banana|imagen/i.test(cleanPartial) && cleanPartial.length < 130)
+    ) {
+      return;
+    }
     const now = Date.now();
     if (now - lastStreamPush < 110) return;
     lastStreamPush = now;
@@ -2975,7 +3063,7 @@ ipcMain.handle('hud:save-config', (_e, partial) => {
   }
   writeJsonSafe(CONFIG_PATH, next);
   if (orbWin && !orbWin.isDestroyed()) {
-    orbWin.webContents.send('orb:config', next);
+    orbWin.webContents.send('orb:config', { ...next, lang: getCurrentLang() });
     if (next.zenFullscreen === false && isZenActive && !manualZenOverride) {
       isZenActive = false;
       orbWin.webContents.send('orb:zen', { zen: false });
@@ -3014,9 +3102,9 @@ ipcMain.handle('hud:save-profile', (_e, updates) => {
   }
   proactive.profile = latest;
   proactive.saveProfile();
-  if (toastWin && !toastWin.isDestroyed()) {
-    toastWin.webContents.send('toast:config', { ...loadConfig(), lang: latest.lang });
-  }
+  const cfgLatest = { ...loadConfig(), lang: latest.lang };
+  if (toastWin && !toastWin.isDestroyed()) toastWin.webContents.send('toast:config', cfgLatest);
+  if (orbWin && !orbWin.isDestroyed()) orbWin.webContents.send('orb:config', cfgLatest);
   refreshTrayIdentity();
   return { ok: true, profile: latest };
 });
@@ -3160,9 +3248,16 @@ app.whenReady().then(async () => {
     }, 1500);
   }
 
-  // Lightweight <2ms Foreground Sensor, Passive Project Observer & Fullscreen Ghost Zen Mode Loop!
+  // Recompute display bounds automatically if monitors connect/disconnect or DPI changes
+  screen.on('display-added', () => computeVirtualBounds());
+  screen.on('display-removed', () => { computeVirtualBounds(); recoverOrbPosSafe(); setOrbPosition(orbPos.x, orbPos.y); });
+  screen.on('display-metrics-changed', () => computeVirtualBounds());
+
+  // Lightweight <2ms Foreground Sensor + TopMost Always-On-Top Keep-Alive + Passive Project Observer + Ghost Zen Loop!
   setInterval(async () => {
     if (!winDaemon || !orbWin || orbWin.isDestroyed()) return;
+    // Keep Orb, Toast & HUD permanently floating ABOVE Chrome, AutoCAD, SketchUp, Explorer & Taskbar without stealing focus!
+    reassertTopmostWindows();
     const fg = await winDaemon.getForegroundInfo(process.pid);
     if (fg && !fg.isSelf) {
       cachedForegroundApp = fg.appName || '';
@@ -3179,7 +3274,7 @@ app.whenReady().then(async () => {
         }
       }
     }
-  }, 3500);
+  }, 2000);
 
   // Ambient Auto-Mood Loop
   let wasAway = false;
