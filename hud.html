@@ -7,21 +7,15 @@
 </head>
 <body>
   <div class="hud-root" id="hud-root">
-    <!-- EXPANDABLE STAR-CONSTELLATION GLASS PANEL -->
+    <!-- EXPANDABLE ULTRA-CLEAN SHEER GLASS PANEL -->
     <section class="upper-panel hidden" id="upper-panel">
-      <canvas id="panel-stars" class="starfield-canvas"></canvas>
       <!-- PANEL HEADER -->
       <header class="panel-hdr">
         <div class="panel-title-wrap">
-          <span class="star-mark">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 2l2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3L12 2z"/>
-            </svg>
-          </span>
-          <span class="panel-title" id="panel-title">PATEEEZ V2.2</span>
+          <span class="panel-title" id="panel-title">PATEEEZ</span>
         </div>
         <div class="panel-hdr-actions">
-          <button class="lang-pill-btn" id="btn-lang-toggle" title="Switch Language: Tiếng Việt / English">🌐 VN</button>
+          <button class="lang-pill-btn" id="btn-lang-toggle" title="Switch Language: Tiếng Việt / English">VN</button>
           <button class="hdr-btn hidden" id="btn-refresh-models" title="Refresh Models">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           </button>
@@ -426,9 +420,8 @@
       <div class="ctx-actions" id="ctx-actions"></div>
     </div>
 
-    <!-- ALWAYS-READY BOTTOM-CENTER STAR-CONSTELLATION COMMAND BAR -->
+    <!-- ALWAYS-READY ULTRA-CLEAN SHEER SPOTLIGHT BAR -->
     <footer class="command-bar" id="command-bar">
-      <canvas id="bar-stars" class="starfield-canvas"></canvas>
       <button class="model-pill" id="btn-model-pill">
         <span class="dot" id="engine-dot"></span>
         <span id="engine-text">Gemini</span>
@@ -436,20 +429,20 @@
       </button>
 
       <button class="bar-icon" id="btn-attach" title="Attach file / PDF / image">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
       </button>
 
       <button class="bar-icon" id="btn-snip" title="Snip Screen Region (Alt+S)">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
       </button>
 
       <button class="bar-icon" id="btn-cap-vision" title="Toggle Full-Screen Vision">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
 
-      <input type="text" id="cmd-input" autocomplete="off" placeholder="Hỏi PATEEEZ... (gõ / lệnh nhanh)" />
+      <input type="text" id="cmd-input" autocomplete="off" placeholder="Hỏi PATEEEZ... (gõ /)" />
 
-      <!-- LIVE VOICE RECORDING INLINE STATUS PILL (Bug #7 Fixed: Timer + Send + Cancel!) -->
+      <!-- LIVE VOICE RECORDING INLINE STATUS PILL -->
       <div class="voice-rec-pill hidden" id="voice-rec-pill">
         <span class="rec-dot"></span>
         <span class="rec-clock" id="voice-clock">00:00</span>
@@ -460,19 +453,19 @@
 
       <div class="bar-right">
         <button class="bar-icon" id="btn-mic" title="Voice Input (Alt+V)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg>
         </button>
         <button class="bar-icon" id="btn-toggle-chat" title="Chat Hub">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
         </button>
         <button class="bar-icon" id="btn-settings" title="Settings">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2" fill="#0b1120"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2" fill="#0b1120"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="10" cy="18" r="2" fill="#0b1120"/></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="1.8" fill="currentColor"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="1.8" fill="currentColor"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="10" cy="18" r="1.8" fill="currentColor"/></svg>
         </button>
         <button class="send-orb" id="btn-send" title="Send (Enter)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
         </button>
         <button class="bar-icon close" id="btn-close" title="Close (Esc)">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
     </footer>

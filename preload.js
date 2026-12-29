@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   onToastShow: (cb) => ipcRenderer.on('toast:show', (_e, data) => cb(data)),
   onToastStream: (cb) => ipcRenderer.on('toast:stream', (_e, data) => cb(data)),
   onToastConfig: (cb) => ipcRenderer.on('toast:config', (_e, cfg) => cb(cfg)),
+  onToastSurface: (cb) => ipcRenderer.on('toast:surface', (_e, data) => cb(data)),
 
   // HUD Spotlight Bar, Multi-Brain, Slash/Skills, Custom Hotkeys, Bilingual EN/VN & GitHub Updates
   closeHud: () => ipcRenderer.send('hud:close'),
@@ -100,4 +101,5 @@ contextBridge.exposeInMainWorld('pateeez', {
   onHudStageContext: (cb) => ipcRenderer.on('hud:stage-context', (_e, data) => cb(data)),
   onHudToggleVoice: (cb) => ipcRenderer.on('hud:toggle-voice', (_e, data) => cb(data)),
   onHudMemoryUpdated: (cb) => ipcRenderer.on('hud:memory-updated', (_e, data) => cb(data)),
+  onHudSurface: (cb) => ipcRenderer.on('hud:surface', (_e, data) => cb(data)),
 });

@@ -86,13 +86,13 @@ const ORB_MEDIA_W = 420;
 const ORB_MEDIA_H = 420;
 const TOAST_W = 478;
 const TOAST_H = 268;
-const HUD_W_BAR = 656;
-const HUD_W_EXPAND = 716;
-const HUD_H_BAR = 84;
-const HUD_H_BAR_CTX = 144;
-const HUD_H_MODEL = 304;
-const HUD_H_MODEL_CTX = 358;
-const HUD_H_EXPAND = 576;
+const HUD_W_BAR = 568;
+const HUD_W_EXPAND = 640;
+const HUD_H_BAR = 64;
+const HUD_H_BAR_CTX = 114;
+const HUD_H_MODEL = 278;
+const HUD_H_MODEL_CTX = 328;
+const HUD_H_EXPAND = 516;
 let currentHudMode = 'bar'; // 'bar' | 'bar_ctx' | 'model' | 'model_ctx' | 'expand'
 
 let USER_DATA = '';
@@ -1781,23 +1781,35 @@ function showWhisperToast({
 
   const pos = computeSpeechBubblePos(TOAST_W, TOAST_H, anchorRef);
   toastWin.setPosition(pos.x, pos.y, false);
-  toastWin.webContents.send('toast:show', {
-    text,
-    state,
-    badge,
-    url,
-    urlLabel,
-    tailSide: pos.tailSide,
-    proactive: proactiveFlag,
-    compact,
-    isGameReview,
-    isAnswer,
-    isInstantTranslate,
-    ttsLang,
-    lang: getCurrentLang(),
-    streaming,
-    speakNow,
-  });
+  const sendPayload = (isLight) => {
+    if (!toastWin || toastWin.isDestroyed()) return;
+    toastWin.webContents.send('toast:show', {
+      text,
+      state,
+      badge,
+      url,
+      urlLabel,
+      tailSide: pos.tailSide,
+      proactive: proactiveFlag,
+      compact,
+      isGameReview,
+      isAnswer,
+      isInstantTranslate,
+      ttsLang,
+      lang: getCurrentLang(),
+      streaming,
+      speakNow,
+      light: isLight,
+    });
+  };
+  sendPayload(false);
+  if (winDaemon) {
+    winDaemon.sampleRectLuma(pos.x + 24, pos.y + 40, TOAST_W - 48, TOAST_H - 80).then((luma) => {
+      if (toastWin && !toastWin.isDestroyed()) {
+        toastWin.webContents.send('toast:surface', { light: luma >= 145 });
+      }
+    }).catch(() => {});
+  }
 
   const revealDelay =
     (dockSideEdge || parkRightMiddle || approachCursor) && Math.hypot(anchorRef.x - orbPos.x, anchorRef.y - orbPos.y) > 90 ? 170 : 0;
@@ -1873,20 +1885,34 @@ function openHud(opts = {}) {
   }
   const prof = proactive ? proactive.loadProfile() : {};
   const initMode = !prof.onboardingDone ? 'expand' : opts.keepPane ? currentHudMode : 'bar';
-  applyHudBounds(initMode);
-  hudWin.setAlwaysOnTop(true, 'screen-saver');
-  hudWin.show();
-  hudWin.moveTop();
-  hudWin.focus();
-  reassertTopmostWindows();
-  hudWin.webContents.send('hud:opened', {
-    config: loadConfig(),
-    profile: prof,
-    shape: currentShape,
-    mode: initMode,
-    keepPane: Boolean(opts.keepPane),
-    version: app.getVersion(),
-  });
+  const targetB = computeBottomCenterHudBounds(initMode);
+  const revealHud = (isLight) => {
+    if (!hudWin || hudWin.isDestroyed() || !isHudOpen) return;
+    applyHudBounds(initMode);
+    hudWin.setAlwaysOnTop(true, 'screen-saver');
+    hudWin.webContents.send('hud:opened', {
+      config: loadConfig(),
+      profile: prof,
+      shape: currentShape,
+      mode: initMode,
+      keepPane: Boolean(opts.keepPane),
+      version: app.getVersion(),
+      light: isLight,
+    });
+    hudWin.show();
+    hudWin.moveTop();
+    hudWin.focus();
+    reassertTopmostWindows();
+  };
+  // Sample luminance right behind the HUD before showing so Light/Dark sheer glass adapts cleanly in ~6ms!
+  if (winDaemon && !hudWin.isVisible()) {
+    winDaemon
+      .sampleRectLuma(targetB.x + 20, targetB.y + 8, targetB.width - 40, targetB.height - 16)
+      .then((luma) => revealHud(luma >= 145))
+      .catch(() => revealHud(false));
+  } else {
+    revealHud(false);
+  }
 }
 
 function closeHud() {

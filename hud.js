@@ -187,281 +187,18 @@
     return currentLang === 'en';
   }
 
-  let hudAccentRgb = '125, 211, 252';
   function applyGlobalTheme(palette, customColor) {
     const p = palette || 'ice';
-    const root = document.documentElement.style;
-    if (p === 'custom' && customColor) {
-      const m = String(customColor).match(/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i);
-      if (m) {
-        const rgb = `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
-        hudAccentRgb = rgb;
-        root.setProperty('--accent', customColor);
-        root.setProperty('--accent-rgb', rgb);
-        root.setProperty('--accent-light', customColor);
-        if (inpCustomColor) inpCustomColor.value = customColor;
-        return;
-      }
-    }
     const th = THEMES[p] || THEMES.ice;
-    hudAccentRgb = th.rgb;
-    root.setProperty('--accent', th.hex);
-    root.setProperty('--accent-rgb', th.rgb);
-    root.setProperty('--accent-light', th.light);
-    if (inpCustomColor) inpCustomColor.value = th.hex;
+    if (inpCustomColor) inpCustomColor.value = p === 'custom' && customColor ? customColor : th.hex;
   }
 
-  // =========================================================================
-  // LIVING STAR-WOVEN CONSTELLATION FRAME FOR COMMAND BAR & HUB PANEL
-  // Uses the exact 4-point diamond stars + warm champagne highlights + gossamer
-  // constellation perimeter filaments as the Orb so the whole UI shares 1 DNA!
-  // =========================================================================
-  function sampleRoundedRectPoint(u, w, h, r, inset) {
-    const x0 = inset, y0 = inset;
-    const rw = Math.max(4, w - inset * 2);
-    const rh = Math.max(4, h - inset * 2);
-    const cr = Math.min(r, rw / 2, rh / 2);
-    const straightX = Math.max(0, rw - 2 * cr);
-    const straightY = Math.max(0, rh - 2 * cr);
-    const arcLen = 0.5 * Math.PI * cr;
-    const perim = 2 * straightX + 2 * straightY + 4 * arcLen;
-    let d = ((u % 1) + 1) % 1 * perim;
-
-    if (d < straightX) return { x: x0 + cr + d, y: y0 };
-    d -= straightX;
-    if (d < arcLen) {
-      const a = -Math.PI / 2 + (d / arcLen) * (Math.PI / 2);
-      return { x: x0 + rw - cr + Math.cos(a) * cr, y: y0 + cr + Math.sin(a) * cr };
-    }
-    d -= arcLen;
-    if (d < straightY) return { x: x0 + rw, y: y0 + cr + d };
-    d -= straightY;
-    if (d < arcLen) {
-      const a = (d / arcLen) * (Math.PI / 2);
-      return { x: x0 + rw - cr + Math.cos(a) * cr, y: y0 + rh - cr + Math.sin(a) * cr };
-    }
-    d -= arcLen;
-    if (d < straightX) return { x: x0 + rw - cr - d, y: y0 + rh };
-    d -= straightX;
-    if (d < arcLen) {
-      const a = Math.PI / 2 + (d / arcLen) * (Math.PI / 2);
-      return { x: x0 + cr + Math.cos(a) * cr, y: y0 + rh - cr + Math.sin(a) * cr };
-    }
-    d -= arcLen;
-    if (d < straightY) return { x: x0, y: y0 + rh - cr - d };
-    d -= straightY;
-    const a = Math.PI + (d / Math.max(0.01, arcLen)) * (Math.PI / 2);
-    return { x: x0 + cr + Math.cos(a) * cr, y: y0 + cr + Math.sin(a) * cr };
+  function applySurfaceTone(isLight) {
+    document.body.classList.toggle('theme-light', Boolean(isLight));
   }
-
-  function drawHudDiamondStar(ctx, x, y, r, flare, alpha, haloRgb) {
-    const hr = r * 3.1;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, hr);
-    g.addColorStop(0, `rgba(255, 255, 255, ${Math.min(1, alpha).toFixed(3)})`);
-    g.addColorStop(0.34, `rgba(${haloRgb}, ${(alpha * 0.56).toFixed(3)})`);
-    g.addColorStop(1, `rgba(${haloRgb}, 0)`);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, hr, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (flare > 2 && alpha > 0.25) {
-      ctx.save();
-      ctx.translate(x, y);
-      for (let k = 0; k < 2; k++) {
-        const len = k === 0 ? flare : flare * 0.82;
-        const sg = ctx.createLinearGradient(-len, 0, len, 0);
-        sg.addColorStop(0, `rgba(${haloRgb}, 0)`);
-        sg.addColorStop(0.5, `rgba(255, 255, 255, ${Math.min(1, alpha).toFixed(3)})`);
-        sg.addColorStop(1, `rgba(${haloRgb}, 0)`);
-        ctx.fillStyle = sg;
-        ctx.beginPath();
-        ctx.moveTo(-len, 0);
-        ctx.quadraticCurveTo(0, -0.78, len, 0);
-        ctx.quadraticCurveTo(0, 0.78, -len, 0);
-        ctx.fill();
-        ctx.rotate(Math.PI / 2);
-      }
-      ctx.restore();
-    }
-
-    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, alpha * 1.12).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.arc(x, y, Math.max(0.6, r * 0.72), 0, Math.PI * 2);
-    ctx.fill();
+  if (window.pateeez.onHudSurface) {
+    window.pateeez.onHudSurface((d) => applySurfaceTone(Boolean(d?.light)));
   }
-
-  function createConstellationLayer(canvasEl, hostEl, rimCount, innerCount, radiusPx, linkDist) {
-    if (!canvasEl || !hostEl) return null;
-    const ctx = canvasEl.getContext('2d');
-    const rimStars = Array.from({ length: rimCount }, (_, i) => {
-      const major = i % 9 === 0;
-      return {
-        u: i / rimCount,
-        du: (i % 2 === 0 ? 1 : -0.65) * 0.00011,
-        jitter: ((i * 19) % 11 - 5) * 0.55,
-        inset: 5.8 + ((i * 7) % 5) * 1.2,
-        r: major ? 1.72 : i % 3 === 0 ? 1.18 : 0.80,
-        flare: major ? 7.0 : i % 4 === 0 ? 3.8 : 0,
-        warm: i % 7 === 0,
-        major,
-        phase: (i * 0.91) % (Math.PI * 2),
-      };
-    });
-    const innerStars = Array.from({ length: innerCount }, (_, i) => {
-      const major = i % 8 === 0;
-      return {
-        rx: 0.04 + (((i * 31 + 13) % 92) / 100),
-        ry: 0.08 + (((i * 53 + 7) % 84) / 100),
-        vx: ((i % 7) - 3) * 0.00008,
-        vy: ((i % 5) - 2) * 0.00008,
-        r: major ? 1.65 : i % 3 === 0 ? 1.15 : 0.78,
-        flare: major ? 6.6 : 0,
-        warm: i % 6 === 0,
-        major,
-        phase: (i * 1.17) % (Math.PI * 2),
-      };
-    });
-    const ptr = { x: -999, y: -999, active: false };
-    hostEl.addEventListener('mousemove', (e) => {
-      const rc = hostEl.getBoundingClientRect();
-      ptr.x = e.clientX - rc.left;
-      ptr.y = e.clientY - rc.top;
-      ptr.active = true;
-    });
-    hostEl.addEventListener('mouseleave', () => {
-      ptr.active = false;
-    });
-    return { canvasEl, hostEl, ctx, rimStars, innerStars, radiusPx, linkDist, ptr };
-  }
-
-  const starLayers = [
-    createConstellationLayer(document.getElementById('bar-stars'), commandBar, 88, 28, 30, 56),
-    createConstellationLayer(document.getElementById('panel-stars'), upperPanel, 128, 48, 22, 74),
-  ].filter(Boolean);
-
-  function renderHudConstellations(ts) {
-    requestAnimationFrame(renderHudConstellations);
-    if (document.hidden) return;
-    const t = ts * 0.0015;
-    const speedBoost = busy ? 2.5 : 1.0;
-
-    for (const layer of starLayers) {
-      const w = Math.floor(layer.hostEl.clientWidth || 0);
-      const h = Math.floor(layer.hostEl.clientHeight || 0);
-      if (w < 20 || h < 20) continue;
-      if (layer.canvasEl.width !== w || layer.canvasEl.height !== h) {
-        layer.canvasEl.width = w;
-        layer.canvasEl.height = h;
-      }
-      const ctx = layer.ctx;
-      ctx.clearRect(0, 0, w, h);
-      ctx.globalCompositeOperation = 'lighter';
-
-      const rimPts = [];
-      for (const s of layer.rimStars) {
-        s.u = (s.u + s.du * speedBoost + 1) % 1;
-        const base = sampleRoundedRectPoint(s.u, w, h, layer.radiusPx, s.inset);
-        let px = base.x + Math.sin(t * 1.4 + s.phase) * s.jitter * 0.45;
-        let py = base.y + Math.cos(t * 1.3 + s.phase) * s.jitter * 0.45;
-        let boost = 0;
-        if (layer.ptr.active) {
-          const dx = px - layer.ptr.x;
-          const dy = py - layer.ptr.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 76 && dist > 1) {
-            const k = 1 - dist / 76;
-            px += (dx / dist) * k * 5.2;
-            py += (dy / dist) * k * 5.2;
-            boost = k * 0.55;
-          }
-        }
-        const twinkle = 0.42 + 0.52 * (0.5 + 0.5 * Math.sin(t * (busy ? 3.5 : 1.9) + s.phase));
-        rimPts.push({
-          x: px,
-          y: py,
-          r: s.r * (1 + boost * 0.35),
-          flare: s.flare * (1 + boost * 0.55),
-          warm: s.warm,
-          major: s.major,
-          a: Math.min(1, twinkle + boost),
-        });
-      }
-
-      // Delicate gossamer constellation threads weaving the rim stars together
-      ctx.lineWidth = 0.62;
-      const rimMaxD2 = 34 * 34;
-      for (let i = 0; i < rimPts.length; i++) {
-        const a = rimPts[i];
-        for (let step = 1; step <= 3; step++) {
-          const b = rimPts[(i + step) % rimPts.length];
-          const d2 = (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
-          if (d2 < rimMaxD2) {
-            const al = (1 - d2 / rimMaxD2) * (busy ? 0.38 : 0.24);
-            ctx.strokeStyle = `rgba(${hudAccentRgb}, ${al.toFixed(3)})`;
-            ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
-            ctx.stroke();
-          }
-        }
-      }
-
-      const innerPts = [];
-      for (const s of layer.innerStars) {
-        s.rx = (s.rx + s.vx * speedBoost + 1) % 1;
-        s.ry = (s.ry + s.vy * speedBoost + 1) % 1;
-        let px = s.rx * w;
-        let py = s.ry * h;
-        let boost = 0;
-        if (layer.ptr.active) {
-          const dx = layer.ptr.x - px;
-          const dy = layer.ptr.y - py;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 90 && dist > 1) {
-            const pull = 1 - dist / 90;
-            px += dx * pull * 0.12;
-            py += dy * pull * 0.12;
-            boost = pull * 0.45;
-          }
-        }
-        const twinkle = 0.24 + 0.44 * (0.5 + 0.5 * Math.sin(t * 1.6 + s.phase));
-        innerPts.push({
-          x: px,
-          y: py,
-          r: s.r * (1 + boost * 0.3),
-          flare: s.flare * (1 + boost * 0.4),
-          warm: s.warm,
-          major: s.major,
-          a: Math.min(0.95, twinkle + boost),
-        });
-      }
-
-      const maxD2 = layer.linkDist * layer.linkDist;
-      for (let i = 0; i < innerPts.length; i++) {
-        for (let j = i + 1; j < innerPts.length; j++) {
-          const d2 = (innerPts[i].x - innerPts[j].x) ** 2 + (innerPts[i].y - innerPts[j].y) ** 2;
-          if (d2 < maxD2) {
-            const al = (1 - d2 / maxD2) * (busy ? 0.26 : 0.15);
-            ctx.strokeStyle = `rgba(${hudAccentRgb}, ${al.toFixed(3)})`;
-            ctx.beginPath();
-            ctx.moveTo(innerPts[i].x, innerPts[i].y);
-            ctx.lineTo(innerPts[j].x, innerPts[j].y);
-            ctx.stroke();
-          }
-        }
-      }
-
-      for (const p of innerPts) {
-        drawHudDiamondStar(ctx, p.x, p.y, p.r, p.flare, p.a * 0.78, p.warm ? '254, 240, 200' : hudAccentRgb);
-      }
-      for (const p of rimPts) {
-        drawHudDiamondStar(ctx, p.x, p.y, p.r, p.flare, p.a, p.warm ? '254, 240, 200' : hudAccentRgb);
-      }
-      ctx.globalCompositeOperation = 'source-over';
-    }
-  }
-  requestAnimationFrame(renderHudConstellations);
 
   // =========================================================================
   // BILINGUAL LIVE SWITCHER (VI <-> EN)
@@ -497,7 +234,7 @@
   function applyLanguageUI() {
     document.documentElement.lang = currentLang;
     if (btnLangToggle) {
-      btnLangToggle.textContent = isEn() ? '🌐 EN' : '🌐 VN';
+      btnLangToggle.textContent = isEn() ? 'EN' : 'VN';
     }
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const k = el.getAttribute('data-i18n');
@@ -2394,6 +2131,7 @@
 
   // --- IPC Events ---
   window.pateeez.onHudOpened(async (data) => {
+    if (typeof data.light === 'boolean') applySurfaceTone(data.light);
     currentConfig = { hotkeys: { ...DEFAULT_HKS }, ...(data.config || {}) };
     currentProfile = {
       lang: 'vi',

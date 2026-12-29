@@ -138,6 +138,15 @@ class WinDaemonBridge {
     return 0;
   }
 
+  async sampleRectLuma(x, y, w, h) {
+    const raw = await this.send('LUMA', String(Math.round(x)), String(Math.round(y)), String(Math.max(8, Math.round(w))), String(Math.max(8, Math.round(h)))).catch(() => 'OK 30');
+    if (raw && raw.startsWith('OK ')) {
+      const v = parseInt(raw.slice(3).trim(), 10);
+      return Number.isFinite(v) ? v : 30;
+    }
+    return 30;
+  }
+
   async ocrFile(filePath) {
     if (!filePath || !fs.existsSync(filePath)) return '';
     const raw = await this.send('OCR_FILE', filePath).catch(() => 'OK ');

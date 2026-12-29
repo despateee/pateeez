@@ -12,6 +12,7 @@
 #   HARDEN <hwnd1,hwnd2,...>        -> enforce WS_POPUP + WS_EX_TOOLWINDOW + WS_EX_TOPMOST + disable Win11 rounding -> "OK"
 #   TOPMOST <hwnd1,hwnd2,...>       -> silent SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE) -> "OK"
 #   MOUSE_BTN                       -> "OK <bitmask: 0=none, 1=L, 2=R, 3=both>"
+#   LUMA <x> <y> <w> <h>            -> "OK <0..255 avg screen luminance at rect>"
 #   OCR_FILE <imgPath>              -> "OK <single-line local Windows.Media.Ocr text>"
 #   QUIT
 $ErrorActionPreference = "Stop"
@@ -82,6 +83,52 @@ public class PtzWinBridge {
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
   [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
   [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
+  [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+  [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+  [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
+  [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+  [DllImport("gdi32.dll")] public static extern bool StretchBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest, IntPtr hdcSrc, int xSrc, int ySrc, int wSrc, int hSrc, int rop);
+  [DllImport("gdi32.dll")] public static extern uint GetPixel(IntPtr hdc, int x, int y);
+  [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr hObject);
+  [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
+
+  // Single-call 4x4 StretchBlt luminance probe (~6ms) for automatic Light/Dark sheer glass adaptation
+  public static int SampleRectLuma(int x, int y, int w, int h) {
+    IntPtr scrDc = GetDC(IntPtr.Zero);
+    if (scrDc == IntPtr.Zero) return 30;
+    IntPtr memDc = IntPtr.Zero;
+    IntPtr bmp = IntPtr.Zero;
+    IntPtr oldObj = IntPtr.Zero;
+    try {
+      memDc = CreateCompatibleDC(scrDc);
+      bmp = CreateCompatibleBitmap(scrDc, 4, 4);
+      oldObj = SelectObject(memDc, bmp);
+      int sw = Math.Max(4, w);
+      int sh = Math.Max(4, h);
+      StretchBlt(memDc, 0, 0, 4, 4, scrDc, x, y, sw, sh, 0x00CC0020);
+      long sum = 0; int cnt = 0;
+      for (int ix = 0; ix < 4; ix++) {
+        for (int iy = 0; iy < 4; iy++) {
+          uint c = GetPixel(memDc, ix, iy);
+          if (c == 0xFFFFFFFF) continue;
+          int r = (int)(c & 0xFF);
+          int g = (int)((c >> 8) & 0xFF);
+          int b = (int)((c >> 16) & 0xFF);
+          sum += (r * 299 + g * 587 + b * 114) / 1000;
+          cnt++;
+        }
+      }
+      return cnt > 0 ? (int)(sum / cnt) : 30;
+    } catch {
+      return 30;
+    } finally {
+      if (oldObj != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, oldObj);
+      if (bmp != IntPtr.Zero) DeleteObject(bmp);
+      if (memDc != IntPtr.Zero) DeleteDC(memDc);
+      ReleaseDC(IntPtr.Zero, scrDc);
+    }
+  }
 
   public static IntPtr FindTopWindow(uint pid) {
     IntPtr best = IntPtr.Zero; long bestArea = 0;
@@ -378,6 +425,10 @@ while ($true) {
       }
       "MOUSE_BTN" {
         Reply ("OK " + [PtzWinBridge]::MouseButtonsState())
+      }
+      "LUMA" {
+        $lx = [int]$f[1]; $ly = [int]$f[2]; $lw = [int]$f[3]; $lh = [int]$f[4]
+        Reply ("OK " + [PtzWinBridge]::SampleRectLuma($lx, $ly, $lw, $lh))
       }
       "OCR_FILE" {
         $txt = Read-OcrFromFile $f[1]
