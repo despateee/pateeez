@@ -1,14 +1,27 @@
-/* PATEEEZ Squad — 30Hz Multi-Orb Swarm Physics & Social Choreographer (Optimized for 2-4 Orbs, Zero NaN, Safe-Edge) */
+/* PATEEEZ Squad — 30Hz Living Swarm Physics, Mass-Weighted Billiards, Active-Work Avoidance & Playful Fly-Bys
+ * Pure zero-dependency physics engine shared across Prime + Companions (Zero NaN, Multi-Monitor & Single-Monitor Safe).
+ */
 
 function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
+  const lo = Number.isFinite(min) ? min : 0;
+  const hi = Number.isFinite(max) ? max : lo;
+  if (lo > hi) return (lo + hi) * 0.5;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return (lo + hi) * 0.5;
+  return Math.max(lo, Math.min(hi, n));
+}
+
+function easeInOutQuad(t) {
+  const k = clamp(t, 0, 1);
+  return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
 }
 
 class SquadPhysics {
   constructor() {
     this.bodies = new Map(); // id -> body state
     this.lastCollisionPairAt = new Map();
-    this.nextSocialAt = Date.now() + 38000;
+    this.nextSocialAt = Date.now() + 42000;
+    this.nextFlyByAt = Date.now() + 145000;
     this.lastGlobalInteractAt = Date.now();
   }
 
@@ -24,6 +37,43 @@ class SquadPhysics {
     return Array.from(this.bodies.values());
   }
 
+  resolveZonePoint(zone, wa, r = 52, slotIdx = 0, homeRx = null, homeRy = null) {
+    const area = wa || { x: 0, y: 0, width: 1920, height: 1040 };
+    const padX = Math.max(58, r + 14);
+    const padY = Math.max(60, r + 16);
+    const step = Math.max(82, Math.round(r * 1.65));
+
+    if (zone === 'custom' && Number.isFinite(Number(homeRx)) && Number.isFinite(Number(homeRy))) {
+      return {
+        x: clamp(Math.round(area.x + area.width * Number(homeRx)), area.x + padX, area.x + area.width - padX),
+        y: clamp(Math.round(area.y + area.height * Number(homeRy)), area.y + padY, area.y + area.height - padY),
+      };
+    }
+
+    const leftX = area.x + padX;
+    const midX = area.x + Math.round(area.width * 0.5);
+    const rightX = area.x + area.width - padX;
+    const topY = area.y + padY;
+    const midY = area.y + Math.round(area.height * 0.48);
+    const botY = area.y + area.height - padY;
+
+    const map = {
+      'top-left': { x: leftX, y: topY + slotIdx * step },
+      'top-center': { x: midX + (slotIdx % 2 === 0 ? 1 : -1) * Math.ceil(slotIdx / 2) * step, y: topY },
+      'top-right': { x: rightX, y: topY + slotIdx * step },
+      'mid-left': { x: leftX, y: midY + (slotIdx % 2 === 0 ? -1 : 1) * Math.ceil(slotIdx / 2) * step },
+      'mid-right': { x: rightX, y: midY + (slotIdx % 2 === 0 ? -1 : 1) * Math.ceil(slotIdx / 2) * step },
+      'bottom-left': { x: leftX, y: botY - slotIdx * step },
+      'bottom-center': { x: midX + (slotIdx % 2 === 0 ? 1 : -1) * Math.ceil(slotIdx / 2) * step, y: botY },
+      'bottom-right': { x: rightX, y: botY - slotIdx * step },
+    };
+    const pt = map[zone] || map['bottom-right'];
+    return {
+      x: clamp(Math.round(pt.x), area.x + padX, area.x + area.width - padX),
+      y: clamp(Math.round(pt.y), area.y + padY, area.y + area.height - padY),
+    };
+  }
+
   syncActiveBots(activeBots, workArea) {
     const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
     const activeIds = new Set(activeBots.map((b) => b.id));
@@ -31,41 +81,80 @@ class SquadPhysics {
       if (!activeIds.has(id)) this.bodies.delete(id);
     }
 
+    const zoneCounts = {};
     activeBots.forEach((bot, idx) => {
       const sc = clamp(Number(bot.scale) || (bot.isPrimary ? 1.0 : 0.85), 0.55, 1.50);
       const r = Math.round(54 * sc);
+      const mass = Math.max(0.30, Number((sc * sc).toFixed(3)));
+      const zone = bot.homeZone || 'auto';
+      const slot = zoneCounts[zone] || 0;
+      zoneCounts[zone] = slot + 1;
+
       const existing = this.bodies.get(bot.id);
       if (existing) {
+        const zoneChanged =
+          existing.homeZone !== zone ||
+          existing.homeRx !== (bot.homeRx ?? null) ||
+          existing.homeRy !== (bot.homeRy ?? null);
         existing.r = r;
         existing.scale = sc;
+        existing.mass = mass;
         existing.isPrimary = Boolean(bot.isPrimary);
         existing.talkLevel = bot.talkLevel || 'normal';
+        existing.homeZone = zone;
+        existing.homeRx = bot.homeRx ?? null;
+        existing.homeRy = bot.homeRy ?? null;
+        existing.zoneSlot = slot;
+        if (zoneChanged && zone !== 'auto' && !existing.dragging) {
+          const hp = this.resolveZonePoint(zone, wa, r, slot, existing.homeRx, existing.homeRy);
+          existing.tx = hp.x;
+          existing.ty = hp.y;
+          existing.docked = false;
+          existing.flyBy = null;
+          existing.fastFlyUntil = Date.now() + 1300;
+        }
         return;
       }
-      // Spawn new companion swooping smoothly in from the right edge at staggered safe heights!
-      const spawnY = clamp(wa.y + wa.height - 130 - idx * 128, wa.y + 110, wa.y + wa.height - 105);
-      const startX = wa.x + wa.width + 40;
-      const targetX = wa.x + wa.width - (bot.isPrimary ? 115 : 108);
+
+      const initPt =
+        zone !== 'auto'
+          ? this.resolveZonePoint(zone, wa, r, slot, bot.homeRx, bot.homeRy)
+          : {
+              x: wa.x + wa.width - (bot.isPrimary ? 78 : 74),
+              y: clamp(wa.y + wa.height - 110 - idx * 124, wa.y + 92, wa.y + wa.height - 92),
+            };
+      const startX = bot.isPrimary ? initPt.x : wa.x + wa.width + 44;
+
       this.bodies.set(bot.id, {
         id: bot.id,
         isPrimary: Boolean(bot.isPrimary),
         talkLevel: bot.talkLevel || 'normal',
-        x: bot.isPrimary ? targetX : startX,
-        y: spawnY,
-        tx: targetX,
-        ty: spawnY,
+        homeZone: zone,
+        homeRx: bot.homeRx ?? null,
+        homeRy: bot.homeRy ?? null,
+        zoneSlot: slot,
+        x: startX,
+        y: initPt.y,
+        tx: initPt.x,
+        ty: initPt.y,
         vx: 0,
         vy: 0,
+        spinVel: 0,
         r,
-        scale: bot.scale || 1,
+        scale: sc,
+        mass,
+        hoverPhase: (idx * 1.9 + Math.random() * 2.5) % (Math.PI * 2),
         dragging: false,
         thrown: false,
         docked: false,
+        flyBy: null,
+        yieldUntil: 0,
         fastFlyUntil: Date.now() + 1400,
         speechHoldUntil: 0,
-        nextRoamAt: Date.now() + 22000 + idx * 9000,
+        nextRoamAt: Date.now() + 24000 + idx * 9000,
         lastInteractAt: Date.now(),
         lastDodgeAt: 0,
+        lastWakeAt: 0,
         shape: 'sphere',
       });
     });
@@ -86,6 +175,95 @@ class SquadPhysics {
     if (typeof flags.speechHoldUntil === 'number') b.speechHoldUntil = flags.speechHoldUntil;
   }
 
+  // Immediately glide a bot to a user-selected screen zone (used by live Position Picker!)
+  previewHomeZone(id, zone, wa, homeRx = null, homeRy = null) {
+    const b = this.bodies.get(id);
+    if (!b) return null;
+    b.homeZone = zone || 'auto';
+    b.homeRx = homeRx;
+    b.homeRy = homeRy;
+    b.docked = false;
+    b.thrown = false;
+    b.flyBy = null;
+    if (b.homeZone !== 'auto') {
+      const pt = this.resolveZonePoint(b.homeZone, wa, b.r, b.zoneSlot || 0, homeRx, homeRy);
+      b.tx = pt.x;
+      b.ty = pt.y;
+    } else {
+      this.pickSafeEdgeTarget(b, null, wa);
+    }
+    b.fastFlyUntil = Date.now() + 1350;
+    b.lastInteractAt = Date.now();
+    return { x: b.tx, y: b.ty };
+  }
+
+  // Approach closer to user's side when actively speaking (Exception #1 to avoidWorkArea!)
+  approachForSpeech(id, cursorPt, workArea, holdMs = 14000) {
+    const b = this.bodies.get(id);
+    if (!b || b.dragging) return null;
+    const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+    const pt = cursorPt || { x: wa.x + wa.width * 0.5, y: wa.y + wa.height * 0.5 };
+    const spaceRight = wa.x + wa.width - pt.x;
+    const sideOffset = spaceRight > 260 ? 155 : -155;
+    const yOffset = pt.y - wa.y > 240 ? -24 : 74;
+    b.docked = false;
+    b.thrown = false;
+    b.flyBy = null;
+    b.tx = clamp(Math.round(pt.x + sideOffset), wa.x + b.r + 36, wa.x + wa.width - b.r - 36);
+    b.ty = clamp(Math.round(pt.y + yOffset), wa.y + b.r + 36, wa.y + wa.height - b.r - 36);
+    b.fastFlyUntil = Date.now() + 1600;
+    b.speechHoldUntil = Date.now() + Math.max(4500, holdMs);
+    b.lastInteractAt = Date.now();
+    return { x: b.tx, y: b.ty };
+  }
+
+  // Occasional playful curved fly-by across upper screen sky without obstructing work (Exception #2!)
+  triggerFlyBy(workArea, now = Date.now(), preferredId = null) {
+    const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+    const eligible = this.all().filter((b) => !b.dragging && !b.thrown && !b.flyBy && now >= (b.speechHoldUntil || 0));
+    if (!eligible.length) return null;
+    const lead = (preferredId && eligible.find((b) => b.id === preferredId)) || eligible[Math.floor(Math.random() * eligible.length)];
+    const startLeft = lead.x < wa.x + wa.width * 0.5;
+    const endX = startLeft ? wa.x + wa.width - Math.max(70, lead.r + 16) : wa.x + Math.max(70, lead.r + 16);
+    const endY = clamp(wa.y + Math.round(wa.height * (0.18 + Math.random() * 0.52)), wa.y + 92, wa.y + wa.height - 96);
+    const arcY = clamp(wa.y + Math.round(wa.height * (0.11 + Math.random() * 0.14)), wa.y + 68, wa.y + Math.round(wa.height * 0.30));
+    const dur = 1650 + Math.round(Math.random() * 350);
+
+    lead.docked = false;
+    lead.thrown = false;
+    lead.flyBy = {
+      startAt: now,
+      dur,
+      p0: { x: lead.x, y: lead.y },
+      pc: { x: (lead.x + endX) * 0.5, y: arcY },
+      p1: { x: endX, y: endY },
+    };
+    lead.tx = endX;
+    lead.ty = endY;
+
+    // 50% chance a second buddy playfully chases in a tight gravitational slingshot trail!
+    let buddy = null;
+    const others = eligible.filter((b) => b.id !== lead.id);
+    if (others.length && Math.random() < 0.55) {
+      buddy = others[Math.floor(Math.random() * others.length)];
+      buddy.docked = false;
+      buddy.thrown = false;
+      const bEndY = clamp(endY + (endY > wa.y + wa.height * 0.5 ? -105 : 105), wa.y + 92, wa.y + wa.height - 96);
+      buddy.flyBy = {
+        startAt: now + 220,
+        dur: dur + 160,
+        p0: { x: buddy.x, y: buddy.y },
+        pc: { x: (buddy.x + endX) * 0.5, y: arcY + 46 },
+        p1: { x: endX, y: bEndY },
+      };
+      buddy.tx = endX;
+      buddy.ty = bEndY;
+    }
+
+    this.nextFlyByAt = now + 150000 + Math.random() * 95000;
+    return { leadId: lead.id, buddyId: buddy ? buddy.id : null };
+  }
+
   handleDrag(id, data, virtualBounds) {
     const b = this.bodies.get(id);
     if (!b || !data || typeof data !== 'object') return;
@@ -96,23 +274,25 @@ class SquadPhysics {
     if (b.dragging) {
       b.thrown = false;
       b.docked = false;
+      b.flyBy = null;
       if (Number.isFinite(data.screenX) && Number.isFinite(data.screenY)) {
-        const pad = b.r + 24;
+        const pad = Math.min(b.r + 18, 96);
         b.x = clamp(data.screenX, vb.x + pad, vb.x + vb.width - pad);
         b.y = clamp(data.screenY, vb.y + pad, vb.y + vb.height - pad);
         b.tx = b.x;
         b.ty = b.y;
-        b.vx = Number.isFinite(data.vx) ? clamp(data.vx, -36, 36) : 0;
-        b.vy = Number.isFinite(data.vy) ? clamp(data.vy, -36, 36) : 0;
+        b.vx = Number.isFinite(data.vx) ? clamp(data.vx, -42, 42) : 0;
+        b.vy = Number.isFinite(data.vy) ? clamp(data.vy, -42, 42) : 0;
       }
     } else {
-      const vx = Number.isFinite(Number(data.vx)) ? clamp(Number(data.vx), -38, 38) : 0;
-      const vy = Number.isFinite(Number(data.vy)) ? clamp(Number(data.vy), -38, 38) : 0;
+      const vx = Number.isFinite(Number(data.vx)) ? clamp(Number(data.vx), -42, 42) : 0;
+      const vy = Number.isFinite(Number(data.vy)) ? clamp(Number(data.vy), -42, 42) : 0;
       const spd = Math.hypot(vx, vy);
       if (spd > 3.0) {
         b.thrown = true;
         b.vx = vx;
         b.vy = vy;
+        b.spinVel = clamp((vx - vy) * 0.015, -0.45, 0.45);
       } else {
         b.vx = 0;
         b.vy = 0;
@@ -122,7 +302,7 @@ class SquadPhysics {
     }
   }
 
-  // Trigger a fun billiard-throw test between two active bots
+  // Trigger a fun mass-weighted billiard-throw test between two active bots
   triggerDemoCollision(workArea) {
     const list = this.all();
     if (list.length < 2) return null;
@@ -131,22 +311,25 @@ class SquadPhysics {
     const b = list[1];
     a.docked = false;
     b.docked = false;
+    a.flyBy = null;
+    b.flyBy = null;
     b.x = clamp(b.x, wa.x + wa.width - 280, wa.x + wa.width - 100);
     b.y = clamp(b.y, wa.y + 180, wa.y + wa.height - 180);
     b.tx = b.x;
     b.ty = b.y;
-    a.x = clamp(b.x - 190, wa.x + 120, wa.x + wa.width - 120);
-    a.y = b.y - 12;
+    b.vx = 0;
+    b.vy = 0;
+    a.x = clamp(b.x - 210, wa.x + 120, wa.x + wa.width - 120);
+    a.y = b.y - 10;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const d = Math.max(1, Math.hypot(dx, dy));
     a.thrown = true;
-    a.vx = (dx / d) * 26;
-    a.vy = (dy / d) * 26;
+    a.vx = (dx / d) * 30;
+    a.vy = (dy / d) * 30;
     return { strikerId: a.id, victimId: b.id };
   }
 
-  // Swoop nearby buddy in playfully when user pets one orb!
   triggerPetJealousy(pettedId, workArea) {
     const petted = this.bodies.get(pettedId);
     if (!petted) return null;
@@ -164,72 +347,137 @@ class SquadPhysics {
     if (!closest) return null;
     closest.docked = false;
     closest.thrown = false;
+    closest.flyBy = null;
     const sideY = petted.y > wa.y + wa.height * 0.5 ? -96 : 96;
-    closest.tx = clamp(petted.x - 56, wa.x + 90, wa.x + wa.width - 96);
-    closest.ty = clamp(petted.y + sideY, wa.y + 96, wa.y + wa.height - 96);
+    closest.tx = clamp(petted.x - 58, wa.x + 86, wa.x + wa.width - 86);
+    closest.ty = clamp(petted.y + sideY, wa.y + 86, wa.y + wa.height - 86);
     closest.fastFlyUntil = Date.now() + 1400;
     closest.lastInteractAt = Date.now();
     return { pettedId, jealousId: closest.id };
   }
 
-  // Gently gather other active bots along the safe edge near the speaking bot to eavesdrop
   huddleNearSpeaker(speakerId, workArea) {
     const sp = this.bodies.get(speakerId);
     if (!sp) return;
     const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
     let slot = 0;
     for (const b of this.bodies.values()) {
-      if (b.id === speakerId || b.dragging || b.thrown) continue;
+      if (b.id === speakerId || b.dragging || b.thrown || b.flyBy) continue;
       slot += 1;
       const dir = slot % 2 === 1 ? -1 : 1;
-      const offsetY = dir * (96 + Math.floor((slot - 1) / 2) * 82);
+      const offsetY = dir * (Math.max(96, sp.r + b.r + 14) + Math.floor((slot - 1) / 2) * 82);
       b.docked = false;
-      b.tx = clamp(sp.x + (slot % 2 === 0 ? -14 : 8), wa.x + 96, wa.x + wa.width - 94);
-      b.ty = clamp(sp.y + offsetY, wa.y + 96, wa.y + wa.height - 96);
+      b.tx = clamp(sp.x + (slot % 2 === 0 ? -12 : 8), wa.x + 86, wa.x + wa.width - 86);
+      b.ty = clamp(sp.y + offsetY, wa.y + 86, wa.y + wa.height - 86);
       b.fastFlyUntil = Date.now() + 1200;
     }
   }
 
-  // Stack all active bots into an elegant vertical constellation spine along the right edge
   forceEdgeFormation(workArea) {
     const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
     const list = this.all();
     const maxR = list.reduce((m, b) => Math.max(m, b.r || 48), 48);
     const spacing = Math.max(76, Math.round(maxR * 1.48));
     const totalH = Math.max(0, (list.length - 1) * spacing);
-    const startY = clamp(Math.round(wa.y + wa.height * 0.52 - totalH / 2), wa.y + 110, wa.y + wa.height - 110 - totalH);
+    const startY = clamp(Math.round(wa.y + wa.height * 0.52 - totalH / 2), wa.y + 100, wa.y + wa.height - 100 - totalH);
     list.forEach((b, idx) => {
       if (b.dragging) return;
       b.thrown = false;
+      b.flyBy = null;
       b.docked = true;
       b.tx = wa.x + wa.width - 14;
-      b.ty = clamp(startY + idx * spacing, wa.y + 100, wa.y + wa.height - 100);
+      b.ty = clamp(startY + idx * spacing, wa.y + 92, wa.y + wa.height - 92);
       b.fastFlyUntil = Date.now() + 1100;
     });
   }
 
-  pickSafeEdgeTarget(body, cursorPt, workArea) {
+  // Pick a quiet work-safe perimeter perch OUTSIDE the active window/monitor!
+  pickSafeEdgeTarget(body, cursorPt, workArea, { allWorkAreas = null, activeWorkRect = null, avoidWorkArea = true } = {}) {
     const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
-    const candidates = [
-      { x: wa.x + wa.width - 102, y: wa.y + 135 },
-      { x: wa.x + wa.width - 102, y: wa.y + Math.round(wa.height * 0.36) },
-      { x: wa.x + wa.width - 102, y: wa.y + Math.round(wa.height * 0.62) },
-      { x: wa.x + wa.width - 102, y: wa.y + wa.height - 125 },
-      { x: wa.x + 102, y: wa.y + 145 },
-      { x: wa.x + 102, y: wa.y + wa.height - 135 },
-    ];
+    const padX = Math.max(58, (body.r || 48) + 12);
+    const padY = Math.max(60, (body.r || 48) + 14);
+
+    // 1. Respect explicit user-chosen home zone (except temporary cursor dodge)
+    if (body.homeZone && body.homeZone !== 'auto') {
+      const hp = this.resolveZonePoint(body.homeZone, wa, body.r || 48, body.zoneSlot || 0, body.homeRx, body.homeRy);
+      body.tx = hp.x;
+      body.ty = hp.y;
+      return;
+    }
+
+    // 2. Multi-Monitor Escape: if user has 2+ monitors & avoidWorkArea is ON, pick quiet secondary monitor!
+    let targetWa = wa;
+    let secondaryEdgeX = null;
+    if (avoidWorkArea && Array.isArray(allWorkAreas) && allWorkAreas.length >= 2) {
+      const others = allWorkAreas.filter((d) => d && (d.x !== wa.x || d.y !== wa.y));
+      if (others.length) {
+        const sec = others[0];
+        targetWa = sec;
+        // Sit near the inner edge closest to the working monitor so they feel nearby without touching work screen!
+        secondaryEdgeX = sec.x >= wa.x + wa.width - 20 ? sec.x + padX + 8 : sec.x + sec.width - padX - 8;
+      }
+    }
+
+    let candidates = [];
+    if (secondaryEdgeX !== null) {
+      candidates = [
+        { x: secondaryEdgeX, y: targetWa.y + padY + 24 },
+        { x: secondaryEdgeX, y: targetWa.y + Math.round(targetWa.height * 0.36) },
+        { x: secondaryEdgeX, y: targetWa.y + Math.round(targetWa.height * 0.62) },
+        { x: secondaryEdgeX, y: targetWa.y + targetWa.height - padY - 18 },
+      ];
+    } else {
+      // 3. Single-Monitor Smart Margin Detection: prefer open desktop strips OUTSIDE activeWorkRect!
+      if (avoidWorkArea && activeWorkRect && activeWorkRect.w >= 160 && activeWorkRect.h >= 120) {
+        const rightGap = (wa.x + wa.width) - (activeWorkRect.x + activeWorkRect.w);
+        const leftGap = activeWorkRect.x - wa.x;
+        const botGap = (wa.y + wa.height) - (activeWorkRect.y + activeWorkRect.h);
+        if (rightGap >= padX * 1.45) {
+          const cx = clamp(activeWorkRect.x + activeWorkRect.w + Math.round(rightGap * 0.52), wa.x + padX, wa.x + wa.width - padX);
+          candidates.push(
+            { x: cx, y: wa.y + padY + 24, outsideBonus: 260 },
+            { x: cx, y: wa.y + Math.round(wa.height * 0.50), outsideBonus: 260 },
+            { x: cx, y: wa.y + wa.height - padY - 24, outsideBonus: 260 }
+          );
+        }
+        if (leftGap >= padX * 1.45) {
+          const cx = clamp(wa.x + Math.round(leftGap * 0.48), wa.x + padX, wa.x + wa.width - padX);
+          candidates.push(
+            { x: cx, y: wa.y + padY + 24, outsideBonus: 240 },
+            { x: cx, y: wa.y + wa.height - padY - 24, outsideBonus: 240 }
+          );
+        }
+        if (botGap >= padY * 1.45) {
+          const cy = clamp(activeWorkRect.y + activeWorkRect.h + Math.round(botGap * 0.5), wa.y + padY, wa.y + wa.height - padY);
+          candidates.push({ x: wa.x + wa.width - padX - 24, y: cy, outsideBonus: 220 });
+        }
+      }
+
+      // Maximized-app fallback: tight outermost perimeter rail (keeps 100% of center canvas clear!)
+      candidates.push(
+        { x: wa.x + wa.width - padX, y: wa.y + padY + 18, outsideBonus: 80 },
+        { x: wa.x + wa.width - padX, y: wa.y + Math.round(wa.height * 0.34), outsideBonus: 60 },
+        { x: wa.x + wa.width - padX, y: wa.y + Math.round(wa.height * 0.66), outsideBonus: 60 },
+        { x: wa.x + wa.width - padX, y: wa.y + wa.height - padY - 12, outsideBonus: 90 },
+        { x: wa.x + padX, y: wa.y + padY + 18, outsideBonus: 35 },
+        { x: wa.x + padX, y: wa.y + wa.height - padY - 12, outsideBonus: 45 }
+      );
+    }
+
     let best = candidates[0];
     let bestScore = -Infinity;
     for (const c of candidates) {
-      const distCursor = cursorPt ? Math.hypot(c.x - cursorPt.x, c.y - cursorPt.y) : 400;
+      const distCursor = cursorPt ? Math.hypot(c.x - cursorPt.x, c.y - cursorPt.y) : 500;
       let minBuddy = 999;
       for (const other of this.bodies.values()) {
         if (other.id === body.id) continue;
         minBuddy = Math.min(minBuddy, Math.hypot(c.x - other.x, c.y - other.y));
       }
-      // Prefer right safe edge, away from cursor AND well spaced from buddies
-      const rightBonus = c.x > wa.x + wa.width * 0.5 ? 120 : 0;
-      const score = Math.min(distCursor, 520) * 0.7 + Math.min(minBuddy, 240) * 1.4 + rightBonus + Math.random() * 45;
+      const score =
+        Math.min(distCursor, 560) * 0.78 +
+        Math.min(minBuddy, 240) * 1.45 +
+        (c.outsideBonus || 0) +
+        Math.random() * 32;
       if (score > bestScore) {
         bestScore = score;
         best = c;
@@ -239,15 +487,20 @@ class SquadPhysics {
     body.ty = best.y;
   }
 
-  // Advance physics by 1 tick (~33ms). Returns events array: collision | bounce | tease | dockChanged
+  // Advance physics by 1 tick (~33ms). Returns events: collision | bounce | impact | tease | dock | flyby
   step({
     now = Date.now(),
     cursor = { x: 0, y: 0 },
+    cursorVx = 0,
+    cursorVy = 0,
     cursorSpeed = 0,
     workArea = { x: 0, y: 0, width: 1920, height: 1040 },
+    allWorkAreas = null,
+    activeWorkRect = null,
     roamMode = 'smart',
     edgeDockEnabled = true,
     banterEnabled = true,
+    avoidWorkArea = true,
     isHudOpen = false,
     isInGame = false,
     isZenActive = false,
@@ -257,95 +510,210 @@ class SquadPhysics {
     const events = [];
     const list = this.all();
     if (!list.length) return events;
+    const tSec = now * 0.001;
 
-    // 1. Integrate non-primary companion movement, throwing & wall bounces
+    // 1. Integrate movement, playful fly-bys, cursor slipstream wake, work avoidance & elastic wall bounces
     for (const b of list) {
       if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) {
-        b.x = workArea.x + workArea.width - 110;
-        b.y = workArea.y + workArea.height - 140;
+        b.x = workArea.x + workArea.width - 96;
+        b.y = workArea.y + workArea.height - 120;
       }
       if (!Number.isFinite(b.vx) || !Number.isFinite(b.vy)) {
         b.vx = 0;
         b.vy = 0;
         b.thrown = false;
       }
+      b.spinVel = (b.spinVel || 0) * 0.94;
+
       if (b.isPrimary && skipPrimaryIntegration) continue;
       if (b.dragging) continue;
 
       const distToCursor = Math.hypot(cursor.x - b.x, cursor.y - b.y);
       const holding = now < (b.speechHoldUntil || 0);
 
-      // Edge-dock formation & approach bloom
+      // A. Active Playful Fly-By Arc (smooth Bézier sweep across upper screen sky!)
+      if (b.flyBy) {
+        const fb = b.flyBy;
+        const el = now - fb.startAt;
+        if (el >= 0) {
+          const u = easeInOutQuad(el / fb.dur);
+          const inv = 1 - u;
+          const nx = inv * inv * fb.p0.x + 2 * inv * u * fb.pc.x + u * u * fb.p1.x;
+          const ny = inv * inv * fb.p0.y + 2 * inv * u * fb.pc.y + u * u * fb.p1.y;
+          b.vx = clamp(nx - b.x, -38, 38);
+          b.vy = clamp(ny - b.y, -38, 38);
+          b.x = nx;
+          b.y = ny;
+          if (el >= fb.dur) {
+            b.flyBy = null;
+            b.tx = fb.p1.x;
+            b.ty = fb.p1.y;
+            b.vx *= 0.35;
+            b.vy *= 0.35;
+            b.nextRoamAt = now + 26000;
+            // Return smoothly to explicit homeZone after landing if user pinned one
+            if (b.homeZone && b.homeZone !== 'auto') {
+              const hp = this.resolveZonePoint(b.homeZone, workArea, b.r, b.zoneSlot || 0, b.homeRx, b.homeRy);
+              b.tx = hp.x;
+              b.ty = hp.y;
+            }
+          }
+          continue;
+        }
+      }
+
+      // B. Edge-Dock Ambient Crescent (only for auto / right-edge bots, never overrides user's left/top/custom pin!)
+      const allowEdgeDock = edgeDockEnabled && (b.homeZone === 'auto' || b.homeZone === 'mid-right' || b.homeZone === 'bottom-right' || b.homeZone === 'top-right');
       if (distToCursor < 125 || isHudOpen || holding || isBusyThinking) {
         b.lastInteractAt = now;
         if (b.docked) {
           b.docked = false;
-          b.tx = Math.min(b.x, workArea.x + workArea.width - 102);
+          b.tx = Math.min(b.x, workArea.x + workArea.width - Math.max(76, b.r + 22));
           b.fastFlyUntil = now + 900;
           events.push({ type: 'dock', id: b.id, docked: false });
         }
       } else if (
-        edgeDockEnabled &&
+        allowEdgeDock &&
         (roamMode === 'smart' || roamMode === 'dock') &&
         !b.docked &&
         !b.thrown &&
         !isInGame &&
         !isZenActive &&
-        now - b.lastInteractAt > 45000
+        now - b.lastInteractAt > 42000 &&
+        (!Array.isArray(allWorkAreas) || allWorkAreas.length < 2 || !avoidWorkArea)
       ) {
         const idx = list.indexOf(b);
-        const spacing = 78;
-        const startY = clamp(Math.round(workArea.y + workArea.height * 0.52 - ((list.length - 1) * spacing) / 2), workArea.y + 100, workArea.y + workArea.height - 100);
+        const maxR = list.reduce((m, it) => Math.max(m, it.r || 48), 48);
+        const spacing = Math.max(76, Math.round(maxR * 1.48));
+        const startY = clamp(Math.round(workArea.y + workArea.height * 0.52 - ((list.length - 1) * spacing) / 2), workArea.y + 96, workArea.y + workArea.height - 96);
         b.docked = true;
         b.tx = workArea.x + workArea.width - 14;
-        b.ty = clamp(startY + idx * spacing, workArea.y + 100, workArea.y + workArea.height - 100);
+        b.ty = clamp(startY + idx * spacing, workArea.y + 92, workArea.y + workArea.height - 92);
         events.push({ type: 'dock', id: b.id, docked: true });
       }
 
+      // C. Free-Flight Thrown Momentum + Elastic Wall Rebound (with squash-impact feedback!)
       if (b.thrown) {
-        const pad = b.r + 18;
+        const pad = Math.max(46, b.r + 12);
+        // Clamp against the display containing the orb (supports throwing across multi-monitor!)
+        const hostWa =
+          (Array.isArray(allWorkAreas) &&
+            allWorkAreas.find((d) => b.x >= d.x - 40 && b.x <= d.x + d.width + 40 && b.y >= d.y - 40 && b.y <= d.y + d.height + 40)) ||
+          workArea;
         b.x += b.vx;
         b.y += b.vy;
         let bounced = false;
-        if (b.x < workArea.x + pad) { b.x = workArea.x + pad; b.vx = Math.abs(b.vx) * 0.78; bounced = true; }
-        else if (b.x > workArea.x + workArea.width - pad) { b.x = workArea.x + workArea.width - pad; b.vx = -Math.abs(b.vx) * 0.78; bounced = true; }
-        if (b.y < workArea.y + pad) { b.y = workArea.y + pad; b.vy = Math.abs(b.vy) * 0.78; bounced = true; }
-        else if (b.y > workArea.y + workArea.height - pad) { b.y = workArea.y + workArea.height - pad; b.vy = -Math.abs(b.vy) * 0.78; bounced = true; }
+        let impAng = 0;
+        if (b.x < hostWa.x + pad) { b.x = hostWa.x + pad; b.vx = Math.abs(b.vx) * 0.80; impAng = 0; bounced = true; }
+        else if (b.x > hostWa.x + hostWa.width - pad) { b.x = hostWa.x + hostWa.width - pad; b.vx = -Math.abs(b.vx) * 0.80; impAng = Math.PI; bounced = true; }
+        if (b.y < hostWa.y + pad) { b.y = hostWa.y + pad; b.vy = Math.abs(b.vy) * 0.80; impAng = Math.PI * 0.5; bounced = true; }
+        else if (b.y > hostWa.y + hostWa.height - pad) { b.y = hostWa.y + hostWa.height - pad; b.vy = -Math.abs(b.vy) * 0.80; impAng = -Math.PI * 0.5; bounced = true; }
         if (bounced) {
-          events.push({ type: 'bounce', id: b.id, speed: Math.hypot(b.vx, b.vy) });
+          const spd = Math.hypot(b.vx, b.vy);
+          b.spinVel = clamp(b.spinVel + (Math.random() - 0.5) * 0.35, -0.55, 0.55);
+          events.push({ type: 'bounce', id: b.id, speed: spd });
+          events.push({ type: 'impact', id: b.id, angle: impAng, strength: clamp(spd / 24, 0.25, 1.0) });
         }
-        b.vx *= 0.935;
-        b.vy *= 0.935;
+        // Heavier orbs preserve momentum slightly longer (realistic mass inertia!)
+        const drag = clamp(0.935 + (b.mass - 0.8) * 0.014, 0.925, 0.962);
+        b.vx *= drag;
+        b.vy *= drag;
         b.tx = b.x;
         b.ty = b.y;
-        if (Math.hypot(b.vx, b.vy) < 0.55) {
+        if (Math.hypot(b.vx, b.vy) < 0.52) {
           b.vx = 0;
           b.vy = 0;
           b.thrown = false;
-          b.nextRoamAt = now + 26000;
+          b.nextRoamAt = now + 22000;
+          if (avoidWorkArea && b.homeZone === 'auto') {
+            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
+          } else if (b.homeZone && b.homeZone !== 'auto' && b.homeZone !== 'custom') {
+            const hp = this.resolveZonePoint(b.homeZone, workArea, b.r, b.zoneSlot || 0);
+            b.tx = hp.x;
+            b.ty = hp.y;
+          }
         }
         continue;
       }
 
-      // Smart cursor dodge / gentle edge roam
-      if (!isHudOpen && !holding && !b.docked && (roamMode === 'smart' || roamMode === 'roam')) {
-        if (distToCursor < 92 && cursorSpeed > 34 && now - b.lastDodgeAt > 3200) {
+      // D. Aerodynamic Cursor Slipstream Wake (fast mouse passing near orb swirls it playfully!)
+      if (!b.docked && !holding && distToCursor > b.r * 0.65 && distToCursor < b.r + 92 && cursorSpeed > 26 && now - (b.lastWakeAt || 0) > 120) {
+        b.lastWakeAt = now;
+        const falloff = 1 - distToCursor / (b.r + 92);
+        const invM = 1 / Math.max(0.45, b.mass || 1);
+        b.vx = clamp(b.vx + cursorVx * 0.065 * falloff * invM, -18, 18);
+        b.vy = clamp(b.vy + cursorVy * 0.065 * falloff * invM, -18, 18);
+        b.spinVel = clamp(b.spinVel + (cursorVx - cursorVy) * 0.004 * falloff, -0.45, 0.45);
+      }
+
+      // E. Smart Active-Work Avoidance & Cursor Dodge
+      if (!isHudOpen && !holding && !b.docked && roamMode !== 'still') {
+        const dodgeDist = b.r + 58;
+        if (distToCursor < dodgeDist && cursorSpeed > 24 && now - b.lastDodgeAt > 2400) {
           b.lastDodgeAt = now;
-          this.pickSafeEdgeTarget(b, cursor, workArea);
-          b.nextRoamAt = now + 26000;
+          if (b.homeZone && b.homeZone !== 'auto') {
+            // Temporarily step politely out of cursor's way, then glide back home after 3.5s
+            const awayX = b.x >= cursor.x ? 1 : -1;
+            const awayY = b.y >= cursor.y ? 1 : -1;
+            b.tx = clamp(b.x + awayX * 110, workArea.x + b.r + 14, workArea.x + workArea.width - b.r - 14);
+            b.ty = clamp(b.y + awayY * 88, workArea.y + b.r + 14, workArea.y + workArea.height - b.r - 14);
+            b.yieldUntil = now + 3500;
+            b.fastFlyUntil = now + 1100;
+          } else {
+            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
+            b.fastFlyUntil = now + 1100;
+            b.nextRoamAt = now + 26000;
+          }
+        } else if (b.homeZone && b.homeZone !== 'auto') {
+          if (now >= (b.yieldUntil || 0)) {
+            const hp = this.resolveZonePoint(b.homeZone, workArea, b.r, b.zoneSlot || 0, b.homeRx, b.homeRy);
+            b.tx = hp.x;
+            b.ty = hp.y;
+          }
+        } else if (avoidWorkArea) {
+          // Ensure auto-mode orb NEVER lingers inside the central work viewport!
+          const innerL = workArea.x + Math.max(96, workArea.width * 0.08);
+          const innerR = workArea.x + workArea.width - Math.max(96, workArea.width * 0.08);
+          const innerT = workArea.y + Math.max(88, workArea.height * 0.10);
+          const innerB = workArea.y + workArea.height - Math.max(88, workArea.height * 0.10);
+          const insideCenter = b.tx > innerL && b.tx < innerR && b.ty > innerT && b.ty < innerB;
+          const insideActiveWin =
+            activeWorkRect &&
+            activeWorkRect.w < workArea.width * 0.90 &&
+            b.tx > activeWorkRect.x + 12 &&
+            b.tx < activeWorkRect.x + activeWorkRect.w - 12 &&
+            b.ty > activeWorkRect.y + 12 &&
+            b.ty < activeWorkRect.y + activeWorkRect.h - 12;
+
+          if (insideCenter || insideActiveWin || now > b.nextRoamAt) {
+            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
+            b.nextRoamAt = now + 28000 + Math.random() * 18000;
+          }
         } else if (now > b.nextRoamAt) {
-          this.pickSafeEdgeTarget(b, cursor, workArea);
-          b.nextRoamAt = now + 26000 + Math.random() * 16000;
+          this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea: false });
+          b.nextRoamAt = now + 28000 + Math.random() * 18000;
         }
       }
 
-      const dx = b.tx - b.x;
-      const dy = b.ty - b.y;
-      if (Math.abs(dx) > 0.6 || Math.abs(dy) > 0.6 || Math.abs(b.vx) > 0.15 || Math.abs(b.vy) > 0.15) {
-        const spring = now < b.fastFlyUntil ? 0.135 : 0.045;
-        const damp = now < b.fastFlyUntil ? 0.74 : 0.80;
-        b.vx = (b.vx + dx * spring) * damp;
-        b.vy = (b.vy + dy * spring) * damp;
+      // F. Second-Order Critically-Damped Spring-Damper Flight + Weightless Lissajous Hover Float
+      const hoverOn = !b.docked && !holding && !isHudOpen && roamMode !== 'still';
+      const hoverX = hoverOn ? Math.sin(tSec * 1.15 + b.hoverPhase) * 3.8 : 0;
+      const hoverY = hoverOn ? Math.cos(tSec * 0.88 + b.hoverPhase * 1.3) * 3.2 : 0;
+      const goalX = b.tx + hoverX;
+      const goalY = b.ty + hoverY;
+      const dx = goalX - b.x;
+      const dy = goalY - b.y;
+
+      if (Math.abs(dx) > 0.35 || Math.abs(dy) > 0.35 || Math.abs(b.vx) > 0.12 || Math.abs(b.vy) > 0.12) {
+        const fast = now < b.fastFlyUntil;
+        const stiffness = fast ? 0.11 : 0.042;
+        const damping = fast ? 0.78 : 0.84;
+        const maxAccel = fast ? 6.5 : 2.4;
+        const maxSpd = fast ? 26 : 14;
+        const ax = clamp(dx * stiffness, -maxAccel, maxAccel);
+        const ay = clamp(dy * stiffness, -maxAccel, maxAccel);
+        b.vx = clamp((b.vx + ax) * damping, -maxSpd, maxSpd);
+        b.vy = clamp((b.vy + ay) * damping, -maxSpd, maxSpd);
         b.x += b.vx;
         b.y += b.vy;
       } else {
@@ -354,7 +722,7 @@ class SquadPhysics {
       }
     }
 
-    // 2. Pairwise Orb-to-Orb Elastic Billiard Collisions & Soft Non-Overlap Separation (2-4+ Orbs!)
+    // 2. Pairwise Mass-Weighted 2D Elastic Billiard Collisions & Smooth Tangential Orbital Separation
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i];
@@ -365,50 +733,61 @@ class SquadPhysics {
         let dist = Math.hypot(dx, dy);
         if (dist < 0.001) {
           dx = 1;
-          dy = 0.2;
+          dy = 0.25;
           dist = 1;
         }
         const nx = dx / dist;
         const ny = dy / dist;
         const minDist = a.r + b.r;
-        const softDist = minDist + 14;
+        const softDist = minDist + 18;
 
         if (dist < minDist) {
-          // Separate overlapping bodies cleanly
+          const invA = a.dragging ? 0 : 1 / Math.max(0.30, a.mass || 1);
+          const invB = b.dragging ? 0 : 1 / Math.max(0.30, b.mass || 1);
+          const invSum = Math.max(0.001, invA + invB);
           const overlap = minDist - dist;
-          if (a.dragging && !b.dragging) {
-            b.x += nx * overlap;
-            b.y += ny * overlap;
-          } else if (b.dragging && !a.dragging) {
-            a.x -= nx * overlap;
-            a.y -= ny * overlap;
-          } else {
-            a.x -= nx * overlap * 0.5;
-            a.y -= ny * overlap * 0.5;
-            b.x += nx * overlap * 0.5;
-            b.y += ny * overlap * 0.5;
-          }
+
+          a.x -= nx * overlap * (invA / invSum);
+          a.y -= ny * overlap * (invA / invSum);
+          b.x += nx * overlap * (invB / invSum);
+          b.y += ny * overlap * (invB / invSum);
 
           const rvx = a.vx - b.vx;
           const rvy = a.vy - b.vy;
           const closingSpeed = rvx * nx + rvy * ny;
-          const hardHit = closingSpeed > 3.2 || a.thrown || b.thrown || a.dragging || b.dragging;
+          const hardHit = closingSpeed > 2.8 || a.thrown || b.thrown || a.dragging || b.dragging;
 
-          if (hardHit && closingSpeed > 0.5) {
+          if (hardHit && closingSpeed > 0.4) {
             const restitution = 0.88;
-            const impulse = Math.max(closingSpeed, 6.5) * restitution;
+            // True conservation of momentum: giant 140% orb sends tiny 70% orb flying!
+            const jMag = ((1 + restitution) * Math.max(closingSpeed, 5.5)) / invSum;
             if (!a.dragging) {
-              a.vx = clamp(a.vx - nx * impulse * 0.72, -34, 34);
-              a.vy = clamp(a.vy - ny * impulse * 0.72, -34, 34);
-              if (Math.hypot(a.vx, a.vy) > 4.2) a.thrown = true;
+              a.vx = clamp(a.vx - nx * jMag * invA, -36, 36);
+              a.vy = clamp(a.vy - ny * jMag * invA, -36, 36);
+              if (Math.hypot(a.vx, a.vy) > 4.0) a.thrown = true;
             }
             if (!b.dragging) {
-              b.vx = clamp(b.vx + nx * impulse * 0.92, -34, 34);
-              b.vy = clamp(b.vy + ny * impulse * 0.92, -34, 34);
-              if (Math.hypot(b.vx, b.vy) > 4.2) b.thrown = true;
+              b.vx = clamp(b.vx + nx * jMag * invB, -36, 36);
+              b.vy = clamp(b.vy + ny * jMag * invB, -36, 36);
+              if (Math.hypot(b.vx, b.vy) > 4.0) b.thrown = true;
             }
+
+            // Tangential spin transfer on grazing hits
+            const tx = -ny;
+            const ty = nx;
+            const tanSlip = rvx * tx + rvy * ty;
+            a.spinVel = clamp((a.spinVel || 0) - tanSlip * 0.024, -0.6, 0.6);
+            b.spinVel = clamp((b.spinVel || 0) + tanSlip * 0.024, -0.6, 0.6);
+
             a.docked = false;
             b.docked = false;
+            a.flyBy = null;
+            b.flyBy = null;
+
+            const impactAng = Math.atan2(ny, nx);
+            const strength = clamp(closingSpeed / 22, 0.3, 1.0);
+            events.push({ type: 'impact', id: a.id, angle: impactAng, strength: clamp(strength * invA * 0.9, 0.2, 1.0) });
+            events.push({ type: 'impact', id: b.id, angle: impactAng + Math.PI, strength: clamp(strength * invB * 0.9, 0.2, 1.0) });
 
             const pairKey = [a.id, b.id].sort().join('|');
             const lastAt = this.lastCollisionPairAt.get(pairKey) || 0;
@@ -428,16 +807,34 @@ class SquadPhysics {
               });
             }
           }
-        } else if (dist < softDist && !a.thrown && !b.thrown) {
-          // Gentle personal-space repulsion so idle bots never clump together
-          const push = (softDist - dist) * 0.04;
-          if (!a.dragging) { a.tx -= nx * push; a.ty -= ny * push; }
-          if (!b.dragging) { b.tx += nx * push; b.ty += ny * push; }
+        } else if (dist < softDist && !a.thrown && !b.thrown && !a.flyBy && !b.flyBy) {
+          // Smooth magnetic cushion + slight tangential swirl so bots glide around each other cleanly
+          const push = (softDist - dist) * 0.045;
+          const swirl = push * 0.22;
+          if (!a.dragging) { a.tx -= nx * push - ny * swirl; a.ty -= ny * push + nx * swirl; }
+          if (!b.dragging) { b.tx += nx * push - ny * swirl; b.ty += ny * push + nx * swirl; }
         }
       }
     }
 
-    // 3. Autonomous Edge-of-Screen Playful Tag / Tease (zero center intrusion!)
+    // 3. Occasional Playful Fly-By across the sky (Exception #2 — rare & brief, never blocks work!)
+    if (
+      !isHudOpen &&
+      !isInGame &&
+      !isZenActive &&
+      !isBusyThinking &&
+      roamMode !== 'still' &&
+      now >= this.nextFlyByAt
+    ) {
+      const fb = this.triggerFlyBy(workArea, now);
+      if (fb) {
+        events.push({ type: 'flyby', leadId: fb.leadId, buddyId: fb.buddyId });
+      } else {
+        this.nextFlyByAt = now + 90000;
+      }
+    }
+
+    // 4. Autonomous Edge-of-Screen Playful Tag / Tease (stays strictly on safe edges!)
     if (
       banterEnabled &&
       list.length >= 2 &&
@@ -447,25 +844,29 @@ class SquadPhysics {
       !isBusyThinking &&
       now >= this.nextSocialAt
     ) {
-      const eligible = list.filter((b) => !b.dragging && !b.thrown && !b.docked && b.talkLevel !== 'quiet' && now >= (b.speechHoldUntil || 0));
+      const eligible = list.filter((b) => !b.dragging && !b.thrown && !b.docked && !b.flyBy && b.talkLevel !== 'quiet' && now >= (b.speechHoldUntil || 0));
       if (eligible.length >= 2) {
         const from = eligible[Math.floor(Math.random() * eligible.length)];
         const others = eligible.filter((b) => b.id !== from.id);
         const to = others[Math.floor(Math.random() * others.length)];
-        // Swoop gently near buddy on safe side then back off
-        from.tx = clamp(to.x - 76, workArea.x + 96, workArea.x + workArea.width - 96);
-        from.ty = clamp(to.y + (to.y > workArea.y + workArea.height * 0.5 ? -68 : 68), workArea.y + 96, workArea.y + workArea.height - 96);
+        from.tx = clamp(to.x + (to.x > workArea.x + workArea.width * 0.5 ? -56 : 56), workArea.x + 76, workArea.x + workArea.width - 76);
+        from.ty = clamp(to.y + (to.y > workArea.y + workArea.height * 0.5 ? -78 : 78), workArea.y + 84, workArea.y + workArea.height - 84);
         from.fastFlyUntil = now + 1200;
         events.push({ type: 'tease', fromId: from.id, toId: to.id });
       }
-      this.nextSocialAt = now + 52000 + Math.random() * 38000;
+      this.nextSocialAt = now + 54000 + Math.random() * 40000;
     }
 
-    // Final safety clamp on all non-docked bodies
+    // Final multi-monitor-safe clamp
     for (const b of list) {
       if (!b.docked && !b.dragging) {
-        b.x = clamp(b.x, workArea.x + 56, workArea.x + workArea.width - 56);
-        b.y = clamp(b.y, workArea.y + 56, workArea.y + workArea.height - 56);
+        const hostWa =
+          (Array.isArray(allWorkAreas) &&
+            allWorkAreas.find((d) => b.x >= d.x - 60 && b.x <= d.x + d.width + 60 && b.y >= d.y - 60 && b.y <= d.y + d.height + 60)) ||
+          workArea;
+        const pad = Math.min(b.r + 6, 76);
+        b.x = clamp(b.x, hostWa.x + pad, hostWa.x + hostWa.width - pad);
+        b.y = clamp(b.y, hostWa.y + pad, hostWa.y + hostWa.height - pad);
       }
     }
 

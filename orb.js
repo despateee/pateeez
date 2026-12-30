@@ -127,6 +127,11 @@
   let peekMaxHoldMs = 0;
   let lastPeekAnnoyNotify = 0;
   let flyVel = { x: 0, y: 0 };
+  let impactSquash = 0;
+  let impactAngle = 0;
+  let impactPhase = 0;
+  let spinOffset = 0;
+  let spinVel = 0;
   let scatterBurst = 0;
   let revertTimer = null;
 
@@ -2124,6 +2129,14 @@
     audioSmooth += (audioTarget - audioSmooth) * 0.25;
     scatterBurst *= 0.89;
     shakeEnergy *= 0.94;
+    if (impactSquash > 0.005) {
+      impactPhase += 0.42;
+      impactSquash *= 0.88;
+    } else {
+      impactSquash = 0;
+    }
+    spinOffset += spinVel;
+    spinVel *= 0.93;
 
     const pal = getPalette(currentShape);
     const targets = resolveActiveTargets(currentShape);
@@ -2193,6 +2206,13 @@
       ctx.arc(CX, CY, mistR, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    const flySpeed = Math.hypot(flyVel.x, flyVel.y);
+    const aeroStretch = !mediaMode && !isHalo ? clamp(flySpeed * 0.015, 0, 0.24) : 0;
+    const aeroAng = flySpeed > 0.4 ? Math.atan2(flyVel.y, flyVel.x) : 0;
+    const aeroCos = Math.cos(aeroAng), aeroSin = Math.sin(aeroAng);
+    const sqWave = impactSquash > 0.005 ? Math.sin(impactPhase) * impactSquash * 0.26 : 0;
+    const sqCos = Math.cos(impactAngle), sqSin = Math.sin(impactAngle);
 
     const drawList = [];
     for (let i = 0; i < N; i++) {
@@ -2559,9 +2579,28 @@
       const dockScaleX = lerp(1.0, 0.25, dockMix);
       const dockScaleY = lerp(1.0, 1.15, dockMix);
       const dockOffsetX = dockMix * 36;
-      const tx = rx1 * breathe * dockScaleX + dockOffsetX - flyVel.x * (i > 170 ? 1.2 : 0.3);
-      const ty = ry2 * breathe * dockScaleY - flyVel.y * (i > 170 ? 1.2 : 0.3);
+      let tx = rx1 * breathe * dockScaleX + dockOffsetX - flyVel.x * (i > 170 ? 1.2 : 0.3);
+      let ty = ry2 * breathe * dockScaleY - flyVel.y * (i > 170 ? 1.2 : 0.3);
       const tz = rz2 * breathe;
+
+      // Aerodynamic velocity comet stretch (elongates smoothly along flight vector, preserves volume!)
+      if (aeroStretch > 0.01) {
+        const along = tx * aeroCos + ty * aeroSin;
+        const perp = -tx * aeroSin + ty * aeroCos;
+        const sAlong = along * (1 + aeroStretch);
+        const sPerp = perp * (1 - aeroStretch * 0.42);
+        tx = sAlong * aeroCos - sPerp * aeroSin;
+        ty = sAlong * aeroSin + sPerp * aeroCos;
+      }
+      // Elastic impact jelly squash-and-rebound on billiard hit or wall bounce!
+      if (Math.abs(sqWave) > 0.004) {
+        const along = tx * sqCos + ty * sqSin;
+        const perp = -tx * sqSin + ty * sqCos;
+        const sAlong = along * (1 - sqWave);
+        const sPerp = perp * (1 + sqWave * 0.65);
+        tx = sAlong * sqCos - sPerp * sqSin;
+        ty = sAlong * sqSin + sPerp * sqCos;
+      }
 
       p.vx += (tx - p.x) * 0.088;
       p.vy += (ty - p.y) * 0.088;
@@ -3155,6 +3194,16 @@
 
     flyVel.x = mediaMode ? 0 : (pt.vx || 0);
     flyVel.y = mediaMode ? 0 : (pt.vy || 0);
+    if (typeof pt?.spin === 'number' && Math.abs(pt.spin) > 0.01) {
+      spinVel = clamp(pt.spin, -0.5, 0.5);
+    }
+    if (typeof pt?.impact === 'number' && pt.impact > 0.05) {
+      impactSquash = clamp(pt.impact, 0.2, 1.0);
+      impactAngle = Number(pt.impactAngle) || 0;
+      impactPhase = 0;
+      scatterBurst = Math.max(scatterBurst, pt.impact * 0.72);
+      wakeEco();
+    }
   });
 
   window.pateeez.onOrbState((data) => {

@@ -477,7 +477,17 @@ while ($true) {
         $fs = (-not $isSelf) -and [PtzWinBridge]::IsWindowFullscreen($h, $cls)
         $fsBool = if ($fs) { "true" } else { "false" }
         $selfBool = if ($isSelf) { "true" } else { "false" }
-        $json = '{"hwnd":' + [int64]$h + ',"pid":' + $wpid + ',"proc":"' + (Escape-Json $procName) + '","cls":"' + (Escape-Json $cls) + '","title":"' + (Escape-Json $sbTitle.ToString()) + '","fullscreen":' + $fsBool + ',"isSelf":' + $selfBool + '}'
+        $rectJson = "null"
+        if (-not $isSelf -and $cls -ne "Progman" -and $cls -ne "WorkerW" -and $cls -ne "Shell_TrayWnd" -and $cls -ne "Shell_SecondaryTrayWnd") {
+          $fr = New-Object PtzWinBridge+RECT
+          if ([PtzWinBridge]::GetWindowRect($h, [ref]$fr)) {
+            $fw = $fr.R - $fr.L; $fh = $fr.B - $fr.T
+            if ($fw -ge 160 -and $fh -ge 120) {
+              $rectJson = '{"x":' + $fr.L + ',"y":' + $fr.T + ',"w":' + $fw + ',"h":' + $fh + '}'
+            }
+          }
+        }
+        $json = '{"hwnd":' + [int64]$h + ',"pid":' + $wpid + ',"proc":"' + (Escape-Json $procName) + '","cls":"' + (Escape-Json $cls) + '","title":"' + (Escape-Json $sbTitle.ToString()) + '","fullscreen":' + $fsBool + ',"isSelf":' + $selfBool + ',"rect":' + $rectJson + '}'
         Reply ("OK " + $json)
       }
       "COPY_SEL" {

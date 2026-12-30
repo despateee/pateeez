@@ -469,15 +469,17 @@
               <span class="field-label" id="lbl-squad-title">✦ Biệt đội Chòm Sao (Bật con nào nhảy ra con đó)</span>
               <button class="mini-pill-btn accent" id="btn-squad-add">+ Thêm Bot</button>
             </div>
-            <div class="grid-2">
-              <div class="clean-switch-inline"><span id="lbl-sq-banter">Tự cà khịa giữa các con</span><button class="switch-btn on" id="btn-sq-banter">BẬT</button></div>
-              <div class="clean-switch-inline"><span id="lbl-sq-stream">✨ Dải sao truyền dữ liệu</span><button class="switch-btn on" id="btn-sq-stream">BẬT</button></div>
+            <div class="grid-3">
+              <div class="clean-switch-inline"><span id="lbl-sq-banter">Tự cà khịa</span><button class="switch-btn on" id="btn-sq-banter">BẬT</button></div>
+              <div class="clean-switch-inline"><span id="lbl-sq-stream">✨ Dải sao</span><button class="switch-btn on" id="btn-sq-stream">BẬT</button></div>
+              <div class="clean-switch-inline"><span id="lbl-sq-avoid">🛡️ Né việc</span><button class="switch-btn on" id="btn-sq-avoid">BẬT</button></div>
             </div>
-            <div class="squad-demo-row">
-              <button class="chip-btn" id="btn-sq-demo-hit">🎱 Va chạm bi-a</button>
-              <button class="chip-btn" id="btn-sq-demo-banter">💬 Cãi nhau thử</button>
-              <button class="chip-btn" id="btn-sq-demo-stream">✨ Bắn dải sao</button>
-              <button class="chip-btn" id="btn-sq-demo-dock">🧲 Xếp hàng mép</button>
+            <div class="squad-demo-row-5">
+              <button class="chip-btn" id="btn-sq-demo-hit">🎱 Bi-a</button>
+              <button class="chip-btn" id="btn-sq-demo-banter">💬 Cãi nhau</button>
+              <button class="chip-btn" id="btn-sq-demo-stream">✨ Dải sao</button>
+              <button class="chip-btn" id="btn-sq-demo-flyby">🚀 Bay lướt</button>
+              <button class="chip-btn" id="btn-sq-demo-dock">🧲 Xếp mép</button>
             </div>
           </div>
 
@@ -553,6 +555,31 @@
                 </div>
               </div>
               <input type="range" id="sq-ed-scale" min="55" max="150" step="1" value="85" />
+            </div>
+
+            <!-- Per-Bot Screen Position Picker (3x3 Interactive Mini-Monitor + Pin Dragged Spot) -->
+            <div class="sq-pos-box">
+              <div class="field-row">
+                <span class="micro-lbl" id="lbl-sq-ed-pos">📍 Vị trí đậu trên màn hình</span>
+                <span class="field-val" id="sq-ed-pos-val">Tự né vùng làm việc</span>
+              </div>
+              <div class="sq-pos-layout">
+                <div class="sq-pos-monitor" id="sq-pos-grid">
+                  <button type="button" class="sq-zone-btn" data-zone="top-left" title="Góc trên trái">↖</button>
+                  <button type="button" class="sq-zone-btn" data-zone="top-center" title="Mép trên giữa">↑</button>
+                  <button type="button" class="sq-zone-btn" data-zone="top-right" title="Góc trên phải">↗</button>
+                  <button type="button" class="sq-zone-btn" data-zone="mid-left" title="Mép trái giữa">←</button>
+                  <button type="button" class="sq-zone-btn active" data-zone="auto" title="Tự né màn hình làm việc">✦</button>
+                  <button type="button" class="sq-zone-btn" data-zone="mid-right" title="Mép phải giữa">→</button>
+                  <button type="button" class="sq-zone-btn" data-zone="bottom-left" title="Góc dưới trái">↙</button>
+                  <button type="button" class="sq-zone-btn" data-zone="bottom-center" title="Mép dưới giữa">↓</button>
+                  <button type="button" class="sq-zone-btn" data-zone="bottom-right" title="Góc dưới phải">↘</button>
+                </div>
+                <div class="sq-pos-side">
+                  <div class="tiny-sub" id="sq-pos-hint">Bấm góc để bay tới ngay, hoặc kéo con bot trên màn hình rồi bấm Ghim.</div>
+                  <button type="button" class="chip-btn" id="btn-sq-pin-here">📍 Ghim vị trí đang đứng</button>
+                </div>
+              </div>
             </div>
 
             <!-- Per-Bot Super-Smart Live Vision Setup -->

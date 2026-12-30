@@ -24,9 +24,11 @@
   const btnSquadAdd = document.getElementById('btn-squad-add');
   const btnSqBanter = document.getElementById('btn-sq-banter');
   const btnSqStream = document.getElementById('btn-sq-stream');
+  const btnSqAvoid = document.getElementById('btn-sq-avoid');
   const btnSqDemoHit = document.getElementById('btn-sq-demo-hit');
   const btnSqDemoBanter = document.getElementById('btn-sq-demo-banter');
   const btnSqDemoStream = document.getElementById('btn-sq-demo-stream');
+  const btnSqDemoFlyby = document.getElementById('btn-sq-demo-flyby');
   const btnSqDemoDock = document.getElementById('btn-sq-demo-dock');
   const squadRosterList = document.getElementById('squad-roster-list');
   const squadWarnMsg = document.getElementById('squad-warn-msg');
@@ -46,6 +48,8 @@
   const sqEdTalk = document.getElementById('sq-ed-talk');
   const sqEdScale = document.getElementById('sq-ed-scale');
   const sqEdScaleVal = document.getElementById('sq-ed-scale-val');
+  const sqEdPosVal = document.getElementById('sq-ed-pos-val');
+  const btnSqPinHere = document.getElementById('btn-sq-pin-here');
   const btnSqEdSv = document.getElementById('btn-sq-ed-sv');
   const btnSqEdSvTest = document.getElementById('btn-sq-ed-sv-test');
   const sqEdSvInterval = document.getElementById('sq-ed-sv-interval');
@@ -60,6 +64,9 @@
   let currentSquad = null;
   let editingBotId = null;
   let editingOrigScale = null;
+  let editingHomeZone = 'auto';
+  let editingHomeRx = null;
+  let editingHomeRy = null;
   let editingSvEnabled = false;
   let funnyPickIdx = 0;
   const ctxStrip = document.getElementById('ctx-strip');
@@ -907,10 +914,81 @@
     if (sqEdScaleVal) sqEdScaleVal.textContent = `${p}% · ${px}px`;
   }
 
+  function zoneDisplayLabel(zone, rx = null, ry = null) {
+    const vi = {
+      auto: 'Tự né vùng làm việc',
+      'top-left': 'Góc trên trái',
+      'top-center': 'Mép trên giữa',
+      'top-right': 'Góc trên phải',
+      'mid-left': 'Mép trái giữa',
+      'mid-right': 'Mép phải giữa',
+      'bottom-left': 'Góc dưới trái',
+      'bottom-center': 'Mép dưới giữa',
+      'bottom-right': 'Góc dưới phải',
+      custom: Number.isFinite(rx) && Number.isFinite(ry) ? `Đã ghim (${Math.round(rx * 100)}%, ${Math.round(ry * 100)}%)` : 'Vị trí tự ghim',
+    };
+    const en = {
+      auto: 'Auto Avoid Work Area',
+      'top-left': 'Top Left',
+      'top-center': 'Top Center',
+      'top-right': 'Top Right',
+      'mid-left': 'Middle Left',
+      'mid-right': 'Middle Right',
+      'bottom-left': 'Bottom Left',
+      'bottom-center': 'Bottom Center',
+      'bottom-right': 'Bottom Right',
+      custom: Number.isFinite(rx) && Number.isFinite(ry) ? `Pinned (${Math.round(rx * 100)}%, ${Math.round(ry * 100)}%)` : 'Custom Pinned',
+    };
+    return (isEn() ? en : vi)[zone] || (isEn() ? en.auto : vi.auto);
+  }
+
+  function syncSqEditorPosUI() {
+    document.querySelectorAll('.sq-zone-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.zone === editingHomeZone);
+    });
+    if (sqEdPosVal) sqEdPosVal.textContent = zoneDisplayLabel(editingHomeZone, editingHomeRx, editingHomeRy);
+    if (btnSqPinHere) btnSqPinHere.classList.toggle('active', editingHomeZone === 'custom');
+  }
+
   function syncSqEditorSvUI() {
     const onTxt = tr('on');
     const offTxt = tr('off');
-    if (btnSqEdSv) {
+    document.querySelectorAll('.sq-zone-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      editingHomeZone = btn.dataset.zone || 'auto';
+      editingHomeRx = null;
+      editingHomeRy = null;
+      syncSqEditorPosUI();
+      if (editingBotId && window.pateeez.squadPreviewPosition) {
+        window.pateeez.squadPreviewPosition(editingBotId, editingHomeZone, null, null);
+      }
+    });
+  });
+  if (btnSqPinHere) {
+    btnSqPinHere.addEventListener('click', async () => {
+      if (!editingBotId || !window.pateeez.squadCapturePosition) return;
+      const res = await window.pateeez.squadCapturePosition(editingBotId);
+      if (res?.ok) {
+        editingHomeZone = 'custom';
+        editingHomeRx = res.rx;
+        editingHomeRy = res.ry;
+        if (res.squad) {
+          currentSquad = res.squad;
+          renderSquadRoster();
+        }
+        syncSqEditorPosUI();
+      }
+    });
+  }
+  if (btnSqAvoid) {
+    btnSqAvoid.addEventListener('click', async () => {
+      if (!currentSquad) return;
+      currentSquad = await window.pateeez.setSquadOptions({ avoidWorkArea: currentSquad.avoidWorkArea === false });
+      renderSquadRoster();
+    });
+  }
+  if (btnSqDemoFlyby) btnSqDemoFlyby.addEventListener('click', () => window.pateeez.squadDemoAction('flyby'));
+  if (btnSqEdSv) {
       btnSqEdSv.classList.toggle('on', editingSvEnabled);
       btnSqEdSv.textContent = editingSvEnabled ? onTxt : offTxt;
     }
@@ -953,6 +1031,9 @@
     if (!squadEditor) return;
     editingBotId = bot ? bot.id : null;
     editingOrigScale = bot ? (Number(bot.scale) || (bot.isPrimary ? 1.0 : 0.85)) : null;
+    editingHomeZone = bot?.homeZone || 'auto';
+    editingHomeRx = Number.isFinite(Number(bot?.homeRx)) ? Number(bot.homeRx) : null;
+    editingHomeRy = Number.isFinite(Number(bot?.homeRy)) ? Number(bot.homeRy) : null;
     editingSvEnabled = Boolean(bot?.smartVisionEnabled);
     squadEditor.classList.remove('hidden');
     if (sqEdTitle) sqEdTitle.textContent = bot ? `${isEn() ? 'Edit' : 'Sửa'}: ${bot.name}` : (isEn() ? '+ New Companion Profile' : '+ Tạo Profile Bot Mới');
@@ -968,6 +1049,7 @@
     sqEdModel.value = bot ? (bot.selectedModel || bot.ollamaModel || bot.apiModel || '') : '';
     sqEdKey.value = bot ? (bot.apiKey || '') : '';
     syncSqEditorSizeLabel(Math.round((bot ? (Number(bot.scale) || (bot.isPrimary ? 1.0 : 0.85)) : 0.85) * 100));
+    syncSqEditorPosUI();
     if (sqEdSvInterval) sqEdSvInterval.value = String(bot?.smartVisionIntervalSec || 180);
     if (sqEdSvModel) sqEdSvModel.value = bot?.smartVisionModel || '';
     syncSqEditorSvUI();
@@ -1009,6 +1091,11 @@
       const sOn = currentSquad.streamsEnabled !== false;
       btnSqStream.classList.toggle('on', sOn);
       btnSqStream.textContent = sOn ? onTxt : offTxt;
+    }
+    if (btnSqAvoid) {
+      const aOn = currentSquad.avoidWorkArea !== false;
+      btnSqAvoid.classList.toggle('on', aOn);
+      btnSqAvoid.textContent = aOn ? onTxt : offTxt;
     }
     const activeCount = getEnabledSquadBots().length;
     if (squadWarnMsg) {
@@ -1116,6 +1203,9 @@
       orbSkin: sqEdSkin.value,
       talkLevel: sqEdTalk.value,
       scale: Number(sc.toFixed(2)),
+      homeZone: editingHomeZone || 'auto',
+      homeRx: editingHomeZone === 'custom' ? editingHomeRx : null,
+      homeRy: editingHomeZone === 'custom' ? editingHomeRy : null,
       smartVisionEnabled: Boolean(editingSvEnabled),
       smartVisionIntervalSec: parseInt(sqEdSvInterval?.value, 10) || 180,
       smartVisionModel: (sqEdSvModel?.value || '').trim(),
@@ -1157,6 +1247,41 @@
       }
     });
   });
+  document.querySelectorAll('.sq-zone-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      editingHomeZone = btn.dataset.zone || 'auto';
+      editingHomeRx = null;
+      editingHomeRy = null;
+      syncSqEditorPosUI();
+      if (editingBotId && window.pateeez.squadPreviewPosition) {
+        window.pateeez.squadPreviewPosition(editingBotId, editingHomeZone, null, null);
+      }
+    });
+  });
+  if (btnSqPinHere) {
+    btnSqPinHere.addEventListener('click', async () => {
+      if (!editingBotId || !window.pateeez.squadCapturePosition) return;
+      const res = await window.pateeez.squadCapturePosition(editingBotId);
+      if (res?.ok) {
+        editingHomeZone = 'custom';
+        editingHomeRx = res.rx;
+        editingHomeRy = res.ry;
+        if (res.squad) {
+          currentSquad = res.squad;
+          renderSquadRoster();
+        }
+        syncSqEditorPosUI();
+      }
+    });
+  }
+  if (btnSqAvoid) {
+    btnSqAvoid.addEventListener('click', async () => {
+      if (!currentSquad) return;
+      currentSquad = await window.pateeez.setSquadOptions({ avoidWorkArea: currentSquad.avoidWorkArea === false });
+      renderSquadRoster();
+    });
+  }
+  if (btnSqDemoFlyby) btnSqDemoFlyby.addEventListener('click', () => window.pateeez.squadDemoAction('flyby'));
   if (btnSqEdSv) {
     btnSqEdSv.addEventListener('click', () => {
       editingSvEnabled = !editingSvEnabled;

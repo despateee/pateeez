@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld('pateeez', {
   squadLoginWeb: (provider) => ipcRenderer.invoke('squad:login-web', provider),
   squadDemoAction: (action) => ipcRenderer.invoke('squad:demo', action),
   squadPreviewSize: (botId, scale) => ipcRenderer.send('squad:preview-size', { botId, scale }),
+  squadPreviewPosition: (botId, zone, rx = null, ry = null) => ipcRenderer.send('squad:preview-position', { botId, zone, rx, ry }),
+  squadCapturePosition: (botId) => ipcRenderer.invoke('squad:capture-position', botId),
   onHudSquadUpdated: (cb) => ipcRenderer.on('hud:squad-updated', (_e, data) => cb(data)),
 
   // Region Snipping Overlay APIs (Alt+S)

@@ -200,6 +200,8 @@ let lastOrbLumaProbeAt = 0;
 let lastOrbLumaPos = { x: -999, y: -999 };
 let lastOrbLightSurface = false;
 let cachedForegroundApp = '';
+let activeWorkRect = null; // DIP rect { x, y, w, h } of user's active working window
+let activeWorkDisplayWa = null; // workArea of the monitor currently containing the active working window
 let ttsPulseTimer = null;
 let roamMode = 'smart';
 let nextRoamAt = Date.now() + 30000;
@@ -372,11 +374,16 @@ function playRestHandTug(msg) {
   } else {
     sendOrbState('hand', { durationMs: 0, burst: true });
   }
+  const pBody = squadPhysics ? squadPhysics.get('pateeez-prime') : null;
   orbTarget.x = pt.x;
   orbTarget.y = pt.y;
   isThrown = false;
   fastFlyUntil = Date.now() + 1800;
   speechHoldUntil = Date.now() + 14000;
+  if (pBody) {
+    pBody.tx = pt.x; pBody.ty = pt.y; pBody.thrown = false; pBody.docked = false; pBody.flyBy = null;
+    pBody.fastFlyUntil = fastFlyUntil; pBody.speechHoldUntil = speechHoldUntil;
+  }
 
   setTimeout(() => {
     tugLockUntil = Date.now() + 1350;
@@ -1940,16 +1947,42 @@ function clamp(v, min, max) {
   return Math.max(lo, Math.min(hi, num));
 }
 
+function commandPrimaryFlight(tx, ty, { fastMs = 1400, holdMs = 0 } = {}) {
+  orbTarget.x = tx;
+  orbTarget.y = ty;
+  isThrown = false;
+  const now = Date.now();
+  if (fastMs > 0) fastFlyUntil = now + fastMs;
+  if (holdMs > 0) speechHoldUntil = Math.max(speechHoldUntil, now + holdMs);
+  const pBody = squadPhysics ? squadPhysics.get('pateeez-prime') : null;
+  if (pBody) {
+    pBody.tx = tx;
+    pBody.ty = ty;
+    pBody.thrown = false;
+    pBody.docked = false;
+    pBody.flyBy = null;
+    if (fastMs > 0) pBody.fastFlyUntil = now + fastMs;
+    if (holdMs > 0) pBody.speechHoldUntil = Math.max(pBody.speechHoldUntil || 0, now + holdMs);
+  }
+}
+
+function getAllDisplayWorkAreas() {
+  return screen.getAllDisplays().map((d) => d.workArea).filter(Boolean);
+}
+
 function recoverOrbPosSafe() {
   const disp = screen.getPrimaryDisplay();
   const wa = (disp && disp.workArea) || { x: 0, y: 0, width: 1920, height: 1040 };
-  orbPos.x = wa.x + wa.width - 115;
-  orbPos.y = wa.y + wa.height - 110;
+  orbPos.x = wa.x + wa.width - 96;
+  orbPos.y = wa.y + wa.height - 108;
   orbTarget.x = orbPos.x;
   orbTarget.y = orbPos.y;
   orbVel.x = 0;
   orbVel.y = 0;
   isThrown = false;
+  if (squadPhysics) {
+    squadPhysics.setPrimaryPosition(orbPos.x, orbPos.y, orbPos.x, orbPos.y, 0, 0, { thrown: false, docked: false });
+  }
 }
 
 function setOrbPosition(cx, cy) {
@@ -2512,6 +2545,18 @@ function pickNextRoamTarget(avoidPt = null) {
   }
   if (roamMode !== 'smart' && roamMode !== 'roam') return;
 
+  const pBody = squadPhysics ? squadPhysics.get('pateeez-prime') : null;
+  if (pBody && squadPhysics) {
+    const workWa = activeWorkDisplayWa || (screen.getDisplayNearestPoint(avoidPt || screen.getCursorScreenPoint()) || screen.getPrimaryDisplay()).workArea;
+    squadPhysics.pickSafeEdgeTarget(pBody, avoidPt, workWa, {
+      allWorkAreas: getAllDisplayWorkAreas(),
+      activeWorkRect,
+      avoidWorkArea: squad ? squad.state.avoidWorkArea !== false : true,
+    });
+    orbTarget.x = pBody.tx;
+    orbTarget.y = pBody.ty;
+    return;
+  }
   let candidates = corners.filter((c) => {
     const farSelf = Math.hypot(c.x - orbPos.x, c.y - orbPos.y) > 180;
     const farCursor = !avoidPt || Math.hypot(c.x - avoidPt.x, c.y - avoidPt.y) > 420;
@@ -2696,22 +2741,26 @@ function showWhisperToast({
   const isAnchorPrimary = !anchorBotId || anchorBotId === 'pateeez-prime';
   if (isAnchorPrimary && dockSideEdge && !isDragging) {
     anchorRef = computeSafeEdgeDockPos();
-    orbTarget.x = anchorRef.x;
-    orbTarget.y = anchorRef.y;
-    isThrown = false;
-    fastFlyUntil = Date.now() + 1400;
+    commandPrimaryFlight(anchorRef.x, anchorRef.y, { fastMs: 1400, holdMs: Math.max(effDuration || 60000, 4500) + 1200 });
   } else if (isAnchorPrimary && parkRightMiddle && !isDragging) {
     anchorRef = computeRightMiddleDockPos();
-    orbTarget.x = anchorRef.x;
-    orbTarget.y = anchorRef.y;
-    isThrown = false;
-    fastFlyUntil = Date.now() + 1800;
-  } else if (isAnchorPrimary && approachCursor && !isDragging) {
-    anchorRef = computeNearCursorOrbPos();
-    orbTarget.x = anchorRef.x;
-    orbTarget.y = anchorRef.y;
-    isThrown = false;
-    fastFlyUntil = Date.now() + 1800;
+    commandPrimaryFlight(anchorRef.x, anchorRef.y, { fastMs: 1800, holdMs: Math.max(effDuration || 60000, 4500) + 1200 });
+  } else if (approachCursor && !isDragging) {
+    const pt = screen.getCursorScreenPoint();
+    const disp = screen.getDisplayNearestPoint(pt) || screen.getPrimaryDisplay();
+    if (isAnchorPrimary) {
+      anchorRef = computeNearCursorOrbPos();
+      commandPrimaryFlight(anchorRef.x, anchorRef.y, { fastMs: 1800, holdMs: Math.max(effDuration || 60000, 4500) + 1200 });
+    } else if (squadPhysics) {
+      const moved = squadPhysics.approachForSpeech(anchorBotId, pt, disp?.workArea, Math.max(effDuration || 60000, 4500) + 1200);
+      if (moved) anchorRef = moved;
+    }
+  } else if (squadPhysics && anchorBotId) {
+    const bHold = squadPhysics.get(anchorBotId);
+    if (bHold) {
+      bHold.speechHoldUntil = Date.now() + Math.max(effDuration || 60000, 4500) + 1200;
+      bHold.docked = false;
+    }
   }
 
   speechHoldUntil = Date.now() + Math.max(effDuration || 60000, 4500) + 1200;
@@ -2775,6 +2824,9 @@ function hideWhisperToast(glideBackToCorner = false) {
   stopToastClickAwayWatcher();
   isToastVisible = false;
   speechHoldUntil = 0;
+  if (squadPhysics) {
+    for (const b of squadPhysics.all()) b.speechHoldUntil = 0;
+  }
   if (toastWin && !toastWin.isDestroyed()) toastWin.hide();
   if (glideBackToCorner && (roamMode === 'smart' || roamMode === 'dock') && !isHudOpen && !isDragging) {
     clearTimeout(returnCornerTimer);
@@ -2783,7 +2835,7 @@ function hideWhisperToast(glideBackToCorner = false) {
         pickNextRoamTarget(screen.getCursorScreenPoint());
         nextRoamAt = Date.now() + 26000;
       }
-    }, 1400);
+    }, 1100);
   }
 }
 
@@ -3038,7 +3090,9 @@ function createWindows() {
     }
     const now = Date.now();
     const pt = screen.getCursorScreenPoint();
-    const cursorSpeed = Math.hypot(pt.x - lastCursor.x, pt.y - lastCursor.y);
+    const cursorVx = pt.x - lastCursor.x;
+    const cursorVy = pt.y - lastCursor.y;
+    const cursorSpeed = Math.hypot(cursorVx, cursorVy);
     const distToOrb = Math.hypot(pt.x - orbPos.x, pt.y - orbPos.y);
     if (cursorSpeed > 2 && proactive) proactive.noteUserActivity();
     lastCursor = { x: pt.x, y: pt.y };
@@ -3054,69 +3108,7 @@ function createWindows() {
       return;
     }
 
-    if (isThrown && !isDragging) {
-      const disp = screen.getDisplayNearestPoint({ x: Math.round(orbPos.x), y: Math.round(orbPos.y) }) || screen.getPrimaryDisplay();
-      const wa = disp.workArea;
-      const pad = orbMediaOpen ? ORB_MEDIA_W / 2 - 12 : 76;
-      orbPos.x += orbVel.x;
-      orbPos.y += orbVel.y;
-      let bounced = false;
-      if (orbPos.x < wa.x + pad) { orbPos.x = wa.x + pad; orbVel.x = Math.abs(orbVel.x) * 0.78; bounced = true; }
-      else if (orbPos.x > wa.x + wa.width - pad) { orbPos.x = wa.x + wa.width - pad; orbVel.x = -Math.abs(orbVel.x) * 0.78; bounced = true; }
-      if (orbPos.y < wa.y + pad) { orbPos.y = wa.y + pad; orbVel.y = Math.abs(orbVel.y) * 0.78; bounced = true; }
-      else if (orbPos.y > wa.y + wa.height - pad) { orbPos.y = wa.y + wa.height - pad; orbVel.y = -Math.abs(orbVel.y) * 0.78; bounced = true; }
-      if (bounced) {
-        sendOrbSfx('bounce');
-        const impactSpeed = Math.hypot(orbVel.x, orbVel.y);
-        if (life) life.onWallBounce(impactSpeed);
-        else sendOrbState(currentShape, { burst: true, durationMs: 1800 });
-      }
-      orbVel.x *= 0.935;
-      orbVel.y *= 0.935;
-      orbTarget.x = orbPos.x;
-      orbTarget.y = orbPos.y;
-      setOrbPosition(orbPos.x, orbPos.y);
-      if (Math.hypot(orbVel.x, orbVel.y) < 0.55) {
-        orbVel.x = 0;
-        orbVel.y = 0;
-        isThrown = false;
-        nextRoamAt = now + 30000;
-      }
-      const cdx = pt.x - orbPos.x;
-      const cdy = pt.y - orbPos.y;
-      orbWin.webContents.send('orb:cursor', { dx: cdx, dy: cdy, vx: orbVel.x, vy: orbVel.y });
-      lastSentCursor = { dx: cdx, dy: cdy };
-      return;
-    }
-
     const holdingForSpeech = isToastVisible || orbMediaOpen || now < speechHoldUntil;
-
-    // Edge-Dock Ambient Crescent: gently tuck to right screen edge while focused on CAD/Code, bloom on approach!
-    if (distToOrb < 130 || isDragging || isHudOpen || holdingForSpeech || orbMediaOpen || isBusyThinking) {
-      lastOrbInteractAt = now;
-      if (isOrbEdgeDocked) {
-        setOrbEdgeDocked(false);
-        const disp = screen.getDisplayNearestPoint({ x: Math.round(orbPos.x), y: Math.round(orbPos.y) }) || screen.getPrimaryDisplay();
-        const wa = disp.workArea;
-        orbTarget.x = Math.min(orbPos.x, wa.x + wa.width - 96);
-        fastFlyUntil = now + 900;
-      }
-    } else if (
-      edgeDockEnabled &&
-      (roamMode === 'smart' || roamMode === 'dock') &&
-      !isOrbEdgeDocked &&
-      !isInGame &&
-      !isZenActive &&
-      !isSleeping &&
-      currentShape === 'sphere' &&
-      now - lastOrbInteractAt > 45000
-    ) {
-      const disp = screen.getDisplayNearestPoint({ x: Math.round(orbPos.x), y: Math.round(orbPos.y) }) || screen.getPrimaryDisplay();
-      const wa = disp.workArea;
-      orbTarget.x = wa.x + wa.width - 14;
-      orbTarget.y = clamp(orbPos.y, wa.y + 120, wa.y + wa.height - 130);
-      setOrbEdgeDocked(true);
-    }
 
     // Independent Per-Orb Surface Luma Probe (round-robin every ~1.1s so EVERY orb adapts cleanly to white vs dark apps!)
     if (
@@ -3158,132 +3150,126 @@ function createWindows() {
       life.onCursorApproach(now);
     }
 
-    const dodgeDist = currentShape === 'peek_cursor' ? 68 : 105;
-    if (
-      (roamMode === 'smart' || roamMode === 'roam') &&
-      !isDragging &&
-      !isHudOpen &&
-      !holdingForSpeech &&
-      distToOrb < dodgeDist &&
-      cursorSpeed > 34 &&
-      now - lastDodgeAt > 3000
-    ) {
-      lastDodgeAt = now;
-      pickNextRoamTarget(pt);
-      nextRoamAt = now + 28000;
-    } else if (
-      (roamMode === 'smart' || roamMode === 'roam') &&
-      !isDragging &&
-      !isHudOpen &&
-      !holdingForSpeech &&
-      !isSleeping &&
-      !isOrbEdgeDocked &&
-      now > nextRoamAt
-    ) {
-      pickNextRoamTarget(pt);
-      nextRoamAt = now + 28000 + Math.random() * 14000;
-    }
-
-    if (!isDragging) {
-      const dx = orbTarget.x - orbPos.x;
-      const dy = orbTarget.y - orbPos.y;
-      if (Math.abs(dx) > 0.6 || Math.abs(dy) > 0.6 || Math.abs(orbVel.x) > 0.2 || Math.abs(orbVel.y) > 0.2) {
-        const spring = now < fastFlyUntil ? 0.145 : 0.045;
-        const damp = now < fastFlyUntil ? 0.72 : 0.80;
-        orbVel.x = (orbVel.x + dx * spring) * damp;
-        orbVel.y = (orbVel.y + dy * spring) * damp;
-        orbPos.x += orbVel.x;
-        orbPos.y += orbVel.y;
-        setOrbPosition(orbPos.x, orbPos.y);
-      } else {
-        orbVel.x = 0;
-        orbVel.y = 0;
+    // Unified 30Hz Living Physics Engine (Primary + Companions: Mass Billiards, Work-Area Avoidance, Slipstream Wake & Fly-Bys!)
+    if (squad && squadPhysics && squad.getActiveBots().length >= 1) {
+      const allWas = getAllDisplayWorkAreas();
+      const dispNow = activeWorkDisplayWa || (screen.getDisplayNearestPoint(pt) || screen.getPrimaryDisplay()).workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+      const pBefore = squadPhysics.get('pateeez-prime');
+      if (pBefore && orbMediaOpen) {
+        squadPhysics.setPrimaryPosition(orbPos.x, orbPos.y, orbTarget.x, orbTarget.y, orbVel.x, orbVel.y, {
+          dragging: isDragging,
+          thrown: isThrown,
+          docked: false,
+          speechHoldUntil,
+        });
       }
-    }
-
-    // Bug #2 Fixed: Only send orb:cursor IPC when cursor/orb moved OR speed changed (so orb detects stop cleanly)
-    const cdx = pt.x - orbPos.x;
-    const cdy = pt.y - orbPos.y;
-    const prevSpd = Number(lastSentCursor.speed) || 0;
-    if (
-      !Number.isFinite(lastSentCursor.dx) ||
-      Math.abs(cdx - lastSentCursor.dx) > 0.5 ||
-      Math.abs(cdy - lastSentCursor.dy) > 0.5 ||
-      Math.abs(orbVel.x) > 0.08 ||
-      Math.abs(orbVel.y) > 0.08 ||
-      (prevSpd > 0.5 && cursorSpeed <= 0.5)
-    ) {
-      lastSentCursor = { dx: cdx, dy: cdy, speed: cursorSpeed };
-      orbWin.webContents.send('orb:cursor', {
-        dx: cdx,
-        dy: cdy,
-        vx: orbVel.x,
-        vy: orbVel.y,
-        speed: cursorSpeed,
-      });
-    }
-
-    // Multi-Bot Swarm 30Hz Physics Step (Billiard Collisions, Tag/Tease, Safe-Edge Docking & Gaze Sync)
-    if (squad && squadPhysics && squad.getActiveBots().length >= 2) {
-      const dispNow = screen.getDisplayNearestPoint({ x: Math.round(orbPos.x), y: Math.round(orbPos.y) }) || screen.getPrimaryDisplay();
-      const waNow = (dispNow && dispNow.workArea) || { x: 0, y: 0, width: 1920, height: 1040 };
-      squadPhysics.setPrimaryPosition(orbPos.x, orbPos.y, orbTarget.x, orbTarget.y, orbVel.x, orbVel.y, {
-        dragging: isDragging,
-        thrown: isThrown,
-        docked: isOrbEdgeDocked,
-        speechHoldUntil,
-      });
       const sqEvents = squadPhysics.step({
         now,
         cursor: pt,
+        cursorVx,
+        cursorVy,
         cursorSpeed,
-        workArea: waNow,
+        workArea: dispNow,
+        allWorkAreas: allWas,
+        activeWorkRect,
         roamMode,
         edgeDockEnabled,
         banterEnabled: squad.state.banterEnabled,
+        avoidWorkArea: squad.state.avoidWorkArea !== false,
         isHudOpen,
         isInGame,
         isZenActive,
         isBusyThinking,
-        skipPrimaryIntegration: true,
+        skipPrimaryIntegration: orbMediaOpen,
       });
 
-      // Pull back any collision impulse applied to primary orb
-      const pBody = squadPhysics.get('pateeez-prime');
-      if (pBody && !isDragging && (Math.hypot(pBody.x - orbPos.x, pBody.y - orbPos.y) > 0.5 || Math.hypot(pBody.vx - orbVel.x, pBody.vy - orbVel.y) > 0.5)) {
-        orbPos.x = pBody.x;
-        orbPos.y = pBody.y;
-        orbVel.x = pBody.vx;
-        orbVel.y = pBody.vy;
-        if (pBody.thrown) isThrown = true;
-        setOrbPosition(orbPos.x, orbPos.y);
+      const impactByBot = new Map();
+      for (const ev of sqEvents) {
+        if (ev.type === 'impact') {
+          impactByBot.set(ev.id, { impact: ev.strength, impactAngle: ev.angle });
+        }
       }
 
-      // Sync all active companion window positions & cursor gaze
+      // Sync Primary Orb from Unified Physics
+      const pBody = squadPhysics.get('pateeez-prime');
+      if (pBody && !orbMediaOpen) {
+        const moved = Math.hypot(pBody.x - orbPos.x, pBody.y - orbPos.y) > 0.25;
+        orbPos.x = pBody.x;
+        orbPos.y = pBody.y;
+        orbTarget.x = pBody.tx;
+        orbTarget.y = pBody.ty;
+        orbVel.x = pBody.vx;
+        orbVel.y = pBody.vy;
+        isThrown = Boolean(pBody.thrown);
+        if (moved && !isDragging) setOrbPosition(orbPos.x, orbPos.y);
+      }
+
+      // Send cursor + motion stretch + impact squash to Primary Orb
+      const cdx = pt.x - orbPos.x;
+      const cdy = pt.y - orbPos.y;
+      const prevSpd = Number(lastSentCursor.speed) || 0;
+      const pImp = impactByBot.get('pateeez-prime');
+      if (
+        pImp ||
+        !Number.isFinite(lastSentCursor.dx) ||
+        Math.abs(cdx - lastSentCursor.dx) > 0.5 ||
+        Math.abs(cdy - lastSentCursor.dy) > 0.5 ||
+        Math.abs(orbVel.x) > 0.08 ||
+        Math.abs(orbVel.y) > 0.08 ||
+        (prevSpd > 0.5 && cursorSpeed <= 0.5)
+      ) {
+        lastSentCursor = { dx: cdx, dy: cdy, speed: cursorSpeed };
+        orbWin.webContents.send('orb:cursor', {
+          dx: cdx,
+          dy: cdy,
+          vx: orbVel.x,
+          vy: orbVel.y,
+          speed: cursorSpeed,
+          spin: pBody ? (pBody.spinVel || 0) : 0,
+          ...(pImp || {}),
+        });
+      }
+
+      // Sync all active companion window positions, motion stretch, impact & cursor gaze
       for (const [cid, cw] of companionWins.entries()) {
         if (!cw || cw.isDestroyed()) continue;
         const cb = squadPhysics.get(cid);
         if (!cb) continue;
         setCompanionPosition(cid, cb.x, cb.y);
-        if (cursorSpeed > 0.5 || Math.hypot(cb.vx, cb.vy) > 0.25) {
+        const cImp = impactByBot.get(cid);
+        if (cImp || cursorSpeed > 0.5 || Math.hypot(cb.vx, cb.vy) > 0.20) {
           cw.webContents.send('orb:cursor', {
             dx: pt.x - cb.x,
             dy: pt.y - cb.y,
             vx: cb.vx,
             vy: cb.vy,
             speed: cursorSpeed,
+            spin: cb.spinVel || 0,
+            ...(cImp || {}),
           });
         }
       }
 
-      // Dispatch physics/social events (Collisions, Edge-Dock, Playful Teases)
+      // Dispatch physics/social events (Collisions, Wall Bounces, Edge-Dock, Playful Fly-Bys & Teases)
       for (const ev of sqEvents) {
         if (ev.type === 'dock') {
-          const cw = companionWins.get(ev.id);
-          if (cw && !cw.isDestroyed()) cw.webContents.send('orb:dock', { docked: ev.docked, side: 'right' });
+          if (ev.id === 'pateeez-prime') {
+            setOrbEdgeDocked(ev.docked);
+          } else {
+            const cw = companionWins.get(ev.id);
+            if (cw && !cw.isDestroyed()) cw.webContents.send('orb:dock', { docked: ev.docked, side: 'right' });
+          }
         } else if (ev.type === 'bounce') {
           sendBotSfx(ev.id, 'bounce');
-          sendBotState(ev.id, 'shock', { durationMs: 1400, burst: true });
+          if (ev.id === 'pateeez-prime' && life) life.onWallBounce(ev.speed || 12);
+          else sendBotState(ev.id, 'shock', { durationMs: 1400, burst: true });
+        } else if (ev.type === 'flyby') {
+          sendBotState(ev.leadId, 'wink', { durationMs: 2400, burst: true });
+          sendBotSfx(ev.leadId, 'summon');
+          if (ev.buddyId) {
+            sendBotState(ev.buddyId, 'laugh', { durationMs: 2400, burst: true });
+            setTimeout(() => fireBotToBotStream(ev.leadId, ev.buddyId), 260);
+          }
         } else if (ev.type === 'collision') {
           sendBotSfx(ev.strikerId, 'bounce');
           sendBotSfx(ev.victimId, 'bounce');
@@ -3435,10 +3421,7 @@ function createTray() {
 function summonToCursor() {
   const near = computeNearCursorOrbPos();
   isSleeping = false;
-  isThrown = false;
-  orbTarget.x = near.x;
-  orbTarget.y = near.y;
-  fastFlyUntil = Date.now() + 1400;
+  commandPrimaryFlight(near.x, near.y, { fastMs: 1400 });
   if (life) life.playSequence([{ shape: 'wink', ms: 2200, burst: true }], { priority: 4, tag: 'summon' });
   else sendOrbState('wink', { durationMs: 2200, burst: true });
   sendOrbSfx('summon');
@@ -3469,13 +3452,42 @@ ipcMain.on('orb:click', (_e, botId) => {
 ipcMain.on('orb:drag', (_e, data) => {
   if (!data || typeof data !== 'object') return;
   const botId = typeof data.botId === 'string' && data.botId ? data.botId : 'pateeez-prime';
+  const persistIfCustom = (id, bx, by, speed) => {
+    if (speed > 3.0 || !squad) return;
+    const bot = squad.getBot(id);
+    if (!bot || bot.homeZone !== 'custom') return;
+    const d = screen.getDisplayNearestPoint({ x: Math.round(bx), y: Math.round(by) }) || screen.getPrimaryDisplay();
+    const wa = d.workArea;
+    const rx = clamp((bx - wa.x) / Math.max(1, wa.width), 0.03, 0.97);
+    const ry = clamp((by - wa.y) / Math.max(1, wa.height), 0.04, 0.96);
+    squad.upsertBot({ id, homeZone: 'custom', homeRx: Number(rx.toFixed(3)), homeRy: Number(ry.toFixed(3)) });
+  };
+
   if (botId !== 'pateeez-prime' && squadPhysics) {
     squadPhysics.handleDrag(botId, data, virtualBounds);
     const cb = squadPhysics.get(botId);
-    if (cb) setCompanionPosition(botId, cb.x, cb.y);
+    if (cb) {
+      setCompanionPosition(botId, cb.x, cb.y);
+      if (!data.dragging) persistIfCustom(botId, cb.x, cb.y, Math.hypot(Number(data.vx) || 0, Number(data.vy) || 0));
+    }
     return;
   }
   isDragging = Boolean(data.dragging);
+  if (squadPhysics && !orbMediaOpen) {
+    squadPhysics.handleDrag('pateeez-prime', data, virtualBounds);
+    const pb = squadPhysics.get('pateeez-prime');
+    if (pb) {
+      orbPos.x = pb.x; orbPos.y = pb.y; orbTarget.x = pb.tx; orbTarget.y = pb.ty;
+      orbVel.x = pb.vx; orbVel.y = pb.vy; isThrown = Boolean(pb.thrown);
+      setOrbPosition(orbPos.x, orbPos.y);
+      const spd = Math.hypot(Number(data.vx) || 0, Number(data.vy) || 0);
+      if (!isDragging) {
+        if (spd > 3.2 && life) life.onThrowLaunched(spd);
+        persistIfCustom('pateeez-prime', pb.x, pb.y, spd);
+      }
+      return;
+    }
+  }
   if (isDragging) {
     isThrown = false;
     if (Number.isFinite(data.screenX) && Number.isFinite(data.screenY)) {
@@ -3489,8 +3501,8 @@ ipcMain.on('orb:drag', (_e, data) => {
   } else {
     const rawVx = Number(data.vx);
     const rawVy = Number(data.vy);
-    const vx = Number.isFinite(rawVx) ? clamp(rawVx, -38, 38) : 0;
-    const vy = Number.isFinite(rawVy) ? clamp(rawVy, -38, 38) : 0;
+    const vx = Number.isFinite(rawVx) ? clamp(rawVx, -42, 42) : 0;
+    const vy = Number.isFinite(rawVy) ? clamp(rawVy, -42, 42) : 0;
     const speed = Math.hypot(vx, vy);
     if (speed > 3.2) {
       isThrown = true;
@@ -4290,8 +4302,17 @@ async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScr
 // =========================================================================
 function showConcurrentAnswerBubble({ botId, text, state, badge, speakNow = false, durationMs = 34000 }) {
   const targetId = botId || 'pateeez-prime';
+  // If bot was resting on a secondary monitor or far away due to avoidWorkArea, glide closer to user when speaking!
+  const pt = screen.getCursorScreenPoint();
+  const c = getBotOrbCenter(targetId);
+  const farFromUser = Math.hypot(c.x - pt.x, c.y - pt.y) > 760;
+
   // If another bot's bubble is already visible on screen, show this bot's answer in toastWin2 simultaneously!
   if (isToastVisible && activeToastBotId && activeToastBotId !== targetId) {
+    if (farFromUser && squadPhysics) {
+      const disp = screen.getDisplayNearestPoint(pt) || screen.getPrimaryDisplay();
+      squadPhysics.approachForSpeech(targetId, pt, disp?.workArea, durationMs);
+    }
     showSecondaryToast({
       text,
       state,
@@ -4315,7 +4336,7 @@ function showConcurrentAnswerBubble({ botId, text, state, badge, speakNow = fals
     parkRightMiddle: false,
     dockSideEdge: false,
     durationMs,
-    approachCursor: false,
+    approachCursor: farFromUser,
   });
 }
 
@@ -5083,8 +5104,35 @@ ipcMain.on('squad:preview-size', (_e, payload) => {
   applyBotWindowSize(id, sc);
   if (squadPhysics) {
     const b = squadPhysics.get(id);
-    if (b) b.r = Math.round(54 * clamp(sc, 0.55, 1.50));
+    if (b) {
+      b.r = Math.round(54 * clamp(sc, 0.55, 1.50));
+      b.mass = Math.max(0.30, Number((sc * sc).toFixed(3)));
+    }
   }
+});
+
+ipcMain.on('squad:preview-position', (_e, payload) => {
+  const id = String(payload?.botId || '');
+  const zone = String(payload?.zone || 'auto');
+  if (!id || !squadPhysics) return;
+  const disp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) || screen.getPrimaryDisplay();
+  const wa = disp?.workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+  squadPhysics.previewHomeZone(id, zone, wa, payload?.rx ?? null, payload?.ry ?? null);
+  sendBotState(id, 'wink', { durationMs: 1800, burst: true });
+});
+
+ipcMain.handle('squad:capture-position', (_e, botId) => {
+  const id = String(botId || '');
+  if (!id || !squad) return { ok: false };
+  const c = getBotOrbCenter(id);
+  const disp = screen.getDisplayNearestPoint({ x: Math.round(c.x), y: Math.round(c.y) }) || screen.getPrimaryDisplay();
+  const wa = disp?.workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+  const rx = Number(clamp((c.x - wa.x) / Math.max(1, wa.width), 0.03, 0.97).toFixed(3));
+  const ry = Number(clamp((c.y - wa.y) / Math.max(1, wa.height), 0.04, 0.96).toFixed(3));
+  const res = squad.upsertBot({ id, homeZone: 'custom', homeRx: rx, homeRy: ry });
+  syncSquadWindows();
+  sendBotState(id, 'spark', { durationMs: 1800, burst: true });
+  return { ...res, rx, ry, squad: squad.snapshot() };
 });
 
 ipcMain.handle('squad:save-bot', (_e, rawBot) => {
@@ -5174,6 +5222,19 @@ ipcMain.handle('squad:demo', (_e, action) => {
   if (action === 'stream') {
     fireHudToBotsStream(active.map((b) => b.id));
     return { ok: true };
+  }
+  if (action === 'flyby') {
+    closeHud();
+    const fb = squadPhysics.triggerFlyBy(wa, Date.now());
+    if (fb) {
+      sendBotState(fb.leadId, 'wink', { durationMs: 2400, burst: true });
+      sendBotSfx(fb.leadId, 'summon');
+      if (fb.buddyId) {
+        sendBotState(fb.buddyId, 'laugh', { durationMs: 2400, burst: true });
+        setTimeout(() => fireBotToBotStream(fb.leadId, fb.buddyId), 260);
+      }
+    }
+    return { ok: Boolean(fb) };
   }
   if (active.length < 2) return { ok: false, error: 'Need at least 2 active bots.' };
   if (action === 'collision') {
@@ -5731,6 +5792,17 @@ app.whenReady().then(async () => {
     if (fg && !fg.isSelf) {
       cachedForegroundApp = fg.appName || '';
       cachedForegroundTitle = fg.title || '';
+      if (fg.rect && Number.isFinite(fg.rect.w) && fg.rect.w >= 160 && fg.rect.h >= 120) {
+        const physR = { x: Math.round(fg.rect.x), y: Math.round(fg.rect.y), width: Math.round(fg.rect.w), height: Math.round(fg.rect.h) };
+        const dipR = typeof screen.screenToDipRect === 'function' ? screen.screenToDipRect(null, physR) : physR;
+        activeWorkRect = { x: dipR.x, y: dipR.y, w: dipR.width, h: dipR.height };
+        const midDisp = screen.getDisplayNearestPoint({ x: Math.round(dipR.x + dipR.width / 2), y: Math.round(dipR.y + dipR.height / 2) });
+        if (midDisp && midDisp.workArea) activeWorkDisplayWa = midDisp.workArea;
+      } else {
+        activeWorkRect = null;
+        const curDisp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+        if (curDisp && curDisp.workArea) activeWorkDisplayWa = curDisp.workArea;
+      }
       if (proactive && cachedForegroundApp) proactive.noteActiveApp(cachedForegroundApp);
       await handleGameMonitorTick(fg);
       if (memoryVault && proactive && fg.appName && fg.title) {

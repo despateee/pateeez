@@ -21,6 +21,18 @@ const PALETTE_RGB = {
 };
 
 const MAX_RECOMMENDED_ACTIVE = 4;
+const VALID_HOME_ZONES = [
+  'auto',
+  'top-left',
+  'top-center',
+  'top-right',
+  'mid-left',
+  'mid-right',
+  'bottom-left',
+  'bottom-center',
+  'bottom-right',
+  'custom',
+];
 
 const FUNNY_BOT_PRESETS = {
   vi: [
@@ -115,6 +127,9 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       smartVisionEnabled: Boolean(mainConfig.smartVisionEnabled),
       smartVisionIntervalSec: Number(mainConfig.smartVisionIntervalSec) || 180,
       smartVisionModel: String(mainConfig.smartVisionModel || '').trim(),
+      homeZone: 'auto',
+      homeRx: null,
+      homeRy: null,
     },
     {
       id: 'claude-sage',
@@ -142,6 +157,9 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       smartVisionEnabled: false,
       smartVisionIntervalSec: 240,
       smartVisionModel: '',
+      homeZone: 'auto',
+      homeRx: null,
+      homeRy: null,
     },
     {
       id: 'gpt-nova',
@@ -169,6 +187,9 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       smartVisionEnabled: false,
       smartVisionIntervalSec: 240,
       smartVisionModel: '',
+      homeZone: 'auto',
+      homeRx: null,
+      homeRy: null,
     },
   ];
 }
@@ -211,6 +232,9 @@ function sanitizeBot(raw, fallback = {}) {
     smartVisionEnabled: Boolean(raw?.smartVisionEnabled ?? fallback.smartVisionEnabled ?? false),
     smartVisionIntervalSec: Math.max(45, Math.min(1800, Number(raw?.smartVisionIntervalSec ?? fallback.smartVisionIntervalSec ?? 180) || 180)),
     smartVisionModel: String(raw?.smartVisionModel ?? fallback.smartVisionModel ?? '').trim().slice(0, 80),
+    homeZone: VALID_HOME_ZONES.includes(raw?.homeZone) ? raw.homeZone : (VALID_HOME_ZONES.includes(fallback.homeZone) ? fallback.homeZone : 'auto'),
+    homeRx: Number.isFinite(Number(raw?.homeRx)) ? Math.max(0.02, Math.min(0.98, Number(raw.homeRx))) : (Number.isFinite(Number(fallback.homeRx)) ? Number(fallback.homeRx) : null),
+    homeRy: Number.isFinite(Number(raw?.homeRy)) ? Math.max(0.04, Math.min(0.96, Number(raw.homeRy))) : (Number.isFinite(Number(fallback.homeRy)) ? Number(fallback.homeRy) : null),
   };
 }
 
@@ -223,6 +247,7 @@ class SquadManager {
       activeBotId: 'pateeez-prime',
       banterEnabled: true,
       streamsEnabled: true,
+      avoidWorkArea: true,
       companions: [],
     };
     this._recentBanterKeys = [];
@@ -253,6 +278,7 @@ class SquadManager {
           activeBotId: String(raw?.activeBotId || 'pateeez-prime'),
           banterEnabled: raw?.banterEnabled !== false,
           streamsEnabled: raw?.streamsEnabled !== false,
+          avoidWorkArea: raw?.avoidWorkArea !== false,
           companions: list,
         };
         if (!this.getActiveBots().some((b) => b.id === this.state.activeBotId) && this.state.activeBotId !== 'all') {
@@ -265,6 +291,7 @@ class SquadManager {
       activeBotId: 'pateeez-prime',
       banterEnabled: true,
       streamsEnabled: true,
+      avoidWorkArea: true,
       companions: defaults,
     };
     this.save();
@@ -337,9 +364,10 @@ class SquadManager {
     return this.state.activeBotId;
   }
 
-  setOptions({ banterEnabled, streamsEnabled } = {}) {
+  setOptions({ banterEnabled, streamsEnabled, avoidWorkArea } = {}) {
     if (typeof banterEnabled === 'boolean') this.state.banterEnabled = banterEnabled;
     if (typeof streamsEnabled === 'boolean') this.state.streamsEnabled = streamsEnabled;
+    if (typeof avoidWorkArea === 'boolean') this.state.avoidWorkArea = avoidWorkArea;
     this.save();
     return this.snapshot();
   }
@@ -403,6 +431,7 @@ class SquadManager {
       activeBotId: this.getActiveTargetId(),
       banterEnabled: this.state.banterEnabled,
       streamsEnabled: this.state.streamsEnabled,
+      avoidWorkArea: this.state.avoidWorkArea !== false,
       maxRecommended: MAX_RECOMMENDED_ACTIVE,
       funnyPresets: FUNNY_BOT_PRESETS,
       companions: this.state.companions.map((b) => ({
@@ -559,6 +588,7 @@ module.exports = {
   PALETTE_HEX,
   PALETTE_RGB,
   MAX_RECOMMENDED_ACTIVE,
+  VALID_HOME_ZONES,
   FUNNY_BOT_PRESETS,
   getBotAccentHex,
   getBotAccentRgb,

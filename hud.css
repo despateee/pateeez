@@ -1166,6 +1166,11 @@ body.theme-light input[type="time"].glass-input { color-scheme: light; }
   grid-template-columns: repeat(4, 1fr);
   gap: 4px;
 }
+.squad-demo-row-5 {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
 .squad-roster-list {
   display: flex;
   flex-direction: column;
@@ -1263,11 +1268,58 @@ body.theme-light input[type="time"].glass-input { color-scheme: light; }
   color: var(--ink);
   border-style: solid;
 }
-.sq-size-box, .sq-sv-box {
+.sq-size-box, .sq-sv-box, .sq-pos-box {
   padding: 6px 8px;
   border-radius: 9px;
   background: var(--glass-sub);
   border: 1px solid var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.sq-pos-layout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sq-pos-monitor {
+  width: 118px;
+  flex-shrink: 0;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--glass-input);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+.sq-zone-btn {
+  height: 21px;
+  border-radius: 5px;
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.12s ease;
+}
+.sq-zone-btn:hover {
+  background: var(--glass-hover);
+  color: var(--ink);
+}
+.sq-zone-btn.active {
+  background: var(--glass-active);
+  border-color: var(--border-strong);
+  color: var(--ink);
+  box-shadow: 0 0 8px rgba(125, 211, 252, 0.25);
+}
+.sq-pos-side {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
