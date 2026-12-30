@@ -34,6 +34,8 @@
   const sqEdTitle = document.getElementById('sq-ed-title');
   const btnSqEdClose = document.getElementById('btn-sq-ed-close');
   const sqEdName = document.getElementById('sq-ed-name');
+  const btnSqFunny = document.getElementById('btn-sq-funny');
+  const sqFunnyChips = document.getElementById('sq-funny-chips');
   const sqEdBrain = document.getElementById('sq-ed-brain');
   const sqEdSelf = document.getElementById('sq-ed-self');
   const sqEdAddr = document.getElementById('sq-ed-addr');
@@ -42,6 +44,14 @@
   const sqEdPalette = document.getElementById('sq-ed-palette');
   const sqEdSkin = document.getElementById('sq-ed-skin');
   const sqEdTalk = document.getElementById('sq-ed-talk');
+  const sqEdScale = document.getElementById('sq-ed-scale');
+  const sqEdScaleVal = document.getElementById('sq-ed-scale-val');
+  const btnSqEdSv = document.getElementById('btn-sq-ed-sv');
+  const btnSqEdSvTest = document.getElementById('btn-sq-ed-sv-test');
+  const sqEdSvInterval = document.getElementById('sq-ed-sv-interval');
+  const sqEdSvModel = document.getElementById('sq-ed-sv-model');
+  const sqEdSvModelsList = document.getElementById('sq-ed-sv-models');
+  const sqEdSvFields = document.getElementById('sq-ed-sv-fields');
   const sqEdExtraRow = document.getElementById('sq-ed-extra-row');
   const sqEdModel = document.getElementById('sq-ed-model');
   const sqEdKey = document.getElementById('sq-ed-key');
@@ -49,6 +59,9 @@
   const btnSqEdSave = document.getElementById('btn-sq-ed-save');
   let currentSquad = null;
   let editingBotId = null;
+  let editingOrigScale = null;
+  let editingSvEnabled = false;
+  let funnyPickIdx = 0;
   const ctxStrip = document.getElementById('ctx-strip');
   const ctxThumb = document.getElementById('ctx-thumb');
   const ctxLabel = document.getElementById('ctx-label');
@@ -153,10 +166,9 @@
   const inpRemMin = document.getElementById('inp-rem-min');
   const btnAddRem = document.getElementById('btn-add-rem');
   const remList = document.getElementById('rem-list');
-  const btnSmartVision = document.getElementById('btn-smart-vision');
-  const selSmartInterval = document.getElementById('sel-smart-interval');
-  const inpSmartModel = document.getElementById('inp-smart-model');
-  const smartModelDatalist = document.getElementById('smart-model-datalist');
+  const brainSvBadge = document.getElementById('brain-sv-badge');
+  const brainSvSummary = document.getElementById('brain-sv-summary');
+  const btnGotoSquadSv = document.getElementById('btn-goto-squad-sv');
   const btnSmartTest = document.getElementById('btn-smart-test');
 
   // Multi-Brain Inputs
@@ -203,7 +215,7 @@
   let currentLang = 'vi';
   let visionOn = false;
   let activePane = 'none';
-  let busy = false;
+  const busyBots = new Set(); // Per-bot concurrent lock: chatting with Bot A never blocks Bot B!
   let activeShape = 'sphere';
   let selectedPersona = 'bua';
   let selectedEffort = 'medium';
@@ -783,12 +795,27 @@
     return (currentSquad?.companions || []).find((b) => b.id === id) || null;
   }
 
+  function syncSendBusyUI() {
+    const curTarget = currentSquad?.activeBotId || 'pateeez-prime';
+    const curBusy = busyBots.has(curTarget);
+    if (btnSend) btnSend.disabled = curBusy;
+    if (thinkingBar) {
+      thinkingBar.classList.toggle('hidden', activePane !== 'chat' || busyBots.size === 0);
+    }
+    if (squadBar) {
+      squadBar.querySelectorAll('.sq-pill[data-bot-id]').forEach((el) => {
+        el.classList.toggle('thinking', busyBots.has(el.dataset.botId));
+      });
+    }
+  }
+
   function renderSquadBar() {
     if (!squadBar) return;
     const active = getEnabledSquadBots();
     if (active.length < 2) {
       squadBar.classList.add('hidden');
       squadBar.innerHTML = '';
+      syncSendBusyUI();
       return;
     }
     squadBar.classList.remove('hidden');
@@ -797,7 +824,8 @@
 
     for (const bot of active) {
       const pill = document.createElement('button');
-      pill.className = `sq-pill${selId === bot.id ? ' active' : ''}`;
+      pill.dataset.botId = bot.id;
+      pill.className = `sq-pill${selId === bot.id ? ' active' : ''}${busyBots.has(bot.id) ? ' thinking' : ''}`;
       pill.style.setProperty('--sq-col', bot.accentHex || '#7dd3fc');
       pill.innerHTML = `<span class="sq-dot"></span><span>${escapeHtml(bot.name)}</span>`;
       pill.title = `${bot.name} (${BRAIN_LABELS[bot.brain] || bot.brain})`;
@@ -815,7 +843,8 @@
     }
 
     const allBtn = document.createElement('button');
-    allBtn.className = `sq-pill${selId === 'all' ? ' active' : ''}`;
+    allBtn.dataset.botId = 'all';
+    allBtn.className = `sq-pill${selId === 'all' ? ' active' : ''}${busyBots.has('all') ? ' thinking' : ''}`;
     allBtn.style.setProperty('--sq-col', '#e2e8f0');
     allBtn.innerHTML = `<span>✦ ${isEn() ? 'Squad' : 'Cả nhóm'}</span>`;
     allBtn.title = isEn() ? 'Ask all active bots to debate together (/debate)' : 'Hỏi cả đội cùng tranh luận (/debate)';
@@ -828,6 +857,64 @@
       cmdInput.focus();
     });
     squadBar.appendChild(allBtn);
+    syncSendBusyUI();
+  }
+
+  function getFunnyPool() {
+    const map = currentSquad?.funnyPresets || {};
+    const list = Array.isArray(map[currentLang]) && map[currentLang].length ? map[currentLang] : (map.vi || []);
+    const br = sqEdBrain ? sqEdBrain.value : '';
+    const matched = list.filter((p) => p.brain === br);
+    const others = list.filter((p) => p.brain !== br);
+    return [...matched, ...others];
+  }
+
+  function applyFunnyPreset(preset, fillPersona = false) {
+    if (!preset) return;
+    if (sqEdName) sqEdName.value = preset.name;
+    if (fillPersona || (!editingBotId && !(sqEdNote?.value || '').trim())) {
+      if (sqEdSelf && preset.selfRef) sqEdSelf.value = preset.selfRef;
+      if (sqEdAddr && preset.addressUser) sqEdAddr.value = preset.addressUser;
+      if (sqEdPersona && preset.persona) sqEdPersona.value = preset.persona;
+      if (sqEdNote && preset.note) sqEdNote.value = preset.note;
+    }
+  }
+
+  function renderFunnyChips() {
+    if (!sqFunnyChips) return;
+    const pool = getFunnyPool();
+    sqFunnyChips.innerHTML = '';
+    if (!pool.length) return;
+    const picks = [];
+    for (let i = 0; i < Math.min(4, pool.length); i++) {
+      picks.push(pool[(funnyPickIdx + i) % pool.length]);
+    }
+    for (const p of picks) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'sq-funny-chip';
+      chip.textContent = `✦ ${p.name}`;
+      chip.title = p.note || p.name;
+      chip.addEventListener('click', () => applyFunnyPreset(p, !editingBotId));
+      sqFunnyChips.appendChild(chip);
+    }
+  }
+
+  function syncSqEditorSizeLabel(pct) {
+    const p = Math.max(55, Math.min(150, Math.round(Number(pct) || 100)));
+    const px = Math.round(Math.max(116, Math.min(300, 200 * (p / 100))) / 2) * 2;
+    if (sqEdScale) sqEdScale.value = String(p);
+    if (sqEdScaleVal) sqEdScaleVal.textContent = `${p}% · ${px}px`;
+  }
+
+  function syncSqEditorSvUI() {
+    const onTxt = tr('on');
+    const offTxt = tr('off');
+    if (btnSqEdSv) {
+      btnSqEdSv.classList.toggle('on', editingSvEnabled);
+      btnSqEdSv.textContent = editingSvEnabled ? onTxt : offTxt;
+    }
+    if (sqEdSvFields) sqEdSvFields.classList.toggle('hidden', !editingSvEnabled);
   }
 
   function syncSqEditorVisibility() {
@@ -836,11 +923,37 @@
     const isWeb = ['gemini_web', 'claude_web', 'chatgpt_web'].includes(br);
     if (sqEdExtraRow) sqEdExtraRow.classList.toggle('hidden', isWeb);
     if (btnSqEdLogin) btnSqEdLogin.classList.toggle('hidden', !isWeb);
+    renderFunnyChips();
+  }
+
+  async function populateSqEdSvModels(botId) {
+    if (!sqEdSvModelsList || !botId) return;
+    sqEdSvModelsList.innerHTML = '';
+    const data = await window.pateeez.listModels({ force: false, botId }).catch(() => null);
+    for (const m of (data?.models || [])) {
+      const val = m.name || m.label;
+      if (!val) continue;
+      const opt = document.createElement('option');
+      opt.value = val;
+      if (m.desc) opt.label = m.desc;
+      sqEdSvModelsList.appendChild(opt);
+    }
+  }
+
+  function closeSquadEditor(restoreSize = true) {
+    if (restoreSize && editingBotId && typeof editingOrigScale === 'number' && window.pateeez.squadPreviewSize) {
+      window.pateeez.squadPreviewSize(editingBotId, editingOrigScale);
+    }
+    editingBotId = null;
+    editingOrigScale = null;
+    if (squadEditor) squadEditor.classList.add('hidden');
   }
 
   function openSquadEditor(bot = null) {
     if (!squadEditor) return;
     editingBotId = bot ? bot.id : null;
+    editingOrigScale = bot ? (Number(bot.scale) || (bot.isPrimary ? 1.0 : 0.85)) : null;
+    editingSvEnabled = Boolean(bot?.smartVisionEnabled);
     squadEditor.classList.remove('hidden');
     if (sqEdTitle) sqEdTitle.textContent = bot ? `${isEn() ? 'Edit' : 'Sửa'}: ${bot.name}` : (isEn() ? '+ New Companion Profile' : '+ Tạo Profile Bot Mới');
     sqEdName.value = bot ? bot.name : '';
@@ -854,11 +967,36 @@
     sqEdTalk.value = bot ? (bot.talkLevel || 'normal') : 'normal';
     sqEdModel.value = bot ? (bot.selectedModel || bot.ollamaModel || bot.apiModel || '') : '';
     sqEdKey.value = bot ? (bot.apiKey || '') : '';
+    syncSqEditorSizeLabel(Math.round((bot ? (Number(bot.scale) || (bot.isPrimary ? 1.0 : 0.85)) : 0.85) * 100));
+    if (sqEdSvInterval) sqEdSvInterval.value = String(bot?.smartVisionIntervalSec || 180);
+    if (sqEdSvModel) sqEdSvModel.value = bot?.smartVisionModel || '';
+    syncSqEditorSvUI();
     syncSqEditorVisibility();
+    if (bot?.id) populateSqEdSvModels(bot.id);
     sqEdName.focus();
   }
 
+  function renderBrainVisionSummary() {
+    if (!brainSvBadge || !brainSvSummary) return;
+    const list = (currentSquad?.companions || []).filter((b) => b.enabled && b.smartVisionEnabled);
+    if (list.length) {
+      brainSvBadge.textContent = isEn() ? `${list.length} ON` : `${list.length} CON BẬT`;
+      brainSvBadge.className = 'conn-badge ok';
+      const names = list.map((b) => `${b.name} (${Math.round((b.smartVisionIntervalSec || 180) / 60)}m)`).join(', ');
+      brainSvSummary.textContent = isEn()
+        ? `Live Vision active on: ${names}. Configure each bot individually in Squad tab.`
+        : `Đang bật Siêu Thông Minh trên: ${names}. Tùy chỉnh riêng chu kỳ & Model cho từng con trong tab Đội ngũ.`;
+    } else {
+      brainSvBadge.textContent = tr('off');
+      brainSvBadge.className = 'conn-badge';
+      brainSvSummary.textContent = isEn()
+        ? 'Live Vision is now configured per bot! Open Squad tab → Edit any bot to enable & pick its dedicated Vision model.'
+        : 'Chế độ Siêu Thông Minh đã chuyển vào cài đặt riêng từng con — mở tab Đội ngũ → Sửa bất kỳ con nào để bật và chọn Model riêng!';
+    }
+  }
+
   function renderSquadRoster() {
+    renderBrainVisionSummary();
     if (!squadRosterList || !currentSquad) return;
     const onTxt = tr('on');
     const offTxt = tr('off');
@@ -889,13 +1027,15 @@
       row.className = `squad-row${bot.enabled ? ' enabled' : ''}`;
       const brainTag = BRAIN_LABELS[bot.brain] || bot.brain;
       const modelSub = bot.selectedModel ? ` · ${bot.selectedModel}` : '';
+      const szPct = Math.round((Number(bot.scale) || (bot.isPrimary ? 1.0 : 0.85)) * 100);
       const roleSub = bot.isPrimary ? (isEn() ? 'Primary' : 'Con chính') : `${bot.selfRef}/${bot.addressUser}`;
+      const liveBadge = bot.smartVisionEnabled ? `<span class="sq-live-tag">👁️ Live</span>` : '';
       row.innerHTML = `
         <div class="squad-row-left">
           <span class="sq-dot" style="--sq-col:${escapeHtml(bot.accentHex || '#7dd3fc')}"></span>
           <div class="squad-row-info">
-            <div class="squad-row-name">${escapeHtml(bot.name)}</div>
-            <div class="squad-row-meta">${escapeHtml(brainTag + modelSub)} · ${escapeHtml(roleSub)}</div>
+            <div class="squad-row-name">${escapeHtml(bot.name)}${liveBadge}</div>
+            <div class="squad-row-meta">${escapeHtml(brainTag + modelSub)} · ${szPct}% · ${escapeHtml(roleSub)}</div>
           </div>
         </div>
         <div class="squad-row-actions"></div>
@@ -938,7 +1078,7 @@
           const r = await window.pateeez.deleteSquadBot(bot.id);
           if (r?.squad) {
             currentSquad = r.squad;
-            if (editingBotId === bot.id && squadEditor) squadEditor.classList.add('hidden');
+            if (editingBotId === bot.id) closeSquadEditor(false);
             renderSquadBar();
             renderSquadRoster();
           }
@@ -961,9 +1101,86 @@
     renderSquadRoster();
   }
 
+  function buildSquadEditorPayload() {
+    const br = sqEdBrain.value;
+    const sc = Math.max(0.55, Math.min(1.50, (Number(sqEdScale?.value) || 85) / 100));
+    return {
+      id: editingBotId || undefined,
+      name: (sqEdName.value || '').trim(),
+      brain: br,
+      selfRef: sqEdSelf.value.trim() || 'tui',
+      addressUser: sqEdAddr.value.trim() || 'bro',
+      persona: sqEdPersona.value,
+      customPersonaNote: sqEdNote.value.trim(),
+      palette: sqEdPalette.value,
+      orbSkin: sqEdSkin.value,
+      talkLevel: sqEdTalk.value,
+      scale: Number(sc.toFixed(2)),
+      smartVisionEnabled: Boolean(editingSvEnabled),
+      smartVisionIntervalSec: parseInt(sqEdSvInterval?.value, 10) || 180,
+      smartVisionModel: (sqEdSvModel?.value || '').trim(),
+      selectedModel: sqEdModel.value.trim(),
+      ollamaModel: br === 'ollama' ? sqEdModel.value.trim() : undefined,
+      apiModel: br === 'api' ? sqEdModel.value.trim() : undefined,
+      apiKey: br === 'api' ? sqEdKey.value.trim() : undefined,
+    };
+  }
+
   if (btnSquadAdd) btnSquadAdd.addEventListener('click', () => openSquadEditor(null));
-  if (btnSqEdClose) btnSqEdClose.addEventListener('click', () => squadEditor && squadEditor.classList.add('hidden'));
+  if (btnSqEdClose) btnSqEdClose.addEventListener('click', () => closeSquadEditor(true));
   if (sqEdBrain) sqEdBrain.addEventListener('change', syncSqEditorVisibility);
+  if (btnSqFunny) {
+    btnSqFunny.addEventListener('click', () => {
+      const pool = getFunnyPool();
+      if (!pool.length) return;
+      const pick = pool[funnyPickIdx % pool.length];
+      funnyPickIdx += 1;
+      applyFunnyPreset(pick, !editingBotId);
+      renderFunnyChips();
+    });
+  }
+  if (sqEdScale) {
+    sqEdScale.addEventListener('input', () => {
+      const pct = Number(sqEdScale.value) || 85;
+      syncSqEditorSizeLabel(pct);
+      if (editingBotId && window.pateeez.squadPreviewSize) {
+        window.pateeez.squadPreviewSize(editingBotId, pct / 100);
+      }
+    });
+  }
+  document.querySelectorAll('.sq-sz-preset').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pct = Number(btn.dataset.sz) || 100;
+      syncSqEditorSizeLabel(pct);
+      if (editingBotId && window.pateeez.squadPreviewSize) {
+        window.pateeez.squadPreviewSize(editingBotId, pct / 100);
+      }
+    });
+  });
+  if (btnSqEdSv) {
+    btnSqEdSv.addEventListener('click', () => {
+      editingSvEnabled = !editingSvEnabled;
+      syncSqEditorSvUI();
+    });
+  }
+  if (btnSqEdSvTest) {
+    btnSqEdSvTest.addEventListener('click', async () => {
+      const payload = buildSquadEditorPayload();
+      let targetId = editingBotId;
+      if (payload.name) {
+        const res = await window.pateeez.saveSquadBot(payload);
+        if (res?.squad) {
+          currentSquad = res.squad;
+          targetId = res.bot?.id || targetId;
+          renderSquadBar();
+          renderSquadRoster();
+        }
+      }
+      if (window.pateeez.runSmartVisionNow) {
+        await window.pateeez.runSmartVisionNow(targetId || 'pateeez-prime');
+      }
+    });
+  }
   if (btnSqEdLogin) {
     btnSqEdLogin.addEventListener('click', () => {
       if (window.pateeez.squadLoginWeb) window.pateeez.squadLoginWeb(sqEdBrain.value);
@@ -971,33 +1188,34 @@
   }
   if (btnSqEdSave) {
     btnSqEdSave.addEventListener('click', async () => {
-      const name = (sqEdName.value || '').trim();
-      if (!name) { sqEdName.focus(); return; }
-      const br = sqEdBrain.value;
-      const payload = {
-        id: editingBotId || undefined,
-        name,
-        brain: br,
-        selfRef: sqEdSelf.value.trim() || 'tui',
-        addressUser: sqEdAddr.value.trim() || 'bro',
-        persona: sqEdPersona.value,
-        customPersonaNote: sqEdNote.value.trim(),
-        palette: sqEdPalette.value,
-        orbSkin: sqEdSkin.value,
-        talkLevel: sqEdTalk.value,
-        selectedModel: sqEdModel.value.trim(),
-        ollamaModel: br === 'ollama' ? sqEdModel.value.trim() : undefined,
-        apiModel: br === 'api' ? sqEdModel.value.trim() : undefined,
-        apiKey: br === 'api' ? sqEdKey.value.trim() : undefined,
-      };
+      const payload = buildSquadEditorPayload();
+      if (!payload.name) { sqEdName.focus(); return; }
       const res = await window.pateeez.saveSquadBot(payload);
       if (res?.squad) {
         currentSquad = res.squad;
-        squadEditor.classList.add('hidden');
+        if (res.bot?.isPrimary) {
+          currentConfig.orbScale = res.bot.scale;
+          if (rngScale) rngScale.value = String(Math.round(res.bot.scale * 100));
+          if (valScale) valScale.textContent = `${Math.round(res.bot.scale * 100)}%`;
+        }
+        closeSquadEditor(false);
         renderSquadBar();
         renderSquadRoster();
         applyIdentityUI();
       }
+    });
+  }
+  if (btnGotoSquadSv) {
+    btnGotoSquadSv.addEventListener('click', () => {
+      document.querySelectorAll('.set-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.stab === 'squad'));
+      ['personal', 'schedule', 'visual', 'brain', 'squad'].forEach((k) => {
+        const el = document.getElementById(`stab-${k}`);
+        if (el) el.classList.toggle('hidden', k !== 'squad');
+      });
+      refreshSquadUI().then(() => {
+        const sel = getSelectedSquadBot() || (currentSquad?.companions || [])[0];
+        if (sel) openSquadEditor(sel);
+      });
     });
   }
   if (btnSqBanter) {
@@ -1106,7 +1324,8 @@
   }
 
   async function startVoiceRecording() {
-    if (isRecordingVoice || busy) return;
+    const targetId = currentSquad?.activeBotId || 'pateeez-prime';
+    if (isRecordingVoice || busyBots.has(targetId)) return;
     try {
       micStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -1202,7 +1421,8 @@
   }
 
   async function submitVoiceFile(wavPath) {
-    if (busy) return;
+    const targetId = currentSquad?.activeBotId || 'pateeez-prime';
+    if (busyBots.has(targetId)) return;
     const typedExtra = cmdInput.value.trim();
     cmdInput.value = '';
     const useBubbleMode = activePane !== 'chat';
@@ -1215,26 +1435,31 @@
       thinkingBar.classList.remove('hidden');
     }
 
-    busy = true;
-    btnSend.disabled = true;
+    busyBots.add(targetId);
+    syncSendBusyUI();
     liveStreamMsgEl = null;
 
-    const res = await window.pateeez.runCommand({
-      text:
-        typedExtra ||
-        (isEn()
-          ? 'Listen to my attached voice recording and directly answer or execute my request (no need to mention that you heard an audio file).'
-          : 'Hãy nghe đoạn ghi âm giọng nói đính kèm của mình và thực hiện hoặc trả lời thẳng yêu cầu trong đó (không cần nhắc lại là bạn vừa nghe file âm thanh).'),
-      displayLabel: typedExtra ? `🎙️ ${typedExtra}` : (isEn() ? '🎙️ [Voice]' : '🎙️ [Giọng nói]'),
-      attachments: [wavPath],
-      voiceInput: true,
-      withScreen: visionOn,
-      bubbleReply: useBubbleMode,
-    });
-
-    thinkingBar.classList.add('hidden');
-    busy = false;
-    btnSend.disabled = false;
+    let res = null;
+    try {
+      res = await window.pateeez.runCommand({
+        text:
+          typedExtra ||
+          (isEn()
+            ? 'Listen to my attached voice recording and directly answer or execute my request (no need to mention that you heard an audio file).'
+            : 'Hãy nghe đoạn ghi âm giọng nói đính kèm của mình và thực hiện hoặc trả lời thẳng yêu cầu trong đó (không cần nhắc lại là bạn vừa nghe file âm thanh).'),
+        displayLabel: typedExtra ? `🎙️ ${typedExtra}` : (isEn() ? '🎙️ [Voice]' : '🎙️ [Giọng nói]'),
+        attachments: [wavPath],
+        voiceInput: true,
+        withScreen: visionOn,
+        bubbleReply: useBubbleMode,
+        targetBotId: targetId,
+      });
+    } catch (err) {
+      res = { ok: false, state: 'alert', reply: err?.message || 'Voice error.' };
+    } finally {
+      busyBots.delete(targetId);
+      syncSendBusyUI();
+    }
     finalizeBotChatTurn(useBubbleMode, res);
     refreshHealth();
   }
@@ -1508,15 +1733,15 @@
   }
 
   function populateSmartModelDatalist(models = []) {
-    if (!smartModelDatalist) return;
-    smartModelDatalist.innerHTML = '';
+    if (!sqEdSvModelsList) return;
+    sqEdSvModelsList.innerHTML = '';
     for (const m of models) {
       const val = m.name || m.label;
       if (!val) continue;
       const opt = document.createElement('option');
       opt.value = val;
       if (m.desc) opt.label = m.desc;
-      smartModelDatalist.appendChild(opt);
+      sqEdSvModelsList.appendChild(opt);
     }
   }
 
@@ -1667,8 +1892,7 @@
     if (btnAutoLaunch) { btnAutoLaunch.classList.toggle('on', launchOn); btnAutoLaunch.textContent = launchOn ? onTxt : offTxt; }
     const autoOn = currentConfig.autoMood !== false;
     if (btnAutoMood) { btnAutoMood.classList.toggle('on', autoOn); btnAutoMood.textContent = autoOn ? tr('autoMoodOn') : tr('autoMoodOff'); }
-    const svOn = Boolean(currentConfig.smartVisionEnabled);
-    if (btnSmartVision) { btnSmartVision.classList.toggle('on', svOn); btnSmartVision.textContent = svOn ? onTxt : offTxt; }
+    renderBrainVisionSummary();
   }
 
   // --- Custom Natural Reminders UI Handlers ---
@@ -1760,35 +1984,13 @@
     });
   }
 
-  // --- Super-Smart Live Vision Settings Handlers ---
-  if (btnSmartVision) {
-    btnSmartVision.addEventListener('click', async () => {
-      currentConfig.smartVisionEnabled = !Boolean(currentConfig.smartVisionEnabled);
-      syncSmartToggles();
-      await window.pateeez.saveConfig({ smartVisionEnabled: currentConfig.smartVisionEnabled });
-    });
-  }
-  if (selSmartInterval) {
-    selSmartInterval.addEventListener('change', async () => {
-      const sec = parseInt(selSmartInterval.value, 10) || 180;
-      currentConfig.smartVisionIntervalSec = sec;
-      await window.pateeez.saveConfig({ smartVisionIntervalSec: sec });
-    });
-  }
-  if (inpSmartModel) {
-    let smTimer = null;
-    inpSmartModel.addEventListener('input', () => {
-      clearTimeout(smTimer);
-      smTimer = setTimeout(() => {
-        const val = inpSmartModel.value.trim();
-        currentConfig.smartVisionModel = val;
-        window.pateeez.saveConfig({ smartVisionModel: val });
-      }, 280);
-    });
-  }
+  // --- Super-Smart Live Vision Quick Test Button (runs on currently selected bot) ---
   if (btnSmartTest) {
     btnSmartTest.addEventListener('click', async () => {
-      if (window.pateeez.runSmartVisionNow) await window.pateeez.runSmartVisionNow();
+      if (window.pateeez.runSmartVisionNow) {
+        const activeId = currentSquad?.activeBotId && currentSquad.activeBotId !== 'all' ? currentSquad.activeBotId : 'pateeez-prime';
+        await window.pateeez.runSmartVisionNow(activeId);
+      }
     });
   }
 
@@ -2296,7 +2498,7 @@
 
   if (window.pateeez.onHudStreamChunk) {
     window.pateeez.onHudStreamChunk((data) => {
-      if (!busy || activePane !== 'chat' || !data?.text) return;
+      if (busyBots.size === 0 || activePane !== 'chat' || !data?.text) return;
       if (!liveStreamMsgEl || liveStreamMsgEl.parentNode !== chatStream) {
         liveStreamMsgEl = document.createElement('div');
         liveStreamMsgEl.className = 'msg-bot';
@@ -2699,11 +2901,26 @@
     else submitMessage();
   });
 
+  function resolveSubmitTargetKey(rawTyped) {
+    const s = String(rawTyped || '').trim();
+    if (/^(?:\/debate|\/tranhluan|@all|@team|@squad|@nhom|@nhóm)\b/i.test(s)) return 'all';
+    const mAt = s.match(/^@([^\s:,]+)/);
+    if (mAt) {
+      const tok = mAt[1].normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+      const hit = getEnabledSquadBots().find((b) =>
+        b.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, '').startsWith(tok)
+      );
+      if (hit) return hit.id;
+    }
+    return currentSquad?.activeBotId || 'pateeez-prime';
+  }
+
   async function submitMessage() {
-    if (busy) return;
     const rawTyped = cmdInput.value.trim();
     const ctx = stagedCtx;
     if (!rawTyped && !ctx) return;
+    const targetKey = resolveSubmitTargetKey(rawTyped);
+    if (busyBots.has(targetKey)) return;
 
     // Direct built-in slash shortcuts typed manually
     if (!ctx && rawTyped.toLowerCase() === '/clear') {
@@ -2713,7 +2930,7 @@
     }
     if (!ctx && rawTyped.toLowerCase() === '/smart') {
       cmdInput.value = '';
-      if (window.pateeez.toggleSmartVision) await window.pateeez.toggleSmartVision();
+      if (window.pateeez.toggleSmartVision) await window.pateeez.toggleSmartVision(targetKey);
       return;
     }
     if (!ctx && rawTyped.toLowerCase() === '/match') {
@@ -2751,18 +2968,19 @@
     const useBubbleMode = activePane !== 'chat';
     if (activePane === 'models' || activePane === 'settings') setPane('none');
 
+    const targetBotObj = (currentSquad?.companions || []).find((b) => b.id === targetKey);
+    const botLabel = targetKey === 'all' ? 'Squad' : (targetBotObj?.name || (currentProfile.botName || 'PATEEEZ').trim() || 'PATEEEZ');
+
     let userEl = null;
     if (!useBubbleMode) {
       userEl = appendUserMessage(displayLabel, thumbForChat);
-      const bot = (currentProfile.botName || 'PATEEEZ').trim() || 'PATEEEZ';
       thinkingText.textContent = visionOn
         ? (isEn() ? 'Observing your screen...' : 'Đang quan sát màn hình...')
-        : (isEn() ? `${bot} is thinking...` : `${bot} đang phân tích...`);
-      thinkingBar.classList.remove('hidden');
+        : (isEn() ? `${botLabel} is thinking...` : `${botLabel} đang phân tích...`);
     }
 
-    busy = true;
-    btnSend.disabled = true;
+    busyBots.add(targetKey);
+    syncSendBusyUI();
     liveStreamMsgEl = null;
 
     let res = null;
@@ -2773,7 +2991,7 @@
         attachments,
         withScreen: visionOn && !attachments.length,
         bubbleReply: useBubbleMode,
-        targetBotId: currentSquad?.activeBotId || 'pateeez-prime',
+        targetBotId: targetKey,
       });
       if (!useBubbleMode && res?.previewDataUrl && userEl && !thumbForChat) {
         const img = document.createElement('img');
@@ -2788,9 +3006,8 @@
         reply: err?.message || (isEn() ? 'Could not reach AI backend. Please try again.' : 'Không gửi được tin nhắn sang AI. Hãy thử lại nhé.'),
       };
     } finally {
-      thinkingBar.classList.add('hidden');
-      busy = false;
-      btnSend.disabled = false;
+      busyBots.delete(targetKey);
+      syncSendBusyUI();
     }
     finalizeBotChatTurn(useBubbleMode, res);
     refreshHealth();
@@ -2872,9 +3089,8 @@
     if (inpApiModel) inpApiModel.value = currentConfig.apiModel || 'gemini-2.5-flash';
     if (inpApiBase) inpApiBase.value = currentConfig.apiBaseUrl || '';
     if (inpApiKey) inpApiKey.value = prov === 'gemini' ? (currentConfig.geminiApiKey || '') : (currentConfig.openaiApiKey || '');
-    if (selSmartInterval) selSmartInterval.value = String(currentConfig.smartVisionIntervalSec || 180);
-    if (inpSmartModel) inpSmartModel.value = currentConfig.smartVisionModel || '';
     syncRemModeInputs();
+    renderBrainVisionSummary();
 
     syncHotkeysUI();
     applyLanguageUI();

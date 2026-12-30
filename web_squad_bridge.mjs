@@ -34,12 +34,12 @@ function buildInspectExpr(provider) {
       };
       const hasCf = /verify you are human|just a moment|checking your browser|cloudflare/i.test(document.title + " " + bodyText);
       const box = [
+        '[data-testid="chat-input"]',
         'div.ProseMirror[contenteditable="true"]',
-        '[contenteditable="true"][data-testid="chat-input"]',
         'fieldset [contenteditable="true"]',
         '[contenteditable="true"][role="textbox"]'
       ].map((s) => document.querySelector(s)).find(isVis) || null;
-      const isLogin = hasCf || /\/login|\/signup/i.test(url) || (!box && /continue with google|sign in|log in|đăng nhập/i.test(bodyText));
+      const isLogin = hasCf || /\\/(?:login|signup)\\b/i.test(url) || (!box && /continue with google|sign in|log in|đăng nhập/i.test(bodyText));
       const stopBtn = [
         'button[aria-label*="Stop" i]',
         'button[aria-label*="Dừng" i]',
@@ -51,8 +51,8 @@ function buildInspectExpr(provider) {
       const lastEl = resps.length ? resps[resps.length - 1] : null;
       const lastText = lastEl ? (lastEl.innerText || "").trim() : "";
       const modelBtn = document.querySelector('button[data-testid="model-selector-dropdown"]') ||
-        Array.from(document.querySelectorAll('button')).find((b) => isVis(b) && /\b(sonnet|opus|haiku|claude\s*\d)/i.test(b.innerText || ""));
-      const detectedModel = modelBtn ? (modelBtn.innerText || "").replace(/\s+/g, " ").trim().slice(0, 42) : "";
+        Array.from(document.querySelectorAll('button')).find((b) => isVis(b) && /\\b(sonnet|opus|haiku|claude\\s*\\d)/i.test(b.innerText || ""));
+      const detectedModel = modelBtn ? (modelBtn.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 42) : "";
       return {
         url,
         ready: Boolean(box) && !isLogin,
@@ -77,23 +77,34 @@ function buildInspectExpr(provider) {
     };
     const hasCf = /verify you are human|just a moment|checking your browser|cloudflare/i.test(document.title + " " + bodyText);
     const box = [
-      '#prompt-textarea',
       'div.ProseMirror[contenteditable="true"]',
+      '#prompt-textarea',
       'textarea[data-id="root"]',
       '[contenteditable="true"][role="textbox"]'
     ].map((s) => document.querySelector(s)).find(isVis) || null;
-    const isLogin = hasCf || /auth\.openai\.com/i.test(url) || (!box && /log in|sign up|đăng nhập/i.test(bodyText));
+    const isLogin = hasCf || /auth\\.openai\\.com/i.test(url) || (!box && /log in|sign up|đăng nhập/i.test(bodyText));
     const stopBtn = [
       'button[data-testid="stop-button"]',
-      'button[aria-label*="Stop" i]',
-      'button[aria-label*="Dừng" i]'
+      'button[aria-label*="Stop generating" i]',
+      'button[aria-label*="Stop streaming" i]',
+      'button[aria-label="Stop" i]',
+      'button[aria-label*="Dừng tạo" i]',
+      'button[aria-label="Dừng" i]'
     ].map((s) => document.querySelector(s)).find(isVis) || null;
-    const resps = Array.from(document.querySelectorAll('[data-message-author-role="assistant"]')).filter(isVis);
+    // ChatGPT 2026 DOM uses [data-markdown-text-style="assistant-message"] / [data-dil-response]; keep legacy fallback
+    let resps = Array.from(document.querySelectorAll('[data-markdown-text-style="assistant-message"]')).filter(isVis);
+    if (!resps.length) {
+      resps = Array.from(document.querySelectorAll('[data-dil-response]')).filter(isVis);
+    }
+    if (!resps.length) {
+      resps = Array.from(document.querySelectorAll('[data-message-author-role="assistant"]')).filter(isVis);
+    }
     const lastEl = resps.length ? resps[resps.length - 1] : null;
     const lastText = lastEl ? (lastEl.innerText || "").trim() : "";
     const modelBtn = document.querySelector('button[data-testid="model-switcher-dropdown-button"]') ||
-      Array.from(document.querySelectorAll('header button, nav button')).find((b) => isVis(b) && /\b(chatgpt|gpt-\d|o[134])/i.test(b.innerText || ""));
-    const detectedModel = modelBtn ? (modelBtn.innerText || "").replace(/\s+/g, " ").trim().slice(0, 42) : "";
+      Array.from(document.querySelectorAll('header button, nav button, main button')).find((b) => isVis(b) && /\\b(chatgpt|gpt-\\d|o[134]-?)/i.test(b.innerText || ""));
+    const detectedModel = modelBtn ? (modelBtn.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 42) : "";
+    const hasRetry = Boolean(Array.from(document.querySelectorAll('main button')).find((b) => isVis(b) && /^(retry|regenerate|try again|thử lại|tạo lại)$/i.test((b.innerText || "").trim())));
     return {
       url,
       ready: Boolean(box) && !isLogin,
@@ -103,14 +114,15 @@ function buildInspectExpr(provider) {
       responseCount: resps.length,
       lastText,
       detectedModel,
+      hasRetry,
     };
   })()`;
 }
 
 function buildFocusExpr(provider) {
   const sels = provider === "claude_web"
-    ? ['div.ProseMirror[contenteditable="true"]', '[contenteditable="true"][data-testid="chat-input"]', 'fieldset [contenteditable="true"]', '[contenteditable="true"][role="textbox"]']
-    : ['#prompt-textarea', 'div.ProseMirror[contenteditable="true"]', 'textarea[data-id="root"]', '[contenteditable="true"][role="textbox"]'];
+    ? ['[data-testid="chat-input"]', 'div.ProseMirror[contenteditable="true"]', 'fieldset [contenteditable="true"]', '[contenteditable="true"][role="textbox"]']
+    : ['div.ProseMirror[contenteditable="true"]', '#prompt-textarea', 'textarea[data-id="root"]', '[contenteditable="true"][role="textbox"]'];
   return `(() => {
     const sels = ${JSON.stringify(sels)};
     for (const s of sels) {
@@ -126,8 +138,8 @@ function buildFocusExpr(provider) {
 
 function buildClickSendExpr(provider) {
   const sels = provider === "claude_web"
-    ? ['button[aria-label*="Send Message" i]', 'button[aria-label*="Send message" i]', 'button[aria-label*="Gửi" i]', 'fieldset button[type="button"]:not([disabled])']
-    : ['button[data-testid="send-button"]', 'button[aria-label*="Send prompt" i]', 'button[aria-label*="Send" i]', 'button[aria-label*="Gửi" i]'];
+    ? ['button[data-testid="chat-input-send"]', 'button[aria-label*="Send Message" i]', 'button[aria-label*="Send message" i]', 'button[aria-label*="Gửi" i]']
+    : ['button[data-testid="send-button"]', 'button[aria-label*="Send prompt" i]', 'button[aria-label*="Send message" i]', 'button[aria-label="Send" i]', 'button[aria-label*="Gửi" i]', 'button[type="submit"]'];
   return `(() => {
     const isVis = (el) => {
       if (!el || !el.getBoundingClientRect) return false;
@@ -139,7 +151,7 @@ function buildClickSendExpr(provider) {
     const sels = ${JSON.stringify(sels)};
     for (const s of sels) {
       const list = Array.from(document.querySelectorAll(s));
-      const b = list.find((el) => isVis(el) && isEn(el));
+      const b = list.find((el) => isVis(el) && isEn(el) && !/voice|dictate|attach/i.test(el.getAttribute("aria-label") || ""));
       if (b) { b.click(); return true; }
     }
     return false;
@@ -298,11 +310,11 @@ export class WebSquadBridge {
           for (const el of nodes) {
             const r = el.getBoundingClientRect();
             if (r.width < 60 || r.height < 18) continue;
-            const txt = (el.innerText || "").trim();
-            if (!txt || /upgrade|nâng cấp|subscribe|more models|settings|log out/i.test(txt)) continue;
+            const txt = (el.innerText || "").replace(/[\uE000-\uF8FF]/g, "").trim();
+            if (!txt || /upgrade|nâng cấp|subscribe|more models|settings|log out|included in .*plan|unlock|^(?:effort|extended thinking|thinking|cấp độ)$/i.test(txt)) continue;
             if (el.disabled || el.getAttribute("aria-disabled") === "true") continue;
             const lines = txt.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean);
-            if (!lines.length) continue;
+            if (!lines.length || /^(?:effort|extended thinking)$/i.test(lines[0])) continue;
             const label = lines[0].slice(0, 44);
             const desc = lines.slice(1).join(" · ").slice(0, 64);
             const key = label.toLowerCase();
@@ -399,14 +411,14 @@ export class WebSquadBridge {
     }
   }
 
-  async sendAndWait(provider, prompt, { attachments = [], timeoutMs = 120000, onPartial = null } = {}) {
+  async sendAndWait(provider, prompt, { attachments = [], modelName = "", timeoutMs = 90000, onPartial = null } = {}) {
     const spec = PROVIDERS[provider];
     if (!spec || !this.gb) return { ok: false, error: "Unsupported web provider." };
     const text = String(prompt || "").trim();
     const files = Array.isArray(attachments) ? attachments.filter((p) => typeof p === "string" && fs.existsSync(p)) : [];
     if (!text && !files.length) return { ok: false, error: "Empty message." };
 
-    if (this._busy[provider] && Date.now() - this._busySince[provider] < 160000) {
+    if (this._busy[provider] && Date.now() - this._busySince[provider] < 120000) {
       return { ok: false, error: `${spec.label} đang trả lời câu trước, đợi chút nhé.` };
     }
     this._busy[provider] = true;
@@ -438,6 +450,13 @@ export class WebSquadBridge {
         return { ok: false, error: `Trang ${spec.label} chưa sẵn sàng ô nhập chat. Hãy thử gửi lại.` };
       }
 
+      if (modelName && String(modelName).trim()) {
+        const curModel = String(before.detectedModel || "").toLowerCase();
+        if (!curModel.includes(String(modelName).trim().toLowerCase())) {
+          await this.selectModel(provider, String(modelName).trim()).catch(() => {});
+        }
+      }
+
       const prevCount = before.responseCount || 0;
       const prevText = before.lastText || "";
 
@@ -460,21 +479,29 @@ export class WebSquadBridge {
         await send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, modifiers: 2 });
         await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
         await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
-        await sleep(40);
-        if (text) await send("Input.insertText", { text });
-        await sleep(160);
+        await sleep(45);
+        if (text) {
+          await send("Input.insertText", { text });
+          // Ensure ProseMirror / React composer detects inserted text before enabling Send button
+          await send("Runtime.evaluate", {
+            expression: `(() => { const el = document.activeElement; if (el) el.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+            returnByValue: true,
+          }).catch(() => {});
+        }
+        await sleep(280);
         const clicked = (await send("Runtime.evaluate", { expression: buildClickSendExpr(provider), returnByValue: true }))?.result?.value;
         if (!clicked) {
           await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
           await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
         }
-      }, 12000);
+      }, 15000);
 
       const sentAt = Date.now();
       const deadline = sentAt + timeoutMs;
       let latest = "";
       let stable = 0;
       let sawAct = false;
+      let idleAfterActTicks = 0;
 
       while (Date.now() < deadline) {
         let doneRes = null;
@@ -489,12 +516,15 @@ export class WebSquadBridge {
               if (cur.isLogin) {
                 return { ok: false, needLogin: true, provider, error: `${spec.label} yêu cầu đăng nhập / xác minh lại.` };
               }
-              const changed = (cur.responseCount || 0) > prevCount || (cur.lastText && cur.lastText !== prevText);
-              if (cur.generating || changed) sawAct = true;
-              if (!sawAct && Date.now() - sentAt > 26000) {
-                return { ok: false, error: `${spec.label} chưa phản hồi sau 26s. Hãy kiểm tra kết nối hoặc tab ${spec.label}.` };
+              const isNewTurn = (cur.responseCount || 0) > prevCount;
+              const textChanged = Boolean(cur.lastText && cur.lastText !== prevText);
+              const hasNewReply = Boolean(cur.lastText && (isNewTurn || textChanged));
+              if (cur.generating || isNewTurn || textChanged) sawAct = true;
+              if (!sawAct && Date.now() - sentAt > 24000) {
+                return { ok: false, error: `${spec.label} chưa phản hồi sau 24s. Hãy kiểm tra kết nối hoặc tab ${spec.label}.` };
               }
-              if (cur.lastText && cur.lastText !== prevText) {
+              if (hasNewReply) {
+                idleAfterActTicks = 0;
                 if (cur.lastText !== latest) {
                   latest = cur.lastText;
                   stable = 0;
@@ -505,10 +535,21 @@ export class WebSquadBridge {
                   stable += 1;
                   if (stable >= 3) return { ok: true, reply: latest, url: cur.url };
                 }
+              } else if (sawAct && !cur.generating) {
+                idleAfterActTicks += 1;
+                // Fail fast instead of hanging 90s if provider stopped with an empty response/rate-limit
+                if (idleAfterActTicks >= 24 && Date.now() - sentAt > 12000) {
+                  return {
+                    ok: false,
+                    error: cur.hasRetry
+                      ? `${spec.label} báo lỗi tạm thời (có nút Thử lại trên web). Hãy thử gửi lại nhé!`
+                      : `${spec.label} đã dừng nhưng chưa xuất chữ trả lời. Hãy thử gửi lại nhé!`,
+                  };
+                }
               }
             }
             return null;
-          }, 12000);
+          }, 15000);
         } catch {
           await sleep(450);
         }

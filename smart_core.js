@@ -278,6 +278,21 @@ class SuperSmartVisionEngine {
     this.lastRunAt = 0;
     this.busy = false;
     this.recentSays = [];
+    this.perBot = new Map(); // botId -> { lastFingerprint, lastRunAt, recentSays }
+  }
+
+  getBotState(botId = 'pateeez-prime') {
+    const key = String(botId || 'pateeez-prime');
+    let st = this.perBot.get(key);
+    if (!st) {
+      st = {
+        lastFingerprint: key === 'pateeez-prime' ? this.lastFingerprint : '',
+        lastRunAt: key === 'pateeez-prime' ? this.lastRunAt : 0,
+        recentSays: key === 'pateeez-prime' ? [...this.recentSays] : [],
+      };
+      this.perBot.set(key, st);
+    }
+    return st;
   }
 
   computeFingerprint(base64Str = '', contextKey = '') {
@@ -292,10 +307,12 @@ class SuperSmartVisionEngine {
     return fp;
   }
 
-  hasScreenChanged(base64Str, contextKey) {
+  hasScreenChanged(base64Str, contextKey, botId = 'pateeez-prime') {
+    const st = this.getBotState(botId);
     const next = this.computeFingerprint(base64Str, contextKey);
-    if (!this.lastFingerprint) return { changed: true, fp: next };
-    const a = this.lastFingerprint;
+    const prevFp = botId === 'pateeez-prime' ? (st.lastFingerprint || this.lastFingerprint) : st.lastFingerprint;
+    if (!prevFp) return { changed: true, fp: next };
+    const a = prevFp;
     const b = next;
     const len = Math.min(a.length, b.length);
     let diff = Math.abs(a.length - b.length);
@@ -305,26 +322,47 @@ class SuperSmartVisionEngine {
     return { changed: diff / Math.max(1, len) >= 0.08, fp: next };
   }
 
-  markObserved(fp, sayText = '') {
-    this.lastFingerprint = fp || this.lastFingerprint;
-    this.lastRunAt = Date.now();
+  markObserved(fp, sayText = '', botId = 'pateeez-prime') {
+    const st = this.getBotState(botId);
+    const now = Date.now();
+    st.lastFingerprint = fp || st.lastFingerprint;
+    st.lastRunAt = now;
     if (sayText) {
-      this.recentSays.push(String(sayText).trim().slice(0, 140));
-      if (this.recentSays.length > 6) this.recentSays.shift();
+      st.recentSays.push(String(sayText).trim().slice(0, 140));
+      if (st.recentSays.length > 6) st.recentSays.shift();
+    }
+    // Keep top-level fields synced for backward compatibility & global stagger guard
+    this.lastRunAt = now;
+    if (botId === 'pateeez-prime') {
+      this.lastFingerprint = st.lastFingerprint;
+      this.recentSays = [...st.recentSays];
     }
   }
 
-  buildObservePrompt({ profile = {}, activeApp = '', windowTitle = '', gameContext = '', soulHint = '' } = {}) {
-    const id = getIdentity(profile);
+  buildObservePrompt({ profile = {}, bot = null, activeApp = '', windowTitle = '', gameContext = '', soulHint = '' } = {}) {
+    const mergedProf = bot && !bot.isPrimary
+      ? {
+          ...profile,
+          botName: bot.name || profile.botName,
+          selfRef: bot.selfRef || profile.selfRef,
+          addressUser: bot.addressUser || profile.addressUser,
+          persona: bot.persona || profile.persona,
+          customPersonaNote: bot.customPersonaNote || '',
+        }
+      : profile;
+    const id = getIdentity(mergedProf);
     const isEn = id.lang === 'en';
+    const st = this.getBotState(bot?.id || 'pateeez-prime');
+    const recentList = st.recentSays.length ? st.recentSays : this.recentSays;
     const allowedMoods = CURATED_SHAPE_IDS.filter((x) => !['sphere', 'blackhole', 'hand', 'overthink'].includes(x)).join(', ');
-    const recentBlock = this.recentSays.length
-      ? (isEn ? `\nRecent things you already said (DO NOT repeat): ${this.recentSays.join(' | ')}` : `\nMấy câu bạn vừa nói gần đây (CẤM lặp lại): ${this.recentSays.join(' | ')}`)
+    const recentBlock = recentList.length
+      ? (isEn ? `\nRecent things you already said (DO NOT repeat): ${recentList.join(' | ')}` : `\nMấy câu bạn vừa nói gần đây (CẤM lặp lại): ${recentList.join(' | ')}`)
       : '';
+    const extraTrait = mergedProf.customPersonaNote ? (isEn ? ` Extra trait: ${mergedProf.customPersonaNote}.` : ` Nét riêng: ${mergedProf.customPersonaNote}.`) : '';
 
     if (isEn) {
       return (
-        `You are ${id.botName}, a living desktop AI companion sitting beside ${id.userCall} (call yourself "${id.selfRef}", call user "${id.userCall}", persona: ${profile.persona || 'bua'}).` +
+        `You are ${id.botName}, a living desktop AI companion sitting beside ${id.userCall} (call yourself "${id.selfRef}", call user "${id.userCall}", persona: ${mergedProf.persona || 'bua'}).${extraTrait}` +
         (soulHint ? `\n${soulHint}` : '') +
         `\nActive app: ${activeApp || 'Desktop'}${windowTitle ? ` — "${windowTitle.slice(0, 90)}"` : ''}.` +
         (gameContext ? `\nGame status: ${gameContext}.` : '') +
@@ -336,7 +374,7 @@ class SuperSmartVisionEngine {
     }
 
     return (
-      `Bạn là ${id.botName} — trợ lý sinh vật sống đang ngồi ngay bên cạnh ${id.userCall} (tự xưng "${id.selfRef}", gọi chủ nhân "${id.userCall}", nhân cách: ${profile.persona || 'bua'}).` +
+      `Bạn là ${id.botName} — trợ lý sinh vật sống đang ngồi ngay bên cạnh ${id.userCall} (tự xưng "${id.selfRef}", gọi chủ nhân "${id.userCall}", nhân cách: ${mergedProf.persona || 'bua'}).${extraTrait}` +
       (soulHint ? `\n${soulHint}` : '') +
       `\nPhần mềm đang mở: ${activeApp || 'Màn hình chính'}${windowTitle ? ` — "${windowTitle.slice(0, 90)}"` : ''}.` +
       (gameContext ? `\nTrạng thái game: ${gameContext}.` : '') +

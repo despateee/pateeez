@@ -78,13 +78,17 @@
         col = mix(col, vec3(0.98, 0.78, 0.24), rim * 0.9);
       }
 
-      // Dual-Surface Crystal Adaptation: silky luminous nebula on dark, pure translucent sapphire crystal on white!
+      // Dual-Surface Crystal Adaptation: silky luminous nebula on dark, rich smoked-obsidian jewel crystal on bright/white screens!
       vec3 darkRgb = col * density * 0.62;
       float darkAlpha = clamp(density * 0.38, 0.0, 0.55);
 
-      vec3 crystalTint = mix(uHalo * 0.36 + vec3(0.02, 0.10, 0.30), uCore, coreGlow * 0.25);
-      float lightAlpha = clamp(density * 0.56, 0.0, 0.56);
-      vec3 lightRgb = crystalTint * lightAlpha;
+      vec3 richHue = pow(clamp(uHalo, 0.04, 1.0), vec3(1.55));
+      float bodyAura = smoothstep(1.06, 0.24, r);
+      vec3 obsidianCore = mix(vec3(0.05, 0.07, 0.13), richHue * 0.44, 0.48);
+      vec3 jewelRim = mix(richHue * 0.72, uCore * 0.85, coreGlow * 0.32);
+      vec3 lightTint = mix(obsidianCore, jewelRim, clamp(rim * 0.9 + coreGlow * 0.26, 0.0, 1.0));
+      float lightAlpha = clamp(mix(bodyAura * 0.74 + rim * 0.52 + density * 0.24, haloRing * 0.86, uHaloMode) * mask, 0.0, 0.86);
+      vec3 lightRgb = lightTint * lightAlpha;
 
       vec3 outRgb = mix(darkRgb, lightRgb, uLightSurface);
       float outA = mix(darkAlpha, lightAlpha, uLightSurface);
@@ -156,10 +160,10 @@
       vec3 darkPremul = darkCol * intensity;
       float darkA = clamp(intensity * 0.42, 0.0, 0.92);
 
-      // Light/White-surface mode: rich jewel-toned Sapphire/Cobalt crystal stars with sparkling highlight center!
-      vec3 jewel = vColor * 0.34 + vec3(0.01, 0.09, 0.30);
-      vec3 lightCol = mix(jewel, vec3(0.95, 0.99, 1.0), clamp(core * 0.54, 0.0, 0.72));
-      float lightA = clamp((core * 1.48 + halo * 0.98 + flare * 0.95) * min(1.0, vAlpha * 1.38), 0.0, 0.99);
+      // Light/White-surface mode: rich jewel-toned halo preserving each bot's true hue + sparkling star core!
+      vec3 jewel = pow(clamp(vColor, 0.04, 1.0), vec3(1.65)) * 0.52 + vec3(0.03, 0.04, 0.08);
+      vec3 lightCol = mix(jewel, vec3(0.98, 0.99, 1.0), clamp(core * 0.76 + flare * 0.28, 0.0, 0.86));
+      float lightA = clamp((core * 1.56 + halo * 1.24 + flare * 1.12) * min(1.0, vAlpha * 1.48), 0.0, 0.99);
       vec3 lightPremul = lightCol * lightA;
 
       gl_FragColor = vec4(
@@ -188,8 +192,9 @@
     uniform vec3 uLineColor;
     uniform float uLightSurface;
     void main() {
-      vec3 col = mix(uLineColor, uLineColor * 0.45 + vec3(0.04, 0.10, 0.24), uLightSurface);
-      float a = vAlpha * mix(1.0, 1.35, uLightSurface);
+      vec3 deepLine = pow(clamp(uLineColor, 0.04, 1.0), vec3(1.5)) * 0.42;
+      vec3 col = mix(uLineColor, deepLine, uLightSurface);
+      float a = clamp(vAlpha * mix(1.0, 1.9, uLightSurface), 0.0, 0.92);
       gl_FragColor = vec4(col * a, a);
     }
   `;

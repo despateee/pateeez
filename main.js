@@ -124,6 +124,11 @@ let COMPANIONS_PATH = '';
 
 let orbWin = null;
 let companionWins = new Map(); // botId -> BrowserWindow (Lite WebGL2 companion orbs)
+let botWinSizes = new Map(); // botId -> current window side px (116..300)
+let orbLightMap = new Map(); // botId -> boolean (independent per-orb light surface detection)
+let surfaceProbeIdx = 0;
+let activeToastBotId = 'pateeez-prime';
+let busyBotIds = new Set();
 let toastWin = null;
 let toastWin2 = null;
 let toast2HideTimer = null;
@@ -1478,12 +1483,136 @@ async function fireNaturalReminder(rem, { manualTest = false } = {}) {
   return { ok: true, text: composed.text, state: composed.state, viaAi: composed.viaAi };
 }
 
-async function runSuperSmartObservation({ manual = false } = {}) {
+function setBotBusy(botId, busy) {
+  const k = String(botId || 'pateeez-prime');
+  if (busy) busyBotIds.add(k);
+  else busyBotIds.delete(k);
+  isBusyThinking = busyBotIds.size > 0;
+}
+
+function computeOrbWinSize(scale = 1.0) {
+  const s = clamp(Number(scale) || 1.0, 0.55, 1.50);
+  return Math.round(clamp(200 * s, 116, 300) / 2) * 2;
+}
+
+function getBotWindowSize(botId = 'pateeez-prime') {
+  const k = String(botId || 'pateeez-prime');
+  const cached = botWinSizes.get(k);
+  if (Number.isFinite(cached) && cached >= 100) return cached;
+  const bot = squad ? squad.getBot(k) : null;
+  const sz = computeOrbWinSize(bot ? bot.scale : (k === 'pateeez-prime' ? loadConfig().orbScale || 1.0 : 0.85));
+  botWinSizes.set(k, sz);
+  return sz;
+}
+
+function applyBotWindowSize(botId = 'pateeez-prime', scale = 1.0) {
+  const k = String(botId || 'pateeez-prime');
+  const sz = computeOrbWinSize(scale);
+  const prev = botWinSizes.get(k);
+  botWinSizes.set(k, sz);
+  if (k === 'pateeez-prime' && orbMediaOpen) return sz;
+  const win = getBotWindow(k);
+  if (!win || win.isDestroyed()) return sz;
+  if (prev === sz) {
+    const b = win.getBounds();
+    if (b.width === sz && b.height === sz) return sz;
+  }
+  const c = getBotOrbCenter(k);
+  try {
+    win.setBounds({
+      x: Math.round(c.x - sz / 2),
+      y: Math.round(c.y - sz / 2),
+      width: sz,
+      height: sz,
+    }, false);
+  } catch (_) {}
+  return sz;
+}
+
+function probeOrbSurface(botId, cx, cy, force = false) {
+  if (!winDaemon || isInGame) return;
+  const k = String(botId || 'pateeez-prime');
+  const win = getBotWindow(k);
+  if (!win || win.isDestroyed() || !win.isVisible()) return;
+  const sz = getBotWindowSize(k);
+  const offset = Math.max(66, Math.round(sz * 0.56));
+  const probeX = cx > offset + 38 ? cx - offset : cx + offset - 32;
+  const probeY = Math.max(8, cy - 24);
+  sampleDipLuma({ x: probeX, y: probeY, width: 32, height: 48 }).then((luma) => {
+    const prev = Boolean(orbLightMap.get(k));
+    // Hysteresis prevents flickering on mid-tone wallpapers while reliably catching white/pastel/light-grey apps
+    const isLight = prev ? luma >= 120 : luma >= 136;
+    if (force || isLight !== prev || !orbLightMap.has(k)) {
+      orbLightMap.set(k, isLight);
+      if (k === 'pateeez-prime') lastOrbLightSurface = isLight;
+      const w = getBotWindow(k);
+      if (w && !w.isDestroyed()) {
+        w.webContents.send('orb:surface', { light: isLight, luma });
+      }
+    }
+  }).catch(() => {});
+}
+
+async function askBotBackgroundVision(bot, prompt, { attachments = [], modelOverride = '', timeoutMs = 45000 } = {}) {
+  const attach = Array.isArray(attachments) ? attachments.filter((p) => p && fs.existsSync(p)) : [];
+  if (!bot || bot.isPrimary || bot.brain === 'gemini_web') {
+    return await askBackgroundBrain(prompt, { attachments: attach, modelOverride, timeoutMs });
+  }
+  const cfg = loadConfig();
+  const screenObj = attach.length ? { filePath: attach[0] } : null;
+  try {
+    if (bot.brain === 'claude_web' || bot.brain === 'chatgpt_web') {
+      if (!webSquad) return { ok: false, error: 'Web Squad Bridge not ready.' };
+      return await webSquad.sendAndWait(bot.brain, prompt, {
+        attachments: attach,
+        modelName: modelOverride || bot.selectedModel || '',
+        timeoutMs,
+      });
+    }
+    if (bot.brain === 'ollama') {
+      const reply = await askLocalOllamaStream({
+        baseUrl: bot.ollamaUrl || cfg.ollamaUrl || 'http://127.0.0.1:11434',
+        modelId: modelOverride || bot.selectedModel || bot.ollamaModel || cfg.ollamaModel || '',
+        systemPrefix: '',
+        userText: prompt,
+        screenObj,
+        attachments: attach,
+      });
+      return { ok: Boolean(reply), reply };
+    }
+    if (bot.brain === 'api') {
+      const prov = bot.apiProvider || cfg.apiProvider || 'openrouter';
+      const key = bot.apiKey || (prov === 'gemini' ? cfg.geminiApiKey : cfg.openaiApiKey) || '';
+      const model = modelOverride || bot.selectedModel || bot.apiModel || cfg.apiModel || (prov === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini');
+      if (prov === 'gemini') {
+        if (!key) return { ok: false, error: 'Missing Gemini API Key' };
+        const reply = await askGeminiApiStream(key, '', prompt, screenObj, attach, model);
+        return { ok: Boolean(reply), reply };
+      }
+      if (!key && !bot.apiBaseUrl) return { ok: false, error: 'Missing API Key' };
+      const endpoint = resolveOpenAiEndpoint(prov, bot.apiBaseUrl || cfg.apiBaseUrl || '');
+      const reply = await askOpenAiCompatStream({ endpoint, apiKey: key, modelId: model, systemPrefix: '', userText: prompt, screenObj, attachments: attach });
+      return { ok: Boolean(reply), reply };
+    }
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+  return { ok: false };
+}
+
+async function runSuperSmartObservation({ manual = false, botId = null } = {}) {
   if (!smartVision || !proactive || smartVision.busy) return { ok: false, skipped: true };
   const cfg = loadConfig();
+  const targetId = String(botId || 'pateeez-prime');
+  const bot = squad ? (squad.getBot(targetId) || squad.getBot('pateeez-prime')) : null;
+  const effectiveBotId = bot ? bot.id : 'pateeez-prime';
+  const isPrimaryBot = !bot || bot.isPrimary;
+  const enabledForBot = bot ? Boolean(bot.smartVisionEnabled) : Boolean(cfg.smartVisionEnabled);
+  const modelForBot = String((bot ? bot.smartVisionModel : '') || (isPrimaryBot ? cfg.smartVisionModel : '') || '').trim();
+
   if (!manual) {
-    if (!cfg.smartVisionEnabled) return { ok: false, skipped: true };
-    if (isBusyThinking || isInGame || isHudOpen || isDragging || orbMediaOpen || isZenActive || isToastVisible) {
+    if (!enabledForBot || (bot && !bot.enabled)) return { ok: false, skipped: true };
+    if (busyBotIds.has(effectiveBotId) || isInGame || isHudOpen || isDragging || orbMediaOpen || isZenActive || isToastVisible) {
       return { ok: false, skipped: true };
     }
     const idleMs = Date.now() - (proactive.lastActivityMs || Date.now());
@@ -1498,44 +1627,52 @@ async function runSuperSmartObservation({ manual = false } = {}) {
     if (!shot?.filePath) return { ok: false, error: 'capture_failed' };
 
     const ctxKey = `${cachedForegroundApp}|${String(cachedForegroundTitle || '').slice(0, 60)}`;
-    const delta = smartVision.hasScreenChanged(shot.base64, ctxKey);
+    const delta = smartVision.hasScreenChanged(shot.base64, ctxKey, effectiveBotId);
     if (!manual && !delta.changed) {
-      smartVision.lastRunAt = Date.now();
+      smartVision.getBotState(effectiveBotId).lastRunAt = Date.now();
       return { ok: false, skipped: true, reason: 'unchanged' };
     }
 
-    if (manual && life) {
-      life.playSequence([{ shape: 'scanning', hold: true, burst: true, stage: 'busy', holdPriority: 4 }], { priority: 4, tag: 'smart_scan' });
+    if (manual) {
+      if (isPrimaryBot && life) {
+        life.playSequence([{ shape: 'scanning', hold: true, burst: true, stage: 'busy', holdPriority: 4 }], { priority: 4, tag: 'smart_scan' });
+      } else {
+        sendBotState(effectiveBotId, 'scanning', { durationMs: 0, burst: true });
+      }
     }
 
     const prof = proactive.loadProfile();
     const id = getIdentity(prof);
+    const botLabel = bot ? bot.name.toUpperCase() : id.botUpper;
     const soulHint = companionCore ? companionCore.getSilentPromptBlock(id.lang) : '';
     const prompt = smartVision.buildObservePrompt({
       profile: prof,
+      bot,
       activeApp: cachedForegroundApp,
       windowTitle: cachedForegroundTitle,
       gameContext: cachedGameContext,
       soulHint,
     });
 
-    const res = await askBackgroundBrain(prompt, {
+    const res = await askBotBackgroundVision(bot, prompt, {
       attachments: [shot.filePath],
-      modelOverride: String(cfg.smartVisionModel || '').trim(),
+      modelOverride: modelForBot,
       timeoutMs: 48000,
     });
 
     if (!res?.ok || !res.reply) {
       if (manual) {
-        if (life) life.onAiComplete('alert', { ok: false });
+        if (isPrimaryBot && life) life.onAiComplete('alert', { ok: false });
+        else sendBotState(effectiveBotId, 'alert', { durationMs: 2800 });
         showWhisperToast({
-          text: id.lang === 'en'
-            ? 'Super-Smart Vision could not reach your AI model right now. Check your Brain / Model selection in Settings!'
-            : 'Chế độ Siêu Thông Minh chưa kết nối được với Model AI đã chọn. Bạn kiểm tra lại Bộ não / Model trong Cài đặt nhé!',
+          text: res?.error || (id.lang === 'en'
+            ? `Super-Smart Vision for ${botLabel} could not reach its AI model right now. Check its Brain / Sign-In in Squad Settings!`
+            : `Chế độ Siêu Thông Minh của ${botLabel} chưa kết nối được với Model AI. Bạn kiểm tra lại đăng nhập / Model trong Cài đặt → Đội ngũ nhé!`),
           state: 'alert',
-          badge: `${id.botUpper} · LIVE`,
+          badge: `${botLabel} · LIVE`,
+          anchorBotId: effectiveBotId,
           compact: true,
-          dockSideEdge: true,
+          dockSideEdge: isPrimaryBot,
           allowOverBar: true,
           durationMs: 7500,
         });
@@ -1544,9 +1681,9 @@ async function runSuperSmartObservation({ manual = false } = {}) {
     }
 
     const parsed = smartVision.parseResponse(res.reply, cachedForegroundApp);
-    smartVision.markObserved(delta.fp, parsed.say);
+    smartVision.markObserved(delta.fp, parsed.say, effectiveBotId);
 
-    if (life) {
+    if (isPrimaryBot && life) {
       life.playSequence(
         [
           { shape: parsed.mood, ms: 6800, burst: true, stage: 'curious' },
@@ -1555,25 +1692,26 @@ async function runSuperSmartObservation({ manual = false } = {}) {
         { priority: 4, tag: 'smart_vision' }
       );
     } else {
-      sendOrbState(parsed.mood, { durationMs: 7500, burst: true });
+      sendBotState(effectiveBotId, parsed.mood, { durationMs: 7500, burst: true });
     }
 
     if (parsed.say && !isInGame) {
-      sendOrbSfx('summon');
+      sendBotSfx(effectiveBotId, 'summon');
       showWhisperToast({
         text: parsed.say,
         state: parsed.mood,
-        badge: `${id.botUpper} · LIVE`,
+        badge: `${botLabel} · LIVE`,
+        anchorBotId: effectiveBotId,
         proactiveFlag: true,
         compact: true,
         speakNow: Boolean(cfg.autoSpeak),
-        dockSideEdge: true,
+        dockSideEdge: isPrimaryBot,
         allowOverBar: true,
         durationMs: 14000,
         approachCursor: false,
       });
     }
-    return { ok: true, mood: parsed.mood, say: parsed.say };
+    return { ok: true, botId: effectiveBotId, mood: parsed.mood, say: parsed.say };
   } finally {
     smartVision.busy = false;
   }
@@ -1821,8 +1959,9 @@ function setOrbPosition(cx, cy) {
     cx = orbPos.x;
     cy = orbPos.y;
   }
-  const w = orbMediaOpen ? ORB_MEDIA_W : ORB_W;
-  const h = orbMediaOpen ? ORB_MEDIA_H : ORB_H;
+  const sz = getBotWindowSize('pateeez-prime');
+  const w = orbMediaOpen ? ORB_MEDIA_W : sz;
+  const h = orbMediaOpen ? ORB_MEDIA_H : sz;
   const px = Math.round(cx - w / 2);
   const py = Math.round(cy - h / 2);
   if (!Number.isFinite(px) || !Number.isFinite(py)) return;
@@ -1904,8 +2043,9 @@ function sendBotSfx(botId, kind) {
 function setCompanionPosition(botId, cx, cy) {
   const cw = companionWins.get(botId);
   if (!cw || cw.isDestroyed() || !Number.isFinite(cx) || !Number.isFinite(cy)) return;
+  const sz = getBotWindowSize(botId);
   try {
-    cw.setPosition(Math.round(cx - COMP_ORB_W / 2), Math.round(cy - COMP_ORB_H / 2), false);
+    cw.setPosition(Math.round(cx - sz / 2), Math.round(cy - sz / 2), false);
   } catch (_) {}
 }
 
@@ -1913,6 +2053,8 @@ function pushBotConfigToWin(bot) {
   const cfg = loadConfig();
   const lang = getCurrentLang();
   const multi = squad ? squad.getActiveBots().length >= 2 : false;
+  const scale = clamp(Number(bot.scale ?? (bot.isPrimary ? cfg.orbScale : 0.85)) || 1.0, 0.55, 1.50);
+  applyBotWindowSize(bot.id, scale);
   const payload = {
     lang,
     palette: bot.palette || 'ice',
@@ -1920,7 +2062,8 @@ function pushBotConfigToWin(bot) {
     orbSkin: bot.orbSkin || 'astra',
     avatarForm: bot.avatarForm || 'astra',
     sfxEnabled: cfg.sfxEnabled !== false,
-    orbScale: bot.isPrimary ? (cfg.orbScale || 1.0) : (bot.scale || 0.84),
+    // Electron window itself scales cleanly (116px-300px) so internal orb canvas stays 1.0 with zero clipping!
+    orbScale: 1.0,
     scatterStrength: cfg.scatterStrength || 1.0,
     botDisplayName: bot.name,
     showHoverTag: multi,
@@ -1962,14 +2105,16 @@ function syncSquadWindows() {
       pushBotConfigToWin(bot);
       continue;
     }
-    const startX = Math.round((body ? body.x : wa.x + wa.width - 108) - COMP_ORB_W / 2);
-    const startY = Math.round((body ? body.y : wa.y + wa.height - 240) - COMP_ORB_H / 2);
+    const sz = computeOrbWinSize(bot.scale || 0.85);
+    botWinSizes.set(bot.id, sz);
+    const startX = Math.round((body ? body.x : wa.x + wa.width - 108) - sz / 2);
+    const startY = Math.round((body ? body.y : wa.y + wa.height - 240) - sz / 2);
     const cw = new BrowserWindow({
       title: '',
       x: startX,
       y: startY,
-      width: COMP_ORB_W,
-      height: COMP_ORB_H,
+      width: sz,
+      height: sz,
       transparent: true,
       frame: false,
       thickFrame: false,
@@ -1998,7 +2143,9 @@ function syncSquadWindows() {
       hardenWindowsNative([cw]);
       pushBotConfigToWin(bot);
       cw.webContents.send('orb:state', { shape: 'wink', durationMs: 2600, burst: true });
-      cw.webContents.send('orb:surface', { light: lastOrbLightSurface });
+      cw.webContents.send('orb:surface', { light: Boolean(orbLightMap.get(bot.id) ?? lastOrbLightSurface) });
+      const bNow = squadPhysics ? squadPhysics.get(bot.id) : null;
+      if (bNow) setTimeout(() => probeOrbSurface(bot.id, bNow.x, bNow.y, true), 260);
       if (isInGame) cw.webContents.send('orb:pause', { paused: true });
       reassertTopmostWindows();
     });
@@ -2078,7 +2225,7 @@ function fireStarlightStreams(beams = []) {
     clearTimeout(streamHideTimer);
     streamHideTimer = setTimeout(() => {
       if (streamWin && !streamWin.isDestroyed()) streamWin.hide();
-    }, 1550);
+    }, 2400);
   };
   if (win.webContents.isLoading()) {
     win.webContents.once('did-finish-load', dispatch);
@@ -2106,11 +2253,11 @@ function fireHudToBotsStream(botIds = []) {
       y1: dst.y,
       colorFrom: '224, 242, 254',
       colorTo: rgb,
-      durationMs: 660 + idx * 60,
-      delayMs: idx * 75,
+      durationMs: 880 + idx * 75,
+      delayMs: idx * 85,
       arcSign: idx % 2 === 0 ? -1 : 1,
     });
-    setTimeout(() => sendBotState(id, 'thinking', { durationMs: 0, burst: true }), 540 + idx * 75);
+    setTimeout(() => sendBotState(id, 'thinking', { durationMs: 0, burst: true }), 680 + idx * 85);
   });
   fireStarlightStreams(beams);
 }
@@ -2129,7 +2276,7 @@ function fireBotToBotStream(fromId, toId) {
       y1: dst.y,
       colorFrom: getBotAccentRgb(fromBot),
       colorTo: getBotAccentRgb(toBot),
-      durationMs: 680,
+      durationMs: 860,
       arcSign: src.y >= dst.y ? -1 : 1,
     },
   ]);
@@ -2322,18 +2469,19 @@ function closeOrbMedia() {
   if (!orbWin || orbWin.isDestroyed()) return;
   orbMediaOpen = false;
   speechHoldUntil = 0;
+  const sz = getBotWindowSize('pateeez-prime');
   const disp = screen.getDisplayNearestPoint({ x: Math.round(orbPos.x), y: Math.round(orbPos.y) }) || screen.getPrimaryDisplay();
   const wa = disp.workArea;
-  orbPos.x = clamp(orbPos.x, wa.x + ORB_W / 2 + 12, wa.x + wa.width - ORB_W / 2 - 12);
-  orbPos.y = clamp(orbPos.y, wa.y + ORB_H / 2 + 12, wa.y + wa.height - ORB_H / 2 - 12);
+  orbPos.x = clamp(orbPos.x, wa.x + sz / 2 + 12, wa.x + wa.width - sz / 2 - 12);
+  orbPos.y = clamp(orbPos.y, wa.y + sz / 2 + 12, wa.y + wa.height - sz / 2 - 12);
   orbTarget.x = orbPos.x;
   orbTarget.y = orbPos.y;
   orbWin.setBounds(
     {
-      x: Math.round(orbPos.x - ORB_W / 2),
-      y: Math.round(orbPos.y - ORB_H / 2),
-      width: ORB_W,
-      height: ORB_H,
+      x: Math.round(orbPos.x - sz / 2),
+      y: Math.round(orbPos.y - sz / 2),
+      width: sz,
+      height: sz,
     },
     false
   );
@@ -2568,6 +2716,7 @@ function showWhisperToast({
 
   speechHoldUntil = Date.now() + Math.max(effDuration || 60000, 4500) + 1200;
   isToastVisible = true;
+  activeToastBotId = anchorBotId || 'pateeez-prime';
 
   const pos = computeSpeechBubblePos(TOAST_W, TOAST_H, anchorRef);
   toastWin.setPosition(pos.x, pos.y, false);
@@ -2802,12 +2951,14 @@ function createWindows() {
     },
   };
 
+  const initPrimeSz = computeOrbWinSize(cfg.orbScale || 1.0);
+  botWinSizes.set('pateeez-prime', initPrimeSz);
   orbWin = new BrowserWindow({
     ...baseWindowOpts,
-    x: Math.round(orbPos.x - ORB_W / 2),
-    y: Math.round(orbPos.y - ORB_H / 2),
-    width: ORB_W,
-    height: ORB_H,
+    x: Math.round(orbPos.x - initPrimeSz / 2),
+    y: Math.round(orbPos.y - initPrimeSz / 2),
+    width: initPrimeSz,
+    height: initPrimeSz,
     focusable: false,
   });
   orbWin.setTitle('');
@@ -2816,7 +2967,8 @@ function createWindows() {
   orbWin.loadFile(path.join(__dirname, 'orb.html'));
   orbWin.webContents.on('did-finish-load', () => {
     hardenWindowsNative([orbWin, toastWin, hudWin]);
-    orbWin.webContents.send('orb:config', { ...cfg, lang: getCurrentLang() });
+    orbWin.webContents.send('orb:config', { ...cfg, orbScale: 1.0, lang: getCurrentLang() });
+    setTimeout(() => probeOrbSurface('pateeez-prime', orbPos.x, orbPos.y, true), 260);
     if (life) life.onStartup();
     else sendOrbState('smile', { durationMs: 2800, burst: true });
     reassertTopmostWindows();
@@ -2966,29 +3118,27 @@ function createWindows() {
       setOrbEdgeDocked(true);
     }
 
-    // Periodic lightweight Orb Surface Luma Probe (auto-switches Dark Nebula <-> White-BG Sapphire Crystal!)
+    // Independent Per-Orb Surface Luma Probe (round-robin every ~1.1s so EVERY orb adapts cleanly to white vs dark apps!)
     if (
       winDaemon &&
       !isInGame &&
       !isDragging &&
       !orbMediaOpen &&
       orbWin.isVisible() &&
-      (now - lastOrbLumaProbeAt > 2600 || (now - lastOrbLumaProbeAt > 900 && Math.hypot(orbPos.x - lastOrbLumaPos.x, orbPos.y - lastOrbLumaPos.y) > 48))
+      (now - lastOrbLumaProbeAt > 1100 || (now - lastOrbLumaProbeAt > 550 && Math.hypot(orbPos.x - lastOrbLumaPos.x, orbPos.y - lastOrbLumaPos.y) > 48))
     ) {
       lastOrbLumaProbeAt = now;
       lastOrbLumaPos = { x: orbPos.x, y: orbPos.y };
-      const probeX = orbPos.x > 160 ? orbPos.x - 135 : orbPos.x + 105;
-      const probeY = Math.max(8, orbPos.y - 24);
-      sampleDipLuma({ x: probeX, y: probeY, width: 32, height: 48 }).then((luma) => {
-        const isLight = luma >= 152;
-        if (isLight !== lastOrbLightSurface && orbWin && !orbWin.isDestroyed()) {
-          lastOrbLightSurface = isLight;
-          orbWin.webContents.send('orb:surface', { light: isLight, luma });
-          for (const cw of companionWins.values()) {
-            if (cw && !cw.isDestroyed()) cw.webContents.send('orb:surface', { light: isLight, luma });
-          }
+      const probeTargets = [{ id: 'pateeez-prime', x: orbPos.x, y: orbPos.y }];
+      for (const cid of companionWins.keys()) {
+        const cb = squadPhysics ? squadPhysics.get(cid) : null;
+        if (cb && Number.isFinite(cb.x) && Number.isFinite(cb.y)) {
+          probeTargets.push({ id: cid, x: cb.x, y: cb.y });
         }
-      }).catch(() => {});
+      }
+      const picked = probeTargets[surfaceProbeIdx % probeTargets.length];
+      surfaceProbeIdx = (surfaceProbeIdx + 1) % probeTargets.length;
+      if (picked) probeOrbSurface(picked.id, picked.x, picked.y, false);
     }
 
     // Curious living glance when mouse glides gently near the resting orb!
@@ -3870,34 +4020,50 @@ ipcMain.handle('hud:reminder-test', async (_e, id) => {
   return await fireNaturalReminder(target, { manualTest: true });
 });
 
-ipcMain.handle('hud:smart-vision-now', async () => {
+ipcMain.handle('hud:smart-vision-now', async (_e, botIdArg) => {
+  const targetId = typeof botIdArg === 'string' && botIdArg ? botIdArg : (squad ? squad.getActiveTargetId() : 'pateeez-prime');
+  const effId = targetId === 'all' ? 'pateeez-prime' : targetId;
   closeHud();
   await new Promise((r) => setTimeout(r, 220));
-  return await runSuperSmartObservation({ manual: true });
+  return await runSuperSmartObservation({ manual: true, botId: effId });
 });
 
-ipcMain.handle('hud:toggle-smart-vision', () => {
+ipcMain.handle('hud:toggle-smart-vision', (_e, botIdArg) => {
+  const targetId = typeof botIdArg === 'string' && botIdArg ? botIdArg : (squad ? squad.getActiveTargetId() : 'pateeez-prime');
+  const effId = targetId === 'all' ? 'pateeez-prime' : targetId;
+  const bot = squad ? squad.getBot(effId) : null;
   const cfg = loadConfig();
-  const next = { ...cfg, smartVisionEnabled: !Boolean(cfg.smartVisionEnabled) };
-  writeJsonSafe(CONFIG_PATH, next);
+  const nextEnabled = bot ? !Boolean(bot.smartVisionEnabled) : !Boolean(cfg.smartVisionEnabled);
+  const intervalSec = bot ? (bot.smartVisionIntervalSec || 180) : (cfg.smartVisionIntervalSec || 180);
+  if (bot && squad) {
+    squad.upsertBot({ id: bot.id, smartVisionEnabled: nextEnabled });
+    if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.send('hud:squad-updated', squad.snapshot());
+  }
+  if (!bot || bot.isPrimary) {
+    writeJsonSafe(CONFIG_PATH, { ...cfg, smartVisionEnabled: nextEnabled });
+  }
   const id = getIdentity(proactive ? proactive.loadProfile() : {});
+  const botUpper = bot ? bot.name.toUpperCase() : id.botUpper;
+  const selfRef = bot ? (bot.selfRef || id.selfRef) : id.selfRef;
+  const userCall = bot ? (bot.addressUser || id.userCall) : id.userCall;
   const isEn = id.lang === 'en';
   showWhisperToast({
-    text: next.smartVisionEnabled
+    text: nextEnabled
       ? isEn
-        ? `👁️ **Super-Smart Live Vision ON** (every ${Math.round((next.smartVisionIntervalSec || 180) / 60)}m). I'll glance at your screen and react naturally!`
-        : `👁️ Đã **BẬT Chế độ Siêu Thông Minh** (mỗi ${Math.round((next.smartVisionIntervalSec || 180) / 60)} phút) — ${id.selfRef} sẽ tự quan sát màn hình và trò chuyện cùng ${id.userCall}!`
+        ? `👁️ **${botUpper} Live Vision ON** (every ${Math.round(intervalSec / 60)}m). I'll glance at your screen and react naturally!`
+        : `👁️ Đã **BẬT Siêu Thông Minh cho ${botUpper}** (mỗi ${Math.round(intervalSec / 60)} phút) — ${selfRef} sẽ tự quan sát màn hình và trò chuyện cùng ${userCall}!`
       : isEn
-      ? `Super-Smart Live Vision turned **OFF**.`
-      : `Đã **TẮT Chế độ Siêu Thông Minh**.`,
-    state: next.smartVisionEnabled ? 'scanning' : 'wink',
-    badge: `${id.botUpper} · LIVE`,
+      ? `${botUpper} Live Vision turned **OFF**.`
+      : `Đã **TẮT Siêu Thông Minh cho ${botUpper}**.`,
+    state: nextEnabled ? 'scanning' : 'wink',
+    badge: `${botUpper} · LIVE`,
+    anchorBotId: effId,
     compact: true,
-    dockSideEdge: true,
+    dockSideEdge: !bot || bot.isPrimary,
     allowOverBar: true,
     durationMs: 5500,
   });
-  return { ok: true, enabled: next.smartVisionEnabled };
+  return { ok: true, botId: effId, enabled: nextEnabled };
 });
 
 ipcMain.handle('hud:check-update', async () => {
@@ -4120,10 +4286,40 @@ async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScr
 }
 
 // =========================================================================
-// MAIN COMMAND EXECUTION WITH REAL-TIME STREAMING (SINGLE BOT + MULTI-BOT /debate!)
+// MAIN COMMAND EXECUTION WITH CONCURRENT MULTI-BOT CHAT & REAL-TIME STREAMING
 // =========================================================================
+function showConcurrentAnswerBubble({ botId, text, state, badge, speakNow = false, durationMs = 34000 }) {
+  const targetId = botId || 'pateeez-prime';
+  // If another bot's bubble is already visible on screen, show this bot's answer in toastWin2 simultaneously!
+  if (isToastVisible && activeToastBotId && activeToastBotId !== targetId) {
+    showSecondaryToast({
+      text,
+      state,
+      badge,
+      anchorBotId: targetId,
+      compact: false,
+      isAnswer: true,
+      durationMs,
+    });
+    return;
+  }
+  showWhisperToast({
+    text,
+    state,
+    badge,
+    anchorBotId: targetId,
+    isAnswer: true,
+    streaming: false,
+    speakNow,
+    allowOverBar: true,
+    parkRightMiddle: false,
+    dockSideEdge: false,
+    durationMs,
+    approachCursor: false,
+  });
+}
+
 ipcMain.handle('hud:run-command', async (_e, payload) => {
-  isBusyThinking = true;
   const rawUserText = String(payload?.text || '').trim();
   const displayLabel = String(payload?.displayLabel || rawUserText).trim();
   const attachments = Array.isArray(payload?.attachments) ? payload.attachments : [];
@@ -4144,8 +4340,26 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
   const activeBots = squad ? squad.getActiveBots() : [];
   const isDebateMode = (targetBotId === 'all' || mention?.mode === 'debate') && activeBots.length >= 2;
   const targetBot = !isDebateMode && squad ? (squad.getBot(targetBotId) || squad.getBot('pateeez-prime')) : null;
+  const lockKey = isDebateMode ? 'all' : (targetBot?.id || 'pateeez-prime');
 
-  hideWhisperToast(false);
+  // Per-bot concurrency guard: NEVER blocks chatting with Bot B while Bot A is still thinking!
+  if (busyBotIds.has(lockKey)) {
+    const busyName = isDebateMode ? 'Squad' : (targetBot?.name || id.botName);
+    return {
+      ok: false,
+      busy: true,
+      botId: lockKey,
+      state: 'thinking',
+      reply: id.lang === 'en'
+        ? `${busyName} is still answering your previous message — feel free to switch to another bot while waiting!`
+        : `${busyName} vẫn đang xử lý câu trước — bạn có thể chọn con khác trên thanh Squad để hỏi song song nhé!`,
+    };
+  }
+  setBotBusy(lockKey, true);
+
+  if (isToastVisible && activeToastBotId === lockKey) {
+    hideWhisperToast(false);
+  }
   speechHoldUntil = Date.now() + 180000;
 
   // Fire Starlight Data Stream beam(s) from HUD Spotlight right into target orb(s)!
@@ -4171,7 +4385,7 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
     lastStreamPush = now;
 
     if (hudWin && !hudWin.isDestroyed()) {
-      hudWin.webContents.send('hud:stream-chunk', { text: cleanPartial });
+      hudWin.webContents.send('hud:stream-chunk', { text: cleanPartial, botId: lockKey });
     }
   };
 
@@ -4242,7 +4456,7 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
       if (displayLabel && turns.length) {
         appendTurnToActiveSession(displayLabel, combinedMd, 'spark', null, []);
       }
-      return { ok: turns.length > 0, state: 'spark', reply: combinedMd, botName: 'SQUAD', turns };
+      return { ok: turns.length > 0, state: 'spark', reply: combinedMd, botName: 'SQUAD', botId: 'all', turns };
     }
 
     // --- NON-PRIMARY COMPANION BOT SINGLE CHAT ---
@@ -4262,15 +4476,12 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
         appendTurnToActiveSession(displayLabel, taggedReply, res.state || 'wink', res.previewDataUrl || null, []);
       }
       if (bubbleReply && res?.reply) {
-        showWhisperToast({
+        showConcurrentAnswerBubble({
+          botId: targetBot.id,
           text: res.reply,
           state: res.state || 'wink',
           badge: `${targetBot.name.toUpperCase()}`,
-          anchorBotId: targetBot.id,
-          isAnswer: true,
-          streaming: false,
           speakNow: Boolean(loadConfig().autoSpeak),
-          allowOverBar: true,
           durationMs: 34000,
         });
       }
@@ -4304,44 +4515,35 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
         const latestPLabel = getPersonaDisplayLabel(latestProf.persona, latestId.lang).toUpperCase();
         const badge = `${latestId.botUpper} · ${latestPLabel}`;
 
-        showWhisperToast({
+        showConcurrentAnswerBubble({
+          botId: 'pateeez-prime',
           text: res.reply,
           state: res.state || 'smile',
           badge,
-          anchorBotId: 'pateeez-prime',
-          isAnswer: true,
-          streaming: false,
           speakNow: true,
-          allowOverBar: true,
-          parkRightMiddle: false,
-          dockSideEdge: false,
           durationMs: 34000,
-          approachCursor: false,
         });
       }
     }
-    return res;
+    return { ...res, botId: 'pateeez-prime' };
   } catch (err) {
     if (targetBot && !targetBot.isPrimary) sendBotState(targetBot.id, 'alert', { durationMs: 2800 });
     else if (life) life.onAiComplete('alert', { ok: false });
     else sendOrbState('alert', { durationMs: 2800 });
     if (bubbleReply) {
-      showWhisperToast({
+      showConcurrentAnswerBubble({
+        botId: targetBot?.id || 'pateeez-prime',
         text: err.message || 'Error',
         state: 'alert',
         badge: targetBot ? targetBot.name.toUpperCase() : `${id.botUpper} · ${pLabel}`,
-        anchorBotId: targetBot?.id || 'pateeez-prime',
-        isAnswer: true,
-        allowOverBar: true,
-        parkRightMiddle: false,
+        speakNow: false,
         durationMs: 12000,
-        approachCursor: false,
       });
     }
-    return { ok: false, state: 'alert', reply: err.message };
+    return { ok: false, state: 'alert', reply: err.message, botId: lockKey };
   } finally {
-    isBusyThinking = false;
-    if (!isToastVisible && !orbMediaOpen) speechHoldUntil = 0;
+    setBotBusy(lockKey, false);
+    if (!isToastVisible && !orbMediaOpen && busyBotIds.size === 0) speechHoldUntil = 0;
   }
 });
 
@@ -4874,6 +5076,17 @@ ipcMain.handle('squad:set-active', (_e, botId) => {
   return snap;
 });
 
+ipcMain.on('squad:preview-size', (_e, payload) => {
+  const id = String(payload?.botId || '');
+  const sc = Number(payload?.scale);
+  if (!id || !Number.isFinite(sc)) return;
+  applyBotWindowSize(id, sc);
+  if (squadPhysics) {
+    const b = squadPhysics.get(id);
+    if (b) b.r = Math.round(54 * clamp(sc, 0.55, 1.50));
+  }
+});
+
 ipcMain.handle('squad:save-bot', (_e, rawBot) => {
   if (!squad) return { ok: false };
   const res = squad.upsertBot(rawBot || {});
@@ -4885,7 +5098,17 @@ ipcMain.handle('squad:save-bot', (_e, rawBot) => {
     proactive.profile.customPersonaNote = res.bot.customPersonaNote;
     proactive.saveProfile();
     const cfg = loadConfig();
-    writeJsonSafe(CONFIG_PATH, { ...cfg, palette: res.bot.palette, customColor: res.bot.customColor, orbSkin: res.bot.orbSkin, avatarForm: res.bot.avatarForm });
+    writeJsonSafe(CONFIG_PATH, {
+      ...cfg,
+      palette: res.bot.palette,
+      customColor: res.bot.customColor,
+      orbSkin: res.bot.orbSkin,
+      avatarForm: res.bot.avatarForm,
+      orbScale: res.bot.scale,
+      smartVisionEnabled: Boolean(res.bot.smartVisionEnabled),
+      smartVisionIntervalSec: Number(res.bot.smartVisionIntervalSec) || 180,
+      smartVisionModel: String(res.bot.smartVisionModel || '').trim(),
+    });
   }
   syncSquadWindows();
   return { ...res, squad: squad.snapshot() };
@@ -5067,12 +5290,12 @@ ipcMain.handle('hud:list-models', async (_e, arg) => {
   }
 
   if (!geminiBrowser) return { ok: false, mode: 'web', models: [], currentModel: '', hasEffort: false };
-  isBusyThinking = true;
+  setBotBusy('_models', true);
   try {
     const res = await geminiBrowser.listAccountModels({ force: Boolean(force) }).catch(() => ({ ok: false, models: [], currentModel: '', hasEffort: false }));
     return { ...res, mode: 'web' };
   } finally {
-    isBusyThinking = false;
+    setBotBusy('_models', false);
   }
 });
 
@@ -5111,13 +5334,13 @@ ipcMain.handle('hud:select-model', async (_e, payload) => {
     return { ok: true, mode: 'api', currentModel: next.apiModel };
   }
   if (!geminiBrowser) return { ok: false, error: 'Gemini Browser not ready.' };
-  isBusyThinking = true;
+  setBotBusy('_models', true);
   try {
     const res = await geminiBrowser.selectAccountModel(name, effort);
     if (res.ok) sendOrbState('spark', { durationMs: 1400, burst: true });
     return { ...res, mode: 'web' };
   } finally {
-    isBusyThinking = false;
+    setBotBusy('_models', false);
   }
 });
 
@@ -5254,7 +5477,10 @@ ipcMain.handle('hud:save-config', (_e, partial) => {
   }
   writeJsonSafe(CONFIG_PATH, next);
   if (orbWin && !orbWin.isDestroyed()) {
-    orbWin.webContents.send('orb:config', { ...next, lang: getCurrentLang() });
+    if (typeof partial.orbScale === 'number') {
+      applyBotWindowSize('pateeez-prime', next.orbScale);
+    }
+    orbWin.webContents.send('orb:config', { ...next, orbScale: 1.0, lang: getCurrentLang() });
     if (next.zenFullscreen === false && isZenActive && !manualZenOverride) {
       isZenActive = false;
       orbWin.webContents.send('orb:zen', { zen: false });
@@ -5307,7 +5533,7 @@ ipcMain.handle('hud:save-profile', (_e, updates) => {
   const cfgLatest = { ...loadConfig(), lang: latest.lang };
   if (toastWin && !toastWin.isDestroyed()) toastWin.webContents.send('toast:config', cfgLatest);
   if (toastWin2 && !toastWin2.isDestroyed()) toastWin2.webContents.send('toast:config', cfgLatest);
-  if (orbWin && !orbWin.isDestroyed()) orbWin.webContents.send('orb:config', cfgLatest);
+  if (orbWin && !orbWin.isDestroyed()) orbWin.webContents.send('orb:config', { ...cfgLatest, orbScale: 1.0 });
   if (squad) {
     squad.syncPrimaryFromMain(latest, cfgLatest);
     for (const b of squad.getActiveBots()) pushBotConfigToWin(b);
@@ -5566,11 +5792,19 @@ app.whenReady().then(async () => {
       }
     }
 
-    const cfgNow = loadConfig();
-    if (cfgNow.smartVisionEnabled && smartVision && !smartVision.busy) {
-      const intervalMs = Math.max(45000, Number(cfgNow.smartVisionIntervalSec || 180) * 1000);
-      if (now - (smartVision.lastRunAt || 0) >= intervalMs) {
-        runSuperSmartObservation({ manual: false }).catch(() => {});
+    if (smartVision && !smartVision.busy) {
+      // Polite 25s stagger between different bots so multi-bot Live Vision never spams or spikes CPU
+      if (now - (smartVision.lastRunAt || 0) >= 25000) {
+        const activeList = squad ? squad.getActiveBots() : [{ id: 'pateeez-prime', isPrimary: true, enabled: true, smartVisionEnabled: loadConfig().smartVisionEnabled, smartVisionIntervalSec: loadConfig().smartVisionIntervalSec }];
+        for (const b of activeList) {
+          if (!b.smartVisionEnabled) continue;
+          const bState = smartVision.getBotState(b.id);
+          const intervalMs = Math.max(45000, Number(b.smartVisionIntervalSec || 180) * 1000);
+          if (now - (bState.lastRunAt || 0) >= intervalMs) {
+            runSuperSmartObservation({ manual: false, botId: b.id }).catch(() => {});
+            break;
+          }
+        }
       }
     }
   }, 15000);

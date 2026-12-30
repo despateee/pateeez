@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   setSquadOptions: (opts) => ipcRenderer.invoke('squad:set-options', opts),
   squadLoginWeb: (provider) => ipcRenderer.invoke('squad:login-web', provider),
   squadDemoAction: (action) => ipcRenderer.invoke('squad:demo', action),
+  squadPreviewSize: (botId, scale) => ipcRenderer.send('squad:preview-size', { botId, scale }),
   onHudSquadUpdated: (cb) => ipcRenderer.on('hud:squad-updated', (_e, data) => cb(data)),
 
   // Region Snipping Overlay APIs (Alt+S)
@@ -109,8 +110,8 @@ contextBridge.exposeInMainWorld('pateeez', {
   toggleZenManual: () => ipcRenderer.invoke('hud:toggle-zen'),
   saveReminder: (payload) => ipcRenderer.invoke('hud:reminder-save', payload),
   testReminder: (id) => ipcRenderer.invoke('hud:reminder-test', id),
-  runSmartVisionNow: () => ipcRenderer.invoke('hud:smart-vision-now'),
-  toggleSmartVision: () => ipcRenderer.invoke('hud:toggle-smart-vision'),
+  runSmartVisionNow: (botId) => ipcRenderer.invoke('hud:smart-vision-now', botId),
+  toggleSmartVision: (botId) => ipcRenderer.invoke('hud:toggle-smart-vision', botId),
   reviewMatch: (payload) => ipcRenderer.invoke('hud:review-match', payload),
   getStatus: (botId) => ipcRenderer.invoke('hud:get-status', botId),
   saveConfig: (partial) => ipcRenderer.invoke('hud:save-config', partial),

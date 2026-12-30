@@ -356,7 +356,7 @@
               <div class="grid-2">
                 <div>
                   <div class="field-row"><span class="micro-lbl" data-i18n="lblScale">Cỡ quả cầu</span><span class="field-val" id="val-scale">100%</span></div>
-                  <input type="range" id="rng-scale" min="75" max="120" value="100" />
+                  <input type="range" id="rng-scale" min="55" max="150" value="100" />
                 </div>
                 <div>
                   <div class="field-row"><span class="micro-lbl" data-i18n="lblScatter">Độ bung sao</span><span class="field-val" id="val-scatter">100%</span></div>
@@ -430,28 +430,12 @@
           <div class="glass-card">
             <div class="field-row">
               <span class="field-label" data-i18n="lblSmartVision">✨ Chế độ Siêu Thông Minh (Live Vision)</span>
-              <button class="switch-btn" id="btn-smart-vision">TẮT</button>
+              <span class="conn-badge" id="brain-sv-badge">TẮT</span>
             </div>
-            <div class="tiny-sub" data-i18n="smartVisionSub">Tự quan sát màn hình làm việc / game theo chu kỳ để đổi biểu cảm & trò chuyện như người thật.</div>
-            <div class="grid-2">
-              <div>
-                <div class="micro-lbl" data-i18n="lblSmartInterval">Chu kỳ quan sát</div>
-                <select class="glass-input" id="sel-smart-interval">
-                  <option value="60">1 phút (Liên tục)</option>
-                  <option value="180" selected>3 phút (Mặc định)</option>
-                  <option value="300">5 phút</option>
-                  <option value="600">10 phút</option>
-                  <option value="900">15 phút</option>
-                </select>
-              </div>
-              <div>
-                <div class="micro-lbl" data-i18n="lblSmartModel">Model riêng (để trống = tự động)</div>
-                <input type="text" class="glass-input" id="inp-smart-model" list="smart-model-datalist" data-i18n-ph="smartModelPh" placeholder="Carbon / Flash / gemini-2.5-flash..." />
-                <datalist id="smart-model-datalist"></datalist>
-              </div>
-            </div>
+            <div class="tiny-sub" id="brain-sv-summary">Tự quan sát màn hình làm việc / game theo chu kỳ — giờ đã cho phép bật & chọn Model riêng trong từng con ở tab Đội ngũ!</div>
             <div class="add-note-row">
-              <button class="chip-btn accent" id="btn-smart-test" style="flex:1;" data-i18n="btnSmartTest">👁️ Soi thử ngay</button>
+              <button class="chip-btn accent" id="btn-goto-squad-sv" style="flex:1;">⚙️ Chỉnh Siêu Thông Minh từng con →</button>
+              <button class="chip-btn" id="btn-smart-test" data-i18n="btnSmartTest">👁️ Soi thử ngay</button>
             </div>
           </div>
 
@@ -508,7 +492,10 @@
               <button class="mini-pill-btn" id="btn-sq-ed-close">Đóng ×</button>
             </div>
             <div class="grid-2">
-              <input type="text" class="glass-input" id="sq-ed-name" placeholder="Tên Bot (VD: CLAUDE, NOVA...)" />
+              <div class="sq-name-wrap">
+                <input type="text" class="glass-input" id="sq-ed-name" placeholder="VD: Cụ Claude, Bé GPT Hay Cãi..." />
+                <button class="mini-pill-btn" id="btn-sq-funny" title="Gợi ý tên hài hước">🎲</button>
+              </div>
               <select class="glass-input" id="sq-ed-brain">
                 <option value="gemini_web">Gemini Web (0đ · Tab chung)</option>
                 <option value="claude_web">Claude Web (claude.ai · Tab chung)</option>
@@ -517,6 +504,7 @@
                 <option value="api">Cloud API (OpenRouter / OpenAI / DeepSeek)</option>
               </select>
             </div>
+            <div class="sq-funny-chips" id="sq-funny-chips"></div>
             <div class="grid-3">
               <input type="text" class="glass-input" id="sq-ed-self" placeholder="Tự xưng (tại hạ/em)" />
               <input type="text" class="glass-input" id="sq-ed-addr" placeholder="Gọi bạn (bro/sếp)" />
@@ -552,6 +540,43 @@
                 <option value="quiet">Nói chuyện: Chỉ khi hỏi</option>
               </select>
             </div>
+
+            <!-- Per-Bot Orb Size Control (55% - 150% Live Resize!) -->
+            <div class="sq-size-box">
+              <div class="field-row">
+                <span class="micro-lbl" id="lbl-sq-ed-size">Kích thước quả cầu con này</span>
+                <div class="sq-size-presets">
+                  <button class="mini-pill-btn sq-sz-preset" data-sz="70">Bé</button>
+                  <button class="mini-pill-btn sq-sz-preset" data-sz="100">Vừa</button>
+                  <button class="mini-pill-btn sq-sz-preset" data-sz="130">Bự</button>
+                  <span class="field-val" id="sq-ed-scale-val">85%</span>
+                </div>
+              </div>
+              <input type="range" id="sq-ed-scale" min="55" max="150" step="1" value="85" />
+            </div>
+
+            <!-- Per-Bot Super-Smart Live Vision Setup -->
+            <div class="sq-sv-box">
+              <div class="field-row">
+                <span class="micro-lbl" id="lbl-sq-ed-sv">✨ Chế độ Siêu Thông Minh (Live Vision) của con này</span>
+                <div style="display:flex;align-items:center;gap:4px;">
+                  <button class="mini-pill-btn" id="btn-sq-ed-sv-test">👁️ Soi thử</button>
+                  <button class="switch-btn" id="btn-sq-ed-sv">TẮT</button>
+                </div>
+              </div>
+              <div class="grid-2" id="sq-ed-sv-fields">
+                <select class="glass-input" id="sq-ed-sv-interval">
+                  <option value="60">Soi mỗi 1 phút</option>
+                  <option value="180" selected>Soi mỗi 3 phút</option>
+                  <option value="300">Soi mỗi 5 phút</option>
+                  <option value="600">Soi mỗi 10 phút</option>
+                  <option value="900">Soi mỗi 15 phút</option>
+                </select>
+                <input type="text" class="glass-input" id="sq-ed-sv-model" list="sq-ed-sv-models" placeholder="Model Live Vision (trống = auto)" />
+                <datalist id="sq-ed-sv-models"></datalist>
+              </div>
+            </div>
+
             <div class="grid-2 hidden" id="sq-ed-extra-row">
               <input type="text" class="glass-input" id="sq-ed-model" placeholder="Model (VD: qwen2.5:7b / anthropic/claude-sonnet-4)" />
               <input type="password" class="glass-input" id="sq-ed-key" placeholder="API Key (để trống nếu dùng Ollama / chung)" />

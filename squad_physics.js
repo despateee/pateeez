@@ -32,12 +32,12 @@ class SquadPhysics {
     }
 
     activeBots.forEach((bot, idx) => {
-      const baseR = bot.isPrimary ? 54 : 44;
-      const r = Math.round(baseR * clamp(Number(bot.scale) || (bot.isPrimary ? 1.0 : 0.84), 0.68, 1.15));
+      const sc = clamp(Number(bot.scale) || (bot.isPrimary ? 1.0 : 0.85), 0.55, 1.50);
+      const r = Math.round(54 * sc);
       const existing = this.bodies.get(bot.id);
       if (existing) {
         existing.r = r;
-        existing.scale = bot.scale || 1;
+        existing.scale = sc;
         existing.isPrimary = Boolean(bot.isPrimary);
         existing.talkLevel = bot.talkLevel || 'normal';
         return;
@@ -194,7 +194,8 @@ class SquadPhysics {
   forceEdgeFormation(workArea) {
     const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
     const list = this.all();
-    const spacing = 78;
+    const maxR = list.reduce((m, b) => Math.max(m, b.r || 48), 48);
+    const spacing = Math.max(76, Math.round(maxR * 1.48));
     const totalH = Math.max(0, (list.length - 1) * spacing);
     const startY = clamp(Math.round(wa.y + wa.height * 0.52 - totalH / 2), wa.y + 110, wa.y + wa.height - 110 - totalH);
     list.forEach((b, idx) => {

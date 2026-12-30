@@ -8,7 +8,7 @@
   const glCanvas = document.getElementById('orb-gl');
   const canvas = document.getElementById('orb-canvas');
   const ctx = canvas.getContext('2d');
-  const glRenderer = glCanvas && window.AstraGLRenderer ? new window.AstraGLRenderer(glCanvas, IS_LITE ? 760 : 1720, IS_LITE ? 480 : 900) : null;
+  const glRenderer = glCanvas && window.AstraGLRenderer ? new window.AstraGLRenderer(glCanvas, IS_LITE ? 960 : 1720, IS_LITE ? 520 : 900) : null;
   const botNameTag = document.getElementById('bot-name-tag');
   const botNameTxt = document.getElementById('bot-name-txt');
   const bloomFlash = document.getElementById('bloom-flash');
@@ -29,7 +29,7 @@
   let CX = W / 2;
   let CY = H / 2;
   const N = 240;
-  const DUST_N = IS_LITE ? 120 : 480;
+  const DUST_N = IS_LITE ? 180 : 480;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   let botDisplayName = '';
   let showHoverTag = IS_LITE;
@@ -2754,7 +2754,7 @@
           next.b > 0.55 &&
           Math.abs(d.z - next.z) < 15 &&
           Math.hypot(next.sx - d.sx, next.sy - d.sy) < 26;
-        const subCount = IS_LITE ? 1 : dockMix > 0.7 ? 2 : 4;
+        const subCount = IS_LITE ? 2 : dockMix > 0.7 ? 2 : 4;
         for (let s = 1; s <= subCount; s++) {
           const u = s / (subCount + 1);
           let bx, by;
@@ -2783,7 +2783,8 @@
 
         // Primary star (with 4-point diamond flare on major hubs!)
         const flareNorm = d.flare > 2 ? clamp(d.flare / 16, 0.2, 1.0) : 0;
-        const ptSize = clamp(d.size * (flareNorm > 0 ? 7.8 : 5.2), 4.5, 42.0);
+        const lightBoost = 1 + lightSurfaceSmooth * 0.14;
+        const ptSize = clamp(d.size * (flareNorm > 0 ? 7.8 : 5.2) * lightBoost, 4.5, 44.0);
         pushStar(d.sx, d.sy, ptSize, d.alpha, d.depth, flareNorm, cr, cg, cb);
       }
 
@@ -3273,7 +3274,7 @@
     syncOrbAccentVars(paletteKey, cfg.customColor);
     if (cfg.avatarForm) avatarForm = cfg.avatarForm;
     if (typeof cfg.sfxEnabled === 'boolean') sfxEnabled = cfg.sfxEnabled;
-    if (typeof cfg.orbScale === 'number') orbScale = clamp(cfg.orbScale, 0.68, 1.25);
+    if (typeof cfg.orbScale === 'number') orbScale = clamp(cfg.orbScale, 0.55, 1.50);
     if (typeof cfg.scatterStrength === 'number') scatterStrength = clamp(cfg.scatterStrength, 0.4, 1.8);
     if (typeof cfg.botDisplayName === 'string') botDisplayName = cfg.botDisplayName;
     if (typeof cfg.showHoverTag === 'boolean') showHoverTag = cfg.showHoverTag;

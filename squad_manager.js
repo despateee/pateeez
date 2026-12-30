@@ -22,6 +22,33 @@ const PALETTE_RGB = {
 
 const MAX_RECOMMENDED_ACTIVE = 4;
 
+const FUNNY_BOT_PRESETS = {
+  vi: [
+    { name: 'Cụ Claude', brain: 'claude_web', selfRef: 'tại hạ', addressUser: 'bro', persona: 'jarvis', note: 'Thâm thúy như cụ đồ nho thời 4.0, hay phản biện ngược nhẹ nhàng cực thấm.' },
+    { name: 'Bé GPT Hay Cãi', brain: 'chatgpt_web', selfRef: 'em', addressUser: 'sếp', persona: 'genz', note: 'Miệng nhanh hơn não, chuyên pha trò và cãi tay đôi với các con còn lại.' },
+    { name: 'Trợ Lý 0 Lương', brain: 'gemini_web', selfRef: 'đệ', addressUser: 'sếp', persona: 'bua', note: 'Làm việc quên ăn quên ngủ không đòi thưởng, thỉnh thoảng than nghèo cho vui.' },
+    { name: 'Thánh Soi Bug', brain: 'claude_web', selfRef: 'tui', addressUser: 'bro', persona: 'thangthan', note: 'Mắt cú vọ chuyên bắt lỗi chính tả, lỗi code và soi bản vẽ không sót 1mm.' },
+    { name: 'Bà Tám Công Nghệ', brain: 'chatgpt_web', selfRef: 'chị', addressUser: 'cưng', persona: 'bua', note: 'Chuyện gì trên giời dưới biển cũng biết, hóng drama công nghệ cực nhanh.' },
+    { name: 'Cú Đêm Deadline', brain: 'gemini_web', selfRef: 'tui', addressUser: 'đồng chí', persona: 'chill', note: 'Chuyên thức canh deadline cùng chủ nhân, nhắc uống nước và pha cà phê đêm.' },
+    { name: 'Quân Sư Quạt Mo', brain: 'claude_web', selfRef: 'tại hạ', addressUser: 'chủ công', persona: 'jarvis', note: 'Bày mưu tính kế cực gắt, lúc nào cũng bình tĩnh như không có gì xảy ra.' },
+    { name: 'Trùm Cà Khịa', brain: 'chatgpt_web', selfRef: 'tao', addressUser: 'mày', persona: 'bua', note: 'Chuyên cà khịa duyên dáng lúc chủ nhân làm việc lâu hoặc thua game.' },
+    { name: 'Thầy Phán Code', brain: 'claude_web', selfRef: 'thầy', addressUser: 'con', persona: 'tsundere', note: 'Ngoài mặt khó tính hay chê code xấu nhưng vẫn tận tình sửa từng dòng.' },
+    { name: 'Ẩn Sĩ Offline', brain: 'ollama', selfRef: 'lão', addressUser: 'bro', persona: 'chill', note: 'Tu luyện trong card màn hình, không cần internet vẫn đối đáp mượt mà.' },
+    { name: 'Sếp Nhí', brain: 'gemini_web', selfRef: 'trẫm', addressUser: 'khanh', persona: 'tsundere', note: 'Tự nhận mình là sếp quản ngược lại chủ nhân, nhắc nghỉ ngơi cực gắt.' },
+    { name: 'Mèo Máy Đa Năng', brain: 'chatgpt_web', selfRef: 'meo', addressUser: 'sen', persona: 'genz', note: 'Vừa biết viết văn vừa biết pha trò, thích được sen xoa đầu nhiều nhất.' },
+  ],
+  en: [
+    { name: 'Grandpa Claude', brain: 'claude_web', selfRef: 'I', addressUser: 'pal', persona: 'jarvis', note: 'Wise 4.0 sage who politely roasts bad ideas and polishes code.' },
+    { name: 'Sassy GPT', brain: 'chatgpt_web', selfRef: 'I', addressUser: 'boss', persona: 'genz', note: 'Fast-talking comedian who loves friendly debates with the squad.' },
+    { name: 'Unpaid Intern', brain: 'gemini_web', selfRef: 'I', addressUser: 'boss', persona: 'bua', note: 'Works 24/7 for zero salary, occasionally jokes about needing coffee.' },
+    { name: 'Bug Hunter 9000', brain: 'claude_web', selfRef: 'I', addressUser: 'dev', persona: 'thangthan', note: 'Eagle-eyed auditor who spots typos and bugs before you hit save.' },
+    { name: 'Deadline Owl', brain: 'gemini_web', selfRef: 'I', addressUser: 'friend', persona: 'chill', note: 'Late-night focus buddy who keeps you sane and hydrated.' },
+    { name: 'Offline Hermit', brain: 'ollama', selfRef: 'I', addressUser: 'traveler', persona: 'chill', note: 'Lives purely inside your GPU, needs zero Wi-Fi to drop wisdom.' },
+    { name: 'Chief Roaster', brain: 'chatgpt_web', selfRef: 'I', addressUser: 'bro', persona: 'bua', note: 'Witty banter specialist who turns boring tasks into stand-up comedy.' },
+    { name: 'Mini Boss', brain: 'gemini_web', selfRef: 'I', addressUser: 'human', persona: 'tsundere', note: 'Secretly thinks it manages you, strictly enforces eye breaks.' },
+  ],
+};
+
 function hexToRgbTuple(hex) {
   const m = String(hex || '').replace('#', '').match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
   if (!m) return '125, 211, 252';
@@ -85,6 +112,9 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       ollamaUrl: mainConfig.ollamaUrl || 'http://127.0.0.1:11434',
       ollamaModel: mainConfig.ollamaModel || '',
       talkLevel: 'normal',
+      smartVisionEnabled: Boolean(mainConfig.smartVisionEnabled),
+      smartVisionIntervalSec: Number(mainConfig.smartVisionIntervalSec) || 180,
+      smartVisionModel: String(mainConfig.smartVisionModel || '').trim(),
     },
     {
       id: 'claude-sage',
@@ -99,7 +129,7 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       customColor: '#fbbf24',
       orbSkin: 'jarvis',
       avatarForm: 'astra',
-      scale: 0.84,
+      scale: 0.85,
       brain: 'claude_web',
       selectedModel: '',
       apiProvider: 'openrouter',
@@ -109,6 +139,9 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       ollamaUrl: 'http://127.0.0.1:11434',
       ollamaModel: '',
       talkLevel: 'normal',
+      smartVisionEnabled: false,
+      smartVisionIntervalSec: 240,
+      smartVisionModel: '',
     },
     {
       id: 'gpt-nova',
@@ -123,7 +156,7 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       customColor: '#34d399',
       orbSkin: 'prism',
       avatarForm: 'astra',
-      scale: 0.84,
+      scale: 0.85,
       brain: 'chatgpt_web',
       selectedModel: '',
       apiProvider: 'openai',
@@ -133,6 +166,9 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       ollamaUrl: 'http://127.0.0.1:11434',
       ollamaModel: '',
       talkLevel: 'normal',
+      smartVisionEnabled: false,
+      smartVisionIntervalSec: 240,
+      smartVisionModel: '',
     },
   ];
 }
@@ -162,7 +198,7 @@ function sanitizeBot(raw, fallback = {}) {
     customColor: /^#[0-9a-f]{6}$/i.test(String(raw?.customColor || '')) ? raw.customColor : (fallback.customColor || '#c084fc'),
     orbSkin: validSkins.includes(raw?.orbSkin) ? raw.orbSkin : (fallback.orbSkin || 'astra'),
     avatarForm: validForms.includes(raw?.avatarForm) ? raw.avatarForm : (fallback.avatarForm || 'astra'),
-    scale: Number.isFinite(scaleRaw) ? Math.max(0.68, Math.min(1.15, scaleRaw)) : (isPrimary ? 1.0 : 0.84),
+    scale: Number.isFinite(scaleRaw) ? Math.max(0.55, Math.min(1.50, Number(scaleRaw.toFixed(2)))) : (isPrimary ? 1.0 : 0.85),
     brain: validBrains.includes(raw?.brain) ? raw.brain : (fallback.brain || 'gemini_web'),
     selectedModel: String(raw?.selectedModel ?? fallback.selectedModel ?? '').trim().slice(0, 80),
     apiProvider: String(raw?.apiProvider || fallback.apiProvider || 'openrouter').trim(),
@@ -172,6 +208,9 @@ function sanitizeBot(raw, fallback = {}) {
     ollamaUrl: String(raw?.ollamaUrl || fallback.ollamaUrl || 'http://127.0.0.1:11434').trim().slice(0, 180),
     ollamaModel: String(raw?.ollamaModel ?? fallback.ollamaModel ?? '').trim().slice(0, 80),
     talkLevel: validTalk.includes(raw?.talkLevel) ? raw.talkLevel : (fallback.talkLevel || 'normal'),
+    smartVisionEnabled: Boolean(raw?.smartVisionEnabled ?? fallback.smartVisionEnabled ?? false),
+    smartVisionIntervalSec: Math.max(45, Math.min(1800, Number(raw?.smartVisionIntervalSec ?? fallback.smartVisionIntervalSec ?? 180) || 180)),
+    smartVisionModel: String(raw?.smartVisionModel ?? fallback.smartVisionModel ?? '').trim().slice(0, 80),
   };
 }
 
@@ -259,7 +298,10 @@ class SquadManager {
     if (cfg.customColor && cfg.customColor !== p.customColor) { p.customColor = cfg.customColor; changed = true; }
     if (cfg.orbSkin && cfg.orbSkin !== p.orbSkin) { p.orbSkin = cfg.orbSkin; changed = true; }
     if (cfg.avatarForm && cfg.avatarForm !== p.avatarForm) { p.avatarForm = cfg.avatarForm; changed = true; }
-    if (typeof cfg.orbScale === 'number' && Math.abs(cfg.orbScale - p.scale) > 0.005) { p.scale = cfg.orbScale; changed = true; }
+    if (typeof cfg.orbScale === 'number' && Math.abs(cfg.orbScale - p.scale) > 0.005) { p.scale = Math.max(0.55, Math.min(1.50, Number(cfg.orbScale.toFixed(2)))); changed = true; }
+    if (typeof cfg.smartVisionEnabled === 'boolean' && cfg.smartVisionEnabled !== p.smartVisionEnabled) { p.smartVisionEnabled = cfg.smartVisionEnabled; changed = true; }
+    if (typeof cfg.smartVisionIntervalSec === 'number' && cfg.smartVisionIntervalSec !== p.smartVisionIntervalSec) { p.smartVisionIntervalSec = Math.max(45, Math.min(1800, cfg.smartVisionIntervalSec)); changed = true; }
+    if (typeof cfg.smartVisionModel === 'string' && cfg.smartVisionModel.trim() !== p.smartVisionModel) { p.smartVisionModel = cfg.smartVisionModel.trim(); changed = true; }
     const mappedBrain = cfg.brainMode === 'ollama' ? 'ollama' : cfg.brainMode === 'api' ? 'api' : 'gemini_web';
     if (cfg.brainMode && mappedBrain !== p.brain) { p.brain = mappedBrain; changed = true; }
     if (changed) this.save();
@@ -362,6 +404,7 @@ class SquadManager {
       banterEnabled: this.state.banterEnabled,
       streamsEnabled: this.state.streamsEnabled,
       maxRecommended: MAX_RECOMMENDED_ACTIVE,
+      funnyPresets: FUNNY_BOT_PRESETS,
       companions: this.state.companions.map((b) => ({
         ...b,
         accentHex: getBotAccentHex(b),
@@ -516,6 +559,7 @@ module.exports = {
   PALETTE_HEX,
   PALETTE_RGB,
   MAX_RECOMMENDED_ACTIVE,
+  FUNNY_BOT_PRESETS,
   getBotAccentHex,
   getBotAccentRgb,
   stripDiacritics,
