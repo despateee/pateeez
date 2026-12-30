@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   orbShaken: () => ipcRenderer.send('orb:shaken'),
   orbPetted: () => ipcRenderer.send('orb:petted'),
   orbStartled: () => ipcRenderer.send('orb:startled'),
+  orbCursorAnnoyed: () => ipcRenderer.send('orb:cursor-annoyed'),
   orbFilesDropped: (payload) => ipcRenderer.invoke('orb:files-dropped', payload),
   orbMediaClose: () => ipcRenderer.send('orb:media-close'),
   orbMediaOpen: (filePath) => ipcRenderer.send('orb:media-open', filePath),

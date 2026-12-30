@@ -94,6 +94,15 @@
   let pointer = { x: -999, y: -999, active: false };
   let gazeTarget = { x: 0, y: 0 };
   let gaze = { x: 0, y: 0 };
+  let cursorDirTarget = { x: 0, y: 0 };
+  let cursorDir = { x: 0, y: 0 };
+  let cursorSpeedLive = 0;
+  let lastCursorMoveTs = 0;
+  let lastCursorDx = 0;
+  let lastCursorDy = 0;
+  let peekAnnoy = 0;
+  let peekMaxHoldMs = 0;
+  let lastPeekAnnoyNotify = 0;
   let flyVel = { x: 0, y: 0 };
   let scatterBurst = 0;
   let revertTimer = null;
@@ -1569,39 +1578,117 @@
 
   // --- 3 ULTRA-CUTE CURSOR-TRACKING EXPRESSIONS ---
   function genPeekCursor() {
-    // Cute Big Curious Eyes that actively track & follow your mouse cursor + gentle blinks!
+    // Tall sleek vertical pill eyes (||) + small straight mouth (—) that truly track the mouse 360°
+    // and progressively squint/slant into an irritated glare (amber -> red + 💢) if cursor whips too fast!
     const arr = [];
-    for (let side of [-35, 35]) {
-      // Wide glossy eye outline
-      for (let k = 0; k < 44; k++) {
-        const a = (k / 44) * Math.PI * 2;
-        arr.push({ x: side + Math.cos(a) * 24, y: -12 + Math.sin(a) * 25, z: 36, b: 1.5, blinkEyeY: -12 });
+    const halfW = 8.5;
+    const halfH = 26;
+    const straightH = halfH - halfW; // 17.5px vertical straight flanks + 8.5px semicircular caps
+
+    function samplePillPerimeter(u) {
+      // Uniform-ish perimeter walk around vertical capsule centered at (0,0)
+      const perimTop = Math.PI * halfW;
+      const sideLen = straightH * 2;
+      const total = 2 * perimTop + 2 * sideLen;
+      let d = ((u % 1) + 1) % 1 * total;
+      if (d < perimTop) {
+        const a = Math.PI + (d / perimTop) * Math.PI;
+        return { x: Math.cos(a) * halfW, y: -straightH + Math.sin(a) * halfW };
       }
-      // Cursor-tracking glowing iris/pupil
-      for (let k = 0; k < 24; k++) {
-        const a = (k / 24) * Math.PI * 2;
-        const r = k < 16 ? 10.5 : 4.2;
-        arr.push({ x: side + Math.cos(a) * r, y: -12 + Math.sin(a) * r, z: 44, b: 1.66, pupilGaze: 1.05, blinkEyeY: -12, hueOverride: '125, 211, 252' });
+      d -= perimTop;
+      if (d < sideLen) {
+        return { x: halfW, y: -straightH + d };
       }
-      // Sparkling eye catchlight dot
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
-        arr.push({ x: side - 5 + Math.cos(a) * 2.8, y: -18 + Math.sin(a) * 2.8, z: 48, b: 1.72, pupilGaze: 0.9, blinkEyeY: -12, hueOverride: '255, 255, 255' });
+      d -= sideLen;
+      if (d < perimTop) {
+        const a = (d / perimTop) * Math.PI;
+        return { x: Math.cos(a) * halfW, y: straightH + Math.sin(a) * halfW };
+      }
+      d -= perimTop;
+      return { x: -halfW, y: straightH - d };
+    }
+
+    // Two tall vertical pill eyes (72 stars each = 144 stars)
+    for (const side of [-1, 1]) {
+      const cx = side * 24;
+      const cy = -9;
+      for (let k = 0; k < 52; k++) {
+        const pt = samplePillPerimeter(k / 52);
+        arr.push({
+          x: cx + pt.x,
+          y: cy + pt.y,
+          z: 42,
+          b: 1.56,
+          peekEye: side,
+          peekRelX: pt.x / halfW,
+          peekRelY: pt.y / halfH,
+          peekLocalX: pt.x,
+          peekLocalY: pt.y,
+          peekCx: cx,
+          peekCy: cy,
+        });
+      }
+      // Crisp luminous inner core fill so the vertical eyes read clearly on light & dark backgrounds
+      for (let k = 0; k < 20; k++) {
+        const col = k % 2 === 0 ? -1 : 1;
+        const rowU = Math.floor(k / 2) / 9; // 0..1
+        const lx = col * 3.4;
+        const ly = lerp(-18, 18, rowU);
+        arr.push({
+          x: cx + lx,
+          y: cy + ly,
+          z: 46,
+          b: 1.66,
+          peekEye: side,
+          peekRelX: lx / halfW,
+          peekRelY: ly / halfH,
+          peekLocalX: lx,
+          peekLocalY: ly,
+          peekCx: cx,
+          peekCy: cy,
+          peekCore: true,
+        });
       }
     }
-    // Adorable small curved happy mouth
-    for (let i = 0; i < 36; i++) {
-      const u = i / 35;
-      const a = Math.PI * 0.16 + u * Math.PI * 0.68;
-      arr.push({ x: Math.cos(a) * 22, y: 26 + Math.sin(a) * 16, z: 38, b: 1.48 });
+
+    // Cute small straight horizontal mouth directly below (28 stars)
+    for (let i = 0; i < 28; i++) {
+      const row = i % 2 === 0 ? -1.1 : 1.1;
+      const u = (Math.floor(i / 2) / 13) * 2 - 1; // -1..1
+      arr.push({
+        x: u * 13.5,
+        y: 30 + row,
+        z: 42,
+        b: 1.56,
+        peekMouthU: u,
+        peekMouthRow: row,
+      });
     }
-    // Soft rosy cheek dots
-    for (let side of [-58, 58]) {
-      for (let k = 0; k < 14; k++) {
-        const a = (k / 14) * Math.PI * 2;
-        arr.push({ x: side + Math.cos(a) * 7, y: 18 + Math.sin(a) * 4.5, z: 38, b: 1.4, blushCheek: true, hueOverride: '251, 165, 195' });
-      }
+
+    // 24 outer stars that smoothly assemble into a crisp pulsing red 💢 anger vein when annoyed!
+    const veinSegs = [
+      [[48, -60], [54, -52], [45, -49]],
+      [[68, -60], [62, -52], [71, -49]],
+      [[45, -39], [54, -43], [49, -33]],
+      [[71, -39], [62, -43], [67, -33]],
+    ];
+    for (let i = 0; i < 24; i++) {
+      const seg = veinSegs[Math.floor(i / 6)];
+      const sub = i % 6;
+      const tSeg = sub < 3 ? sub / 2 : (sub - 3) / 2;
+      const p0 = sub < 3 ? seg[0] : seg[1];
+      const p1 = sub < 3 ? seg[1] : seg[2];
+      const a = (i / 24) * Math.PI * 2;
+      arr.push({
+        x: Math.cos(a) * 85,
+        y: Math.sin(a) * 85,
+        z: -22,
+        b: 0.34,
+        peekVeinX: lerp(p0[0], p1[0], tSeg),
+        peekVeinY: lerp(p0[1], p1[1], tSeg),
+      });
     }
+
     return padToN(arr);
   }
 
@@ -1765,7 +1852,21 @@
     return `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
   }
 
+  function lerpRgb(a, b, t) {
+    const k = clamp(t, 0, 1);
+    return `${Math.round(lerp(a[0], b[0], k))}, ${Math.round(lerp(a[1], b[1], k))}, ${Math.round(lerp(a[2], b[2], k))}`;
+  }
+
   function getPalette(shape) {
+    if (shape === 'peek_cursor' && peekAnnoy > 0.08) {
+      const ice = [125, 211, 252];
+      const amber = [251, 165, 65];
+      const red = [248, 82, 82];
+      const halo = peekAnnoy < 0.5 ? lerpRgb(ice, amber, peekAnnoy * 2) : lerpRgb(amber, red, (peekAnnoy - 0.5) * 2);
+      const line = peekAnnoy < 0.5 ? lerpRgb([186, 230, 253], [245, 158, 11], peekAnnoy * 2) : lerpRgb([245, 158, 11], [239, 68, 68], (peekAnnoy - 0.5) * 2);
+      const core = peekAnnoy > 0.65 ? '255, 240, 240' : '255, 255, 255';
+      return { halo, core, line };
+    }
     if (shape === 'angry' || shape === 'overthink') return { halo: '248, 82, 82', core: '255, 240, 240', line: '239, 68, 68' };
     if (shape === 'blackhole' || shape === 'yasuo_q' || shape === 'yasuo_w') return { halo: '56, 189, 248', core: '240, 253, 255', line: '125, 211, 252' };
     if (shape === 'painting' || shape === 'zed_r') return { halo: '192, 132, 252', core: '255, 245, 255', line: '168, 85, 247' };
@@ -1911,8 +2012,37 @@
     const t = (now - startTs) * 0.001;
     ctx.clearRect(0, 0, W, H);
 
-    gaze.x += (gazeTarget.x - gaze.x) * 0.12;
-    gaze.y += (gazeTarget.y - gaze.y) * 0.12;
+    // Progressive fast-mouse annoyance when actively watching cursor in peek_cursor
+    const recentSpeed = now - lastCursorMoveTs < 105 ? cursorSpeedLive : 0;
+    if (currentShape === 'peek_cursor' && !dragging && !mediaMode) {
+      if (recentSpeed > 34) {
+        const excess = clamp((recentSpeed - 34) / 68, 0.16, 1.45);
+        peekAnnoy = clamp(peekAnnoy + excess * 0.015, 0, 1);
+      } else {
+        const coolRate = recentSpeed > 14 ? 0.0065 : 0.0125;
+        peekAnnoy = clamp(peekAnnoy - coolRate, 0, 1);
+      }
+      if (peekAnnoy >= 0.94) {
+        peekMaxHoldMs += 16;
+        const wallNow = Date.now();
+        if (peekMaxHoldMs >= 320 && wallNow - lastPeekAnnoyNotify > 14000) {
+          lastPeekAnnoyNotify = wallNow;
+          peekMaxHoldMs = 0;
+          if (window.pateeez.orbCursorAnnoyed) window.pateeez.orbCursorAnnoyed();
+        }
+      } else {
+        peekMaxHoldMs = Math.max(0, peekMaxHoldMs - 24);
+      }
+    } else {
+      peekAnnoy = clamp(peekAnnoy - 0.035, 0, 1);
+      peekMaxHoldMs = 0;
+    }
+
+    const gazeEase = currentShape === 'peek_cursor' ? lerp(0.17, 0.28, peekAnnoy) : 0.13;
+    gaze.x += (gazeTarget.x - gaze.x) * gazeEase;
+    gaze.y += (gazeTarget.y - gaze.y) * gazeEase;
+    cursorDir.x += (cursorDirTarget.x - cursorDir.x) * gazeEase;
+    cursorDir.y += (cursorDirTarget.y - cursorDir.y) * gazeEase;
     audioSmooth += (audioTarget - audioSmooth) * 0.25;
     scatterBurst *= 0.89;
     shakeEnergy *= 0.94;
@@ -1933,19 +2063,22 @@
         : 1.0;
 
     const isGazeFace = ['peek_cursor', 'uwu_gaze', 'shy_peek', 'cat', 'wink', 'shock', 'smirk', 'angry', 'scanning'].includes(currentShape);
+    // Negative sinY/sinX turns +Z face TOWARD cursorDir (verified against rx1 = x*cosY - z*sinY)
     const rotY = isHalo
       ? Math.sin(t * 0.35) * 0.08
       : isCalc
       ? t * 1.15
       : currentShape === 'blackhole'
       ? 0
+      : currentShape === 'peek_cursor'
+      ? -cursorDir.x * 0.30 + Math.sin(t * 0.8) * 0.025
       : isGazeFace
-      ? Math.sin(t * 0.65) * 0.07 + gaze.x * 0.022
+      ? Math.sin(t * 0.65) * 0.06 - cursorDir.x * 0.18
       : isFrontIcon
-      ? Math.sin(t * 0.85) * 0.13 + gaze.x * 0.012
+      ? Math.sin(t * 0.85) * 0.13 - cursorDir.x * 0.09
       : currentShape === 'sphere' && (avatarForm === 'jarvis' || avatarForm === 'fireflies')
-      ? Math.sin(t * 0.4 * lifeTempo) * 0.22 + gaze.x * 0.024
-      : t * (0.42 * lifeTempo) + gaze.x * 0.026;
+      ? Math.sin(t * 0.4 * lifeTempo) * 0.22 - cursorDir.x * 0.20
+      : t * (0.42 * lifeTempo) - cursorDir.x * 0.22;
 
     const rotX = isHalo
       ? Math.cos(t * 0.28) * 0.06
@@ -1953,11 +2086,13 @@
       ? 0.48 + Math.sin(t * 0.9) * 0.32
       : currentShape === 'blackhole'
       ? 0.22
+      : currentShape === 'peek_cursor'
+      ? -cursorDir.y * 0.22 + Math.sin(t * 0.65) * 0.018
       : isGazeFace
-      ? Math.sin(t * 0.5) * 0.045 + gaze.y * 0.018
+      ? Math.sin(t * 0.5) * 0.04 - cursorDir.y * 0.14
       : isFrontIcon
-      ? Math.sin(t * 0.6) * 0.065 + gaze.y * 0.009
-      : 0.25 + Math.sin(t * 0.3 * lifeTempo) * 0.14 + gaze.y * 0.02;
+      ? Math.sin(t * 0.6) * 0.065 - cursorDir.y * 0.07
+      : 0.25 + Math.sin(t * 0.3 * lifeTempo) * 0.14 - cursorDir.y * 0.16;
 
     const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
     const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
@@ -2246,6 +2381,59 @@
         else if (tgt.catWhisker) baseY += Math.sin(t * 4.2 + tgt.catWhisker) * 3.2 * (tgt.catWhiskerU || 0);
       }
 
+      // Peek-Cursor 360° Full-Face Tracking + Progressive Fast-Mouse Annoyance Squint!
+      let peekVeinHue = null;
+      let peekAlphaBoost = 1;
+      if (currentShape === 'peek_cursor') {
+        const faceShiftX = cursorDir.x * 22;
+        const faceShiftY = cursorDir.y * 17;
+        if (tgt.peekEye) {
+          const inward = clamp((-tgt.peekEye * tgt.peekRelX + 1) * 0.5, 0, 1);
+          // Calm vertical pill narrows slightly and slices diagonally inward (\  /) as annoyance rises
+          let lx = tgt.peekLocalX * (1 + peekAnnoy * 0.08);
+          let ly = tgt.peekLocalY * (1 - peekAnnoy * 0.18);
+          if (peekAnnoy > 0.04) {
+            const lidCut = -26 + peekAnnoy * (6 + inward * 20);
+            if (ly < lidCut) ly = lidCut;
+            // Subtle bottom squint when very irritated
+            const botCut = 26 - peekAnnoy * 5;
+            if (ly > botCut) ly = botCut;
+          }
+          // Natural calm blink every ~3.4s (pauses into tense glare when annoyed)
+          if (peekAnnoy < 0.55) {
+            const bPhase = t % 3.4;
+            if (bPhase > 3.24) {
+              const closeAmt = Math.sin(((bPhase - 3.24) / 0.16) * Math.PI);
+              ly *= 1 - closeAmt * 0.88;
+            }
+          }
+          // Subtle 3D eye perspective scale as face turns toward side
+          const nearBoost = 1 + tgt.peekEye * cursorDir.x * 0.07;
+          baseX = tgt.peekCx * (1 - Math.abs(cursorDir.x) * 0.08) + lx * nearBoost + faceShiftX;
+          baseY = tgt.peekCy + ly + faceShiftY;
+          baseZ = (tgt.peekCore ? 46 : 42) - Math.abs(cursorDir.x) * 4;
+        } else if (typeof tgt.peekMouthU === 'number') {
+          const u = tgt.peekMouthU;
+          const frown = peekAnnoy * (u * u * 7.5 - 3.2);
+          const tenseWave = peekAnnoy > 0.5 ? Math.sin(t * 24 + u * 6) * (peekAnnoy - 0.5) * 2.2 : 0;
+          baseX = u * lerp(13.5, 16.5, peekAnnoy) + faceShiftX * 0.88;
+          baseY = 30 + tgt.peekMouthRow + frown + tenseWave + faceShiftY * 0.88;
+          baseZ = 42;
+        } else if (typeof tgt.peekVeinX === 'number') {
+          const veinMix = clamp((peekAnnoy - 0.62) / 0.18, 0, 1);
+          if (veinMix > 0.01) {
+            const throb = 1 + Math.sin(t * 12) * 0.12 * veinMix;
+            const vx = 58 + (tgt.peekVeinX - 58) * throb + faceShiftX * 0.32;
+            const vy = -47 + (tgt.peekVeinY + 47) * throb + faceShiftY * 0.32;
+            baseX = lerp(baseX, vx, veinMix);
+            baseY = lerp(baseY, vy, veinMix);
+            baseZ = lerp(-22, 48, veinMix);
+            peekAlphaBoost = lerp(1, 3.9, veinMix);
+            peekVeinHue = '248, 82, 82';
+          }
+        }
+      }
+
       // Live Cute Eye-Pupil Cursor Tracking + Soft Periodic Eye Blink!
       if (typeof tgt.pupilGaze === 'number') {
         baseX += clamp(gaze.x * tgt.pupilGaze * 1.15, -13, 13);
@@ -2268,8 +2456,19 @@
       const musicWave = currentShape === 'music'
         ? (Math.sin(t * 7 + (i % 5) * 1.2) * (0.28 + audioSmooth * 0.5) + 1)
         : audioWave;
-      const angryShakeX = currentShape === 'angry' || currentShape === 'overthink' ? Math.sin(t * 42 + i) * 2.0 : 0;
-      const angryShakeY = currentShape === 'angry' || currentShape === 'overthink' ? Math.cos(t * 37 + i) * 1.5 : 0;
+      const peekJitter = currentShape === 'peek_cursor' && peekAnnoy > 0.35 ? (peekAnnoy - 0.35) * 2.4 : 0;
+      const angryShakeX =
+        currentShape === 'angry' || currentShape === 'overthink'
+          ? Math.sin(t * 42 + i) * 2.0
+          : peekJitter > 0
+          ? Math.sin(t * 38 + i) * peekJitter
+          : 0;
+      const angryShakeY =
+        currentShape === 'angry' || currentShape === 'overthink'
+          ? Math.cos(t * 37 + i) * 1.5
+          : peekJitter > 0
+          ? Math.cos(t * 33 + i) * peekJitter * 0.75
+          : 0;
       const rx1 = (baseX + angryShakeX) * cosY - baseZ * sinY;
       const rz1 = (baseX + angryShakeX) * sinY + baseZ * cosY;
       const ry2 = (baseY + angryShakeY) * musicWave * cosX - rz1 * sinX;
@@ -2314,7 +2513,7 @@
 
       const depth = clamp((p.z + 115) / 230, 0, 1);
       const twinkle = 0.62 + 0.38 * Math.sin(t * p.twinkle + p.phase);
-      const alpha = clamp((0.22 + depth * 0.78) * twinkle * (tgt.b || 1) + touchExcite * 0.48 + audioSmooth * 0.25, 0.1, 1);
+      const alpha = clamp((0.22 + depth * 0.78) * twinkle * (tgt.b || 1) * peekAlphaBoost + touchExcite * 0.48 + audioSmooth * 0.25, 0.1, 1);
 
       drawList.push({
         sx: CX + p.x,
@@ -2328,7 +2527,7 @@
         lolRing: tgt.lolRing,
         blushCheek: tgt.blushCheek,
         gameBtn: tgt.gameBtn,
-        hueOverride: tgt.hueOverride,
+        hueOverride: peekVeinHue || tgt.hueOverride,
         idx: i,
       });
     }
@@ -2568,7 +2767,7 @@
       const distCenter = Math.hypot(px - CX, py - CY);
       if (petLastPt.ts > 0 && now - petLastPt.ts < 280) {
         const step = Math.hypot(px - petLastPt.x, py - petLastPt.y);
-        if (step > 44 && distCenter < 96 && now - lastStartleNotify > 6500) {
+        if (step > 44 && distCenter < 96 && currentShape !== 'peek_cursor' && now - lastStartleNotify > 6500) {
           lastStartleNotify = now;
           petTravel = 0;
           if (window.pateeez.orbStartled) window.pateeez.orbStartled();
@@ -2648,9 +2847,38 @@
   // IPC LISTENERS
   // =========================================================================
   window.pateeez.onOrbCursor((pt) => {
-    if (Math.hypot(pt.dx, pt.dy) < 240 || Math.hypot(pt.vx || 0, pt.vy || 0) > 0.4) wakeEco();
-    gazeTarget.x = clamp(pt.dx / 210, -1, 1) * 11;
-    gazeTarget.y = clamp(pt.dy / 210, -1, 1) * 9;
+    const dx = Number(pt?.dx) || 0;
+    const dy = Number(pt?.dy) || 0;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 240 || Math.hypot(pt.vx || 0, pt.vy || 0) > 0.4 || currentShape === 'peek_cursor') wakeEco();
+
+    // True 360° radial cursor direction (never clips diagonally into fixed corners!)
+    const ux = dist > 1 ? dx / dist : 0;
+    const uy = dist > 1 ? dy / dist : 0;
+    const mag = Math.tanh(dist / 170);
+    cursorDirTarget.x = ux * mag;
+    cursorDirTarget.y = uy * mag;
+    gazeTarget.x = ux * mag * 12;
+    gazeTarget.y = uy * mag * 10;
+
+    // Live cursor speed + direction-whip bonus for progressive peek_cursor annoyance
+    const stepDx = dx - lastCursorDx;
+    const stepDy = dy - lastCursorDy;
+    const stepSpd = Number.isFinite(pt?.speed) ? pt.speed : Math.hypot(stepDx, stepDy);
+    const whipReverse =
+      currentShape === 'peek_cursor' &&
+      stepSpd > 30 &&
+      lastCursorMoveTs > 0 &&
+      (Math.sign(stepDx) !== Math.sign(cursorDir.x) || Math.sign(stepDy) !== Math.sign(cursorDir.y));
+    cursorSpeedLive = whipReverse ? stepSpd * 1.32 : stepSpd;
+    if (stepSpd > 0.6) lastCursorMoveTs = performance.now();
+    lastCursorDx = dx;
+    lastCursorDy = dy;
+
+    if (typeof pt?.debugAnnoy === 'number') {
+      peekAnnoy = clamp(pt.debugAnnoy, 0, 1);
+    }
+
     flyVel.x = mediaMode ? 0 : (pt.vx || 0);
     flyVel.y = mediaMode ? 0 : (pt.vy || 0);
   });

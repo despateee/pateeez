@@ -62,7 +62,7 @@
     vi: [
       // --- 16 LIVING EMOTIONS & CURSOR BOND (cat: 'life') ---
       { id: 'sphere', label: '✦ Mặc định', cat: 'life', trigger: 'Trạng thái nghỉ · Nhịp thở thay đổi theo năng lượng & tâm trạng' },
-      { id: 'peek_cursor', label: '👀 Ngó chuột', cat: 'life', trigger: 'Chuột di nhẹ gần quả cầu hoặc AFK 2.5p · Mắt dõi theo chuột' },
+      { id: 'peek_cursor', label: '👀 Ngó chuột', cat: 'life', trigger: 'Mắt dọc dõi theo chuột 360° · Di chậm thì nhìn theo, vẩy nhanh quá sẽ dần khó chịu' },
       { id: 'uwu_gaze', label: '🥺 Long lanh', cat: 'life', trigger: 'Vuốt ve quả cầu hoặc khi bạn quay lại máy · Mắt long lanh dõi chuột' },
       { id: 'shy_peek', label: '🙈 Lén nhìn', cat: 'life', trigger: 'Sau khi làm hòa / được khen / độ thân thiết cao · Lén nhìn qua tay' },
       { id: 'smile', label: '😊 Vui vẻ', cat: 'life', trigger: 'Khởi động chào đón, kết thúc việc tốt hoặc tâm trạng tích cực' },
@@ -111,7 +111,7 @@
     en: [
       // --- 16 LIVING EMOTIONS & CURSOR BOND (cat: 'life') ---
       { id: 'sphere', label: '✦ Default', cat: 'life', trigger: 'Resting state · Breathing tempo adapts to live energy & mood' },
-      { id: 'peek_cursor', label: '👀 Peek', cat: 'life', trigger: 'Mouse glides nearby or AFK 2.5m · Eyes actively track cursor' },
+      { id: 'peek_cursor', label: '👀 Peek', cat: 'life', trigger: 'Vertical eyes track cursor 360° · Smooth when slow, gradually annoyed if whipped too fast' },
       { id: 'uwu_gaze', label: '🥺 Puppy Eyes', cat: 'life', trigger: 'Gentle petting or returning from AFK · Sparkling gaze follows mouse' },
       { id: 'shy_peek', label: '🙈 Shy Peek', cat: 'life', trigger: 'Making up after dizzy/angry or high affinity · Peeks over paws' },
       { id: 'smile', label: '😊 Smile', cat: 'life', trigger: 'Warm startup welcome, finished tasks, or happy companion state' },

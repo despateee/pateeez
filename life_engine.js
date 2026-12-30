@@ -191,14 +191,28 @@ class LifeEngine {
   // 2. Curious Mouse Approach (only when resting peacefully in 'sphere')
   onCursorApproach(now = Date.now()) {
     if (this.currentShape !== 'sphere' || this.seqPriority > 1) return false;
-    if (now - this.lastCursorGlanceAt < 24000) return false;
+    if (now - this.lastCursorGlanceAt < 22000) return false;
     this.lastCursorGlanceAt = now;
 
-    const steps = [{ shape: 'peek_cursor', ms: 4200, stage: 'curious' }];
+    const steps = [{ shape: 'peek_cursor', ms: 7000, stage: 'curious' }];
     if (this.affinity >= 0.68) {
       steps.push({ shape: 'shy_peek', ms: 2500, stage: 'curious' });
     }
     return this.playSequence(steps, { priority: 2, tag: 'cursor_peek' });
+  }
+
+  // 2b. Mouse Whipped Too Fast While Watching -> Keep Watching & Glare Progressively!
+  onCursorAnnoyed() {
+    this.afkStage = 0;
+    this.temper = clamp(this.temper + 0.24, 0, 1);
+    this.onSfx('overthink');
+    // Preserve manual peek_cursor hold; otherwise extend watch briefly so glare & cool-down play cleanly
+    if (this.seqTag !== 'manual' && this.currentShape === 'peek_cursor' && this.seqPriority <= 3) {
+      this.playSequence([{ shape: 'peek_cursor', ms: 4600, stage: 'curious' }], { priority: 3, tag: 'cursor_annoyed' });
+    } else {
+      this._emitLife();
+    }
+    return { temper: this.temper };
   }
 
   // 3. Gentle Petting / Stroking on Orb -> Connected Affection Arc!

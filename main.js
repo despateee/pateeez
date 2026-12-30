@@ -2463,12 +2463,13 @@ function createWindows() {
       life.onCursorApproach(now);
     }
 
+    const dodgeDist = currentShape === 'peek_cursor' ? 68 : 105;
     if (
       (roamMode === 'smart' || roamMode === 'roam') &&
       !isDragging &&
       !isHudOpen &&
       !holdingForSpeech &&
-      distToOrb < 105 &&
+      distToOrb < dodgeDist &&
       cursorSpeed > 34 &&
       now - lastDodgeAt > 3000
     ) {
@@ -2504,22 +2505,25 @@ function createWindows() {
       }
     }
 
-    // Bug #2 Fixed: Only send orb:cursor IPC when cursor or orb position actually changed (>0.5px)!
+    // Bug #2 Fixed: Only send orb:cursor IPC when cursor/orb moved OR speed changed (so orb detects stop cleanly)
     const cdx = pt.x - orbPos.x;
     const cdy = pt.y - orbPos.y;
+    const prevSpd = Number(lastSentCursor.speed) || 0;
     if (
       !Number.isFinite(lastSentCursor.dx) ||
       Math.abs(cdx - lastSentCursor.dx) > 0.5 ||
       Math.abs(cdy - lastSentCursor.dy) > 0.5 ||
       Math.abs(orbVel.x) > 0.08 ||
-      Math.abs(orbVel.y) > 0.08
+      Math.abs(orbVel.y) > 0.08 ||
+      (prevSpd > 0.5 && cursorSpeed <= 0.5)
     ) {
-      lastSentCursor = { dx: cdx, dy: cdy };
+      lastSentCursor = { dx: cdx, dy: cdy, speed: cursorSpeed };
       orbWin.webContents.send('orb:cursor', {
         dx: cdx,
         dy: cdy,
         vx: orbVel.x,
         vy: orbVel.y,
+        speed: cursorSpeed,
       });
     }
   }, 33);
@@ -2927,6 +2931,37 @@ ipcMain.on('orb:startled', () => {
   if (!life || isHudOpen || isInGame || isBusyThinking || orbMediaOpen) return;
   isSleeping = false;
   life.onStartled();
+});
+
+ipcMain.on('orb:cursor-annoyed', () => {
+  if (!life || isInGame || isBusyThinking || orbMediaOpen) return;
+  isSleeping = false;
+  life.onCursorAnnoyed();
+  if (!isHudOpen && !isZenActive && !isToastVisible) {
+    const id = getIdentity(proactive ? proactive.loadProfile() : {});
+    const isEn = id.lang === 'en';
+    const lines = isEn
+      ? [
+          `Slow down ${id.userCall}, my eyes can't keep up with that mouse!`,
+          `Hey ${id.userCall}, stop whipping the cursor so fast — getting dizzy!`,
+          `Whoa easy on the mouse ${id.userCall}, slow down a bit!`,
+        ]
+      : [
+          `Ê ${id.userCall}, di chuột từ từ thôi — nhìn theo hoa hết cả mắt rồi!`,
+          `Vẩy chuột nhanh thế ${id.userCall}, chóng hết cả mặt ${id.self} bây giờ!`,
+          `Nhanh quá mức cho phép rồi nha ${id.userCall}, chậm lại chút cho ${id.self} nhìn kịp!`,
+        ];
+    const text = lines[Math.floor(Math.random() * lines.length)];
+    showWhisperToast({
+      text,
+      state: 'peek_cursor',
+      badge: `${id.botUpper} · ${isEn ? 'TOO FAST!' : 'NHANH QUÁ!'}`,
+      proactiveFlag: false,
+      compact: true,
+      durationMs: 3800,
+      approachCursor: false,
+    });
+  }
 });
 
 ipcMain.on('orb:shaken', () => {
