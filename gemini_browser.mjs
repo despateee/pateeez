@@ -273,7 +273,9 @@ const GEMINI_INSPECT_EXPR = `(() => {
   }
   const errorBanner = Array.from(document.querySelectorAll('[role="alert"], .error-message, snack-bar-container, simple-snack-bar'))
     .map((e) => (isVis(e) ? (e.innerText || "").trim() : ""))
-    .find((t) => /đã xảy ra lỗi|something went wrong|không thể tạo phản hồi|unable to process|rate limit|quá nhiều yêu cầu|thử lại sau/i.test(t)) || "";
+    .find((t) => /đã xảy ra lỗi|something went wrong|không thể tạo phản hồi|unable to process|rate limit|usage limit|reached .*limit|quota|quá nhiều yêu cầu|hết lượt|đạt giới hạn|thử lại sau|too many requests|capacity/i.test(t)) || "";
+  const rateLimitRe = /rate limit|usage limit|reached .*limit|quota|quá nhiều yêu cầu|hết lượt|đạt giới hạn|too many requests|try again later|thử lại sau|limit reached/i;
+  const rateLimited = Boolean(errorBanner && rateLimitRe.test(errorBanner));
   let lastText = "";
   let validTailOffset = 0;
   for (let i = respEls.length - 1; i >= Math.max(0, respEls.length - 3); i -= 1) {
@@ -309,6 +311,7 @@ const GEMINI_INSPECT_EXPR = `(() => {
     permissionPrompt,
     permissionTool,
     errorText: errorBanner,
+    rateLimited,
     detectedModel,
     hasModePills,
     isExistingConv,
@@ -2341,6 +2344,7 @@ export class GeminiBrowser {
                 if (errorTicks >= 3) {
                   return {
                     ok: false,
+                    rateLimited: Boolean(cur.rateLimited),
                     error: `Gemini Web báo lỗi: ${cur.errorText}`,
                     url: cur.url || page.url || "",
                   };

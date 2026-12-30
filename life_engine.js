@@ -5,11 +5,11 @@
 'use strict';
 
 const CURATED_SHAPE_IDS = [
-  // 16 Living Emotions & Cursor Bond
+  // 17 Living Emotions, Fatigue & Cursor Bond
   'sphere', 'peek_cursor', 'uwu_gaze', 'shy_peek',
   'smile', 'wink', 'laugh', 'smirk',
   'love', 'cat', 'shock', 'dizzy',
-  'sweat', 'cry', 'angry', 'proud',
+  'sweat', 'cry', 'angry', 'proud', 'tired',
   // 17 Work, AI Brain & Daily Rhythm
   'thinking', 'overthink', 'painting', 'calculating',
   'scanning', 'blackhole', 'spark', 'idea',
@@ -19,6 +19,8 @@ const CURATED_SHAPE_IDS = [
   'gaming', 'trophy', 'lol', 'yasuo_q',
   'yasuo_w', 'leesin_r', 'zed_r', 'lux_r',
   'lol_mastery', 'lol_ping', 'lol_penta',
+  // 4 AI Provider Brand Logos
+  'logo_gemini', 'logo_claude', 'logo_openai', 'logo_ollama',
 ];
 
 const CURATED_SET = new Set(CURATED_SHAPE_IDS);

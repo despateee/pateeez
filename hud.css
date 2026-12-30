@@ -1268,7 +1268,7 @@ body.theme-light input[type="time"].glass-input { color-scheme: light; }
   color: var(--ink);
   border-style: solid;
 }
-.sq-size-box, .sq-sv-box, .sq-pos-box {
+.sq-size-box, .sq-sv-box, .sq-pos-box, .sq-brain-box, .sq-look-box {
   padding: 6px 8px;
   border-radius: 9px;
   background: var(--glass-sub);
@@ -1276,6 +1276,33 @@ body.theme-light input[type="time"].glass-input { color-scheme: light; }
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+.sq-brain-box.hidden { display: none !important; }
+.form-grid-4, .squad-demo-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.shape-cat-row-5 {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+.sq-tired-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 8.8px;
+  font-weight: 700;
+  background: rgba(248, 113, 113, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+  margin-left: 4px;
+}
+.sq-row-editing {
+  border-color: var(--border-strong) !important;
+  background: var(--glass-active) !important;
 }
 .sq-pos-layout {
   display: flex;

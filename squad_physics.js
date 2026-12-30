@@ -21,7 +21,8 @@ class SquadPhysics {
     this.bodies = new Map(); // id -> body state
     this.lastCollisionPairAt = new Map();
     this.nextSocialAt = Date.now() + 42000;
-    this.nextFlyByAt = Date.now() + 145000;
+    this.nextFlyByAt = Date.now() + 125000;
+    this.trickCycleIdx = 0;
     this.lastGlobalInteractAt = Date.now();
   }
 
@@ -148,6 +149,10 @@ class SquadPhysics {
         thrown: false,
         docked: false,
         flyBy: null,
+        orbit: null,
+        gravDrop: null,
+        train: null,
+        tired: false,
         yieldUntil: 0,
         fastFlyUntil: Date.now() + 1400,
         speechHoldUntil: 0,
@@ -175,6 +180,117 @@ class SquadPhysics {
     if (typeof flags.speechHoldUntil === 'number') b.speechHoldUntil = flags.speechHoldUntil;
   }
 
+  setBotTired(id, isTired) {
+    const b = this.bodies.get(id);
+    if (b) b.tired = Boolean(isTired);
+  }
+
+  _clearManeuvers(b) {
+    if (!b) return;
+    b.flyBy = null;
+    b.orbit = null;
+    b.gravDrop = null;
+    b.train = null;
+  }
+
+  // Binary Orbital Waltz: 2 bots dance in a smooth gravitational orbit on a safe margin!
+  triggerBinaryOrbit(workArea, now = Date.now(), { force = false } = {}) {
+    const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+    const eligible = this.all().filter((b) => !b.dragging && (force || (!b.thrown && !b.tired && now >= (b.speechHoldUntil || 0))));
+    if (eligible.length < 1) return null;
+    const a = eligible[0];
+    const b = eligible[1] || null;
+    const cx = clamp(a.x > wa.x + wa.width * 0.5 ? wa.x + wa.width - 148 : wa.x + 148, wa.x + 140, wa.x + wa.width - 140);
+    const cy = clamp(wa.y + Math.round(wa.height * 0.46), wa.y + 150, wa.y + wa.height - 150);
+    const dur = 4600;
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const baseR = b ? Math.max(76, Math.round((a.r + b.r) * 0.72)) : 64;
+
+    this._clearManeuvers(a);
+    a.docked = false;
+    a.thrown = false;
+    a.orbit = { startAt: now, dur, cx, cy, radius: baseR, ang0: Math.atan2(a.y - cy, a.x - cx), omega: dir * 2.9 };
+    if (b) {
+      this._clearManeuvers(b);
+      b.docked = false;
+      b.thrown = false;
+      b.orbit = { startAt: now, dur, cx, cy, radius: baseR, ang0: a.orbit.ang0 + Math.PI, omega: dir * 2.9 };
+    }
+    this.nextFlyByAt = now + 130000 + Math.random() * 85000;
+    return { aId: a.id, bId: b ? b.id : null, cx, cy };
+  }
+
+  // Gravity Drop & Trampoline Floor Bounce: sudden downward gravity -> 3 elastic hops -> float back up!
+  triggerGravityBounce(workArea, now = Date.now()) {
+    const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+    const eligible = this.all().filter((b) => !b.dragging && now >= (b.speechHoldUntil || 0));
+    if (!eligible.length) return null;
+    eligible.forEach((b, idx) => {
+      this._clearManeuvers(b);
+      b.docked = false;
+      b.thrown = false;
+      if (b.y > wa.y + wa.height - 230) {
+        b.y = clamp(wa.y + Math.round(wa.height * 0.34) + idx * 36, wa.y + 92, wa.y + wa.height - 260);
+      }
+      b.vx = (idx % 2 === 0 ? -1 : 1) * (2.6 + Math.random() * 2.8);
+      b.vy = -5.5 - idx * 1.4;
+      b.gravDrop = { startAt: now, bounces: 0, maxBounces: 3, g: 1.25, floorY: wa.y + wa.height - Math.max(52, b.r + 10) };
+    });
+    return { ids: eligible.map((b) => b.id) };
+  }
+
+  // Perimeter Comet-Tail Follow Train: bots swoop in a linked sinusoidal ribbon along the safe right edge!
+  triggerFollowTrain(workArea, now = Date.now(), { force = false } = {}) {
+    const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+    const eligible = this.all().filter((b) => !b.dragging && (force || (!b.thrown && !b.tired && now >= (b.speechHoldUntil || 0))));
+    if (!eligible.length) return null;
+    const dur = 3200;
+    const goDown = eligible[0].y < wa.y + wa.height * 0.5;
+    const edgeX = wa.x + wa.width - Math.max(84, eligible[0].r + 22);
+    const yStart = goDown ? wa.y + 105 : wa.y + wa.height - 105;
+    const yEnd = goDown ? wa.y + wa.height - 115 : wa.y + 115;
+
+    eligible.forEach((b, idx) => {
+      this._clearManeuvers(b);
+      b.docked = false;
+      b.thrown = false;
+      b.train = {
+        startAt: now + idx * 240,
+        dur,
+        edgeX,
+        yStart,
+        yEnd,
+        waveAmp: 46 + idx * 8,
+        idx,
+      };
+    });
+    this.nextFlyByAt = now + 135000 + Math.random() * 85000;
+    return { ids: eligible.map((b) => b.id) };
+  }
+
+  // Cosmic Fireworks Scatter Burst: bots explode outward from center, ricochet off edges, then regroup!
+  triggerScatterBurst(workArea, now = Date.now()) {
+    const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+    const eligible = this.all().filter((b) => !b.dragging);
+    if (!eligible.length) return null;
+    const cx = eligible.reduce((s, b) => s + b.x, 0) / eligible.length;
+    const cy = eligible.reduce((s, b) => s + b.y, 0) / eligible.length;
+    eligible.forEach((b, idx) => {
+      this._clearManeuvers(b);
+      b.docked = false;
+      const ang = eligible.length === 1
+        ? (Math.random() * Math.PI * 2)
+        : Math.atan2(b.y - cy, b.x - cx) + (idx * 0.35 - 0.15);
+      const spd = 22 + Math.random() * 8;
+      b.vx = Math.cos(ang) * spd;
+      b.vy = Math.sin(ang) * spd;
+      b.spinVel = (idx % 2 === 0 ? 1 : -1) * 0.42;
+      b.thrown = true;
+      b.lastInteractAt = now;
+    });
+    return { ids: eligible.map((b) => b.id) };
+  }
+
   // Immediately glide a bot to a user-selected screen zone (used by live Position Picker!)
   previewHomeZone(id, zone, wa, homeRx = null, homeRy = null) {
     const b = this.bodies.get(id);
@@ -184,7 +300,7 @@ class SquadPhysics {
     b.homeRy = homeRy;
     b.docked = false;
     b.thrown = false;
-    b.flyBy = null;
+    this._clearManeuvers(b);
     if (b.homeZone !== 'auto') {
       const pt = this.resolveZonePoint(b.homeZone, wa, b.r, b.zoneSlot || 0, homeRx, homeRy);
       b.tx = pt.x;
@@ -208,7 +324,7 @@ class SquadPhysics {
     const yOffset = pt.y - wa.y > 240 ? -24 : 74;
     b.docked = false;
     b.thrown = false;
-    b.flyBy = null;
+    this._clearManeuvers(b);
     b.tx = clamp(Math.round(pt.x + sideOffset), wa.x + b.r + 36, wa.x + wa.width - b.r - 36);
     b.ty = clamp(Math.round(pt.y + yOffset), wa.y + b.r + 36, wa.y + wa.height - b.r - 36);
     b.fastFlyUntil = Date.now() + 1600;
@@ -225,8 +341,8 @@ class SquadPhysics {
     const lead = (preferredId && eligible.find((b) => b.id === preferredId)) || eligible[Math.floor(Math.random() * eligible.length)];
     const startLeft = lead.x < wa.x + wa.width * 0.5;
     const endX = startLeft ? wa.x + wa.width - Math.max(70, lead.r + 16) : wa.x + Math.max(70, lead.r + 16);
-    const endY = clamp(wa.y + Math.round(wa.height * (0.18 + Math.random() * 0.52)), wa.y + 92, wa.y + wa.height - 96);
-    const arcY = clamp(wa.y + Math.round(wa.height * (0.11 + Math.random() * 0.14)), wa.y + 68, wa.y + Math.round(wa.height * 0.30));
+    const endY = clamp(wa.y + Math.round(wa.height * (0.16 + Math.random() * 0.42)), wa.y + 92, wa.y + wa.height - 96);
+    const arcY = clamp(wa.y + Math.round(wa.height * (0.07 + Math.random() * 0.10)), wa.y + 64, wa.y + Math.round(wa.height * 0.22));
     const dur = 1650 + Math.round(Math.random() * 350);
 
     lead.docked = false;
@@ -274,7 +390,7 @@ class SquadPhysics {
     if (b.dragging) {
       b.thrown = false;
       b.docked = false;
-      b.flyBy = null;
+      this._clearManeuvers(b);
       if (Number.isFinite(data.screenX) && Number.isFinite(data.screenY)) {
         const pad = Math.min(b.r + 18, 96);
         b.x = clamp(data.screenX, vb.x + pad, vb.x + vb.width - pad);
@@ -551,12 +667,91 @@ class SquadPhysics {
             b.vx *= 0.35;
             b.vy *= 0.35;
             b.nextRoamAt = now + 26000;
-            // Return smoothly to explicit homeZone after landing if user pinned one
             if (b.homeZone && b.homeZone !== 'auto') {
               const hp = this.resolveZonePoint(b.homeZone, workArea, b.r, b.zoneSlot || 0, b.homeRx, b.homeRy);
               b.tx = hp.x;
               b.ty = hp.y;
             }
+          }
+          continue;
+        }
+      }
+
+      // A2. Binary Orbital Waltz (graceful twin moon dance along safe margin!)
+      if (b.orbit) {
+        const ob = b.orbit;
+        const el = now - ob.startAt;
+        if (el >= ob.dur) {
+          b.orbit = null;
+          this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
+          b.fastFlyUntil = now + 900;
+        } else {
+          const u = el / ob.dur;
+          const env = Math.sin(u * Math.PI);
+          const ang = ob.ang0 + (el * 0.001) * ob.omega;
+          const rNow = ob.radius * (0.72 + 0.34 * env);
+          const goalOx = clamp(ob.cx + Math.cos(ang) * rNow, workArea.x + b.r + 12, workArea.x + workArea.width - b.r - 12);
+          const goalOy = clamp(ob.cy + Math.sin(ang) * rNow * 0.82, workArea.y + b.r + 12, workArea.y + workArea.height - b.r - 12);
+          b.vx = clamp((goalOx - b.x) * 0.35, -24, 24);
+          b.vy = clamp((goalOy - b.y) * 0.35, -24, 24);
+          b.x += b.vx;
+          b.y += b.vy;
+          b.spinVel = clamp(ob.omega * 0.09, -0.35, 0.35);
+          b.tx = b.x;
+          b.ty = b.y;
+          continue;
+        }
+      }
+
+      // A3. Gravity Drop & Elastic Trampoline Floor Bounces!
+      if (b.gravDrop) {
+        const gd = b.gravDrop;
+        const padX = Math.max(48, b.r + 12);
+        b.vy = clamp(b.vy + gd.g, -34, 34);
+        b.x += b.vx;
+        b.y += b.vy;
+        b.vx *= 0.985;
+        if (b.x < workArea.x + padX) { b.x = workArea.x + padX; b.vx = Math.abs(b.vx) * 0.8; }
+        else if (b.x > workArea.x + workArea.width - padX) { b.x = workArea.x + workArea.width - padX; b.vx = -Math.abs(b.vx) * 0.8; }
+        if (b.y >= gd.floorY && b.vy > 0) {
+          b.y = gd.floorY;
+          const impactSpd = Math.abs(b.vy);
+          gd.bounces += 1;
+          b.vy = -impactSpd * 0.68;
+          b.spinVel = clamp(b.vx * 0.05, -0.45, 0.45);
+          events.push({ type: 'bounce', id: b.id, speed: impactSpd });
+          events.push({ type: 'impact', id: b.id, angle: -Math.PI * 0.5, strength: clamp(impactSpd / 22, 0.3, 1.0) });
+          if (gd.bounces >= gd.maxBounces || Math.abs(b.vy) < 3.2) {
+            b.gravDrop = null;
+            b.thrown = false;
+            b.vy = -3.5;
+            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
+            b.fastFlyUntil = now + 1100;
+          }
+        }
+        b.tx = b.x;
+        b.ty = b.y;
+        continue;
+      }
+
+      // A4. Perimeter Follow-the-Leader Sinusoidal Train!
+      if (b.train) {
+        const tr = b.train;
+        const el = now - tr.startAt;
+        if (el >= 0) {
+          const u = clamp(el / tr.dur, 0, 1);
+          const eu = easeInOutQuad(u);
+          const nx = clamp(tr.edgeX - Math.sin(u * Math.PI * 2.5) * tr.waveAmp, workArea.x + b.r + 14, workArea.x + workArea.width - b.r - 14);
+          const ny = clamp(tr.yStart + (tr.yEnd - tr.yStart) * eu, workArea.y + b.r + 16, workArea.y + workArea.height - b.r - 16);
+          b.vx = clamp((nx - b.x) * 0.36, -26, 26);
+          b.vy = clamp((ny - b.y) * 0.36, -26, 26);
+          b.x += b.vx;
+          b.y += b.vy;
+          b.tx = b.x;
+          b.ty = b.y;
+          if (el >= tr.dur) {
+            b.train = null;
+            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
           }
           continue;
         }
@@ -636,14 +831,20 @@ class SquadPhysics {
         continue;
       }
 
-      // D. Aerodynamic Cursor Slipstream Wake (fast mouse passing near orb swirls it playfully!)
-      if (!b.docked && !holding && distToCursor > b.r * 0.65 && distToCursor < b.r + 92 && cursorSpeed > 26 && now - (b.lastWakeAt || 0) > 120) {
+      // D. Aerodynamic Cursor Slipstream Wake + Tangential Whirlpool Vortex!
+      if (!b.docked && !holding && distToCursor > b.r * 0.60 && distToCursor < b.r + 108 && cursorSpeed > 22 && now - (b.lastWakeAt || 0) > 100) {
         b.lastWakeAt = now;
-        const falloff = 1 - distToCursor / (b.r + 92);
+        const falloff = 1 - distToCursor / (b.r + 108);
         const invM = 1 / Math.max(0.45, b.mass || 1);
-        b.vx = clamp(b.vx + cursorVx * 0.065 * falloff * invM, -18, 18);
-        b.vy = clamp(b.vy + cursorVy * 0.065 * falloff * invM, -18, 18);
-        b.spinVel = clamp(b.spinVel + (cursorVx - cursorVy) * 0.004 * falloff, -0.45, 0.45);
+        const rx = b.x - cursor.x;
+        const ry = b.y - cursor.y;
+        const rLen = Math.max(1, Math.hypot(rx, ry));
+        const torque = (rx * cursorVy - ry * cursorVx) / (rLen * 48);
+        const tx = -ry / rLen;
+        const ty = rx / rLen;
+        b.vx = clamp(b.vx + (cursorVx * 0.055 + tx * torque * 3.4) * falloff * invM, -19, 19);
+        b.vy = clamp(b.vy + (cursorVy * 0.055 + ty * torque * 3.4) * falloff * invM, -19, 19);
+        b.spinVel = clamp(b.spinVel + torque * 0.14 * falloff, -0.52, 0.52);
       }
 
       // E. Smart Active-Work Avoidance & Cursor Dodge
@@ -695,10 +896,11 @@ class SquadPhysics {
         }
       }
 
-      // F. Second-Order Critically-Damped Spring-Damper Flight + Weightless Lissajous Hover Float
+      // F. Second-Order Critically-Damped Spring-Damper Flight + Weightless Lissajous Hover Float (Tired = heavy slow droop!)
       const hoverOn = !b.docked && !holding && !isHudOpen && roamMode !== 'still';
-      const hoverX = hoverOn ? Math.sin(tSec * 1.15 + b.hoverPhase) * 3.8 : 0;
-      const hoverY = hoverOn ? Math.cos(tSec * 0.88 + b.hoverPhase * 1.3) * 3.2 : 0;
+      const tiredK = b.tired ? 0.42 : 1.0;
+      const hoverX = hoverOn ? Math.sin(tSec * (1.15 * tiredK) + b.hoverPhase) * (3.8 * tiredK) : 0;
+      const hoverY = hoverOn ? Math.cos(tSec * (0.88 * tiredK) + b.hoverPhase * 1.3) * (3.2 * tiredK) + (b.tired ? 7.5 : 0) : 0;
       const goalX = b.tx + hoverX;
       const goalY = b.ty + hoverY;
       const dx = goalX - b.x;
@@ -706,10 +908,10 @@ class SquadPhysics {
 
       if (Math.abs(dx) > 0.35 || Math.abs(dy) > 0.35 || Math.abs(b.vx) > 0.12 || Math.abs(b.vy) > 0.12) {
         const fast = now < b.fastFlyUntil;
-        const stiffness = fast ? 0.11 : 0.042;
-        const damping = fast ? 0.78 : 0.84;
-        const maxAccel = fast ? 6.5 : 2.4;
-        const maxSpd = fast ? 26 : 14;
+        const stiffness = (fast ? 0.11 : 0.042) * (b.tired ? 0.62 : 1.0);
+        const damping = fast ? 0.78 : (b.tired ? 0.88 : 0.84);
+        const maxAccel = (fast ? 6.5 : 2.4) * (b.tired ? 0.65 : 1.0);
+        const maxSpd = (fast ? 26 : 14) * (b.tired ? 0.65 : 1.0);
         const ax = clamp(dx * stiffness, -maxAccel, maxAccel);
         const ay = clamp(dy * stiffness, -maxAccel, maxAccel);
         b.vx = clamp((b.vx + ax) * damping, -maxSpd, maxSpd);
@@ -764,12 +966,12 @@ class SquadPhysics {
             if (!a.dragging) {
               a.vx = clamp(a.vx - nx * jMag * invA, -36, 36);
               a.vy = clamp(a.vy - ny * jMag * invA, -36, 36);
-              if (Math.hypot(a.vx, a.vy) > 4.0) a.thrown = true;
+              if (!a.gravDrop && !a.orbit && !a.train && Math.hypot(a.vx, a.vy) > 4.0) a.thrown = true;
             }
             if (!b.dragging) {
               b.vx = clamp(b.vx + nx * jMag * invB, -36, 36);
               b.vy = clamp(b.vy + ny * jMag * invB, -36, 36);
-              if (Math.hypot(b.vx, b.vy) > 4.0) b.thrown = true;
+              if (!b.gravDrop && !b.orbit && !b.train && Math.hypot(b.vx, b.vy) > 4.0) b.thrown = true;
             }
 
             // Tangential spin transfer on grazing hits
@@ -817,7 +1019,7 @@ class SquadPhysics {
       }
     }
 
-    // 3. Occasional Playful Fly-By across the sky (Exception #2 — rare & brief, never blocks work!)
+    // 3. Varied Autonomous Physics Choreography (rotates Fly-By, Binary Orbit Waltz & Perimeter Train — never blocks work!)
     if (
       !isHudOpen &&
       !isInGame &&
@@ -826,11 +1028,18 @@ class SquadPhysics {
       roamMode !== 'still' &&
       now >= this.nextFlyByAt
     ) {
-      const fb = this.triggerFlyBy(workArea, now);
-      if (fb) {
-        events.push({ type: 'flyby', leadId: fb.leadId, buddyId: fb.buddyId });
+      const modeRoll = this.trickCycleIdx % 3;
+      this.trickCycleIdx += 1;
+      if (modeRoll === 1 && list.length >= 2) {
+        const ob = this.triggerBinaryOrbit(workArea, now);
+        if (ob) events.push({ type: 'orbit', aId: ob.aId, bId: ob.bId });
+      } else if (modeRoll === 2) {
+        const tr = this.triggerFollowTrain(workArea, now);
+        if (tr) events.push({ type: 'train', ids: tr.ids });
       } else {
-        this.nextFlyByAt = now + 90000;
+        const fb = this.triggerFlyBy(workArea, now);
+        if (fb) events.push({ type: 'flyby', leadId: fb.leadId, buddyId: fb.buddyId });
+        else this.nextFlyByAt = now + 90000;
       }
     }
 

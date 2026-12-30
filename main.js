@@ -56,7 +56,7 @@ const {
   SuperSmartVisionEngine,
   SilentCompanionEvolution,
 } = require('./smart_core');
-const { SquadManager, getBotAccentHex, getBotAccentRgb } = require('./squad_manager');
+const { SquadManager, getBotAccentHex, getBotAccentRgb, getBotBrandLogoShape } = require('./squad_manager');
 const { SquadPhysics } = require('./squad_physics');
 
 // Prevent multiple instances
@@ -129,6 +129,7 @@ let orbLightMap = new Map(); // botId -> boolean (independent per-orb light surf
 let surfaceProbeIdx = 0;
 let activeToastBotId = 'pateeez-prime';
 let busyBotIds = new Set();
+let botTiredMap = new Map(); // botId -> { until, reason, lastPulseAt }
 let toastWin = null;
 let toastWin2 = null;
 let toast2HideTimer = null;
@@ -1251,6 +1252,15 @@ async function askGeminiBrain(
       timeoutMs: 180000,
     });
     if (!res.ok) {
+      if (res.rateLimited || isQuotaLimitText(res.error)) {
+        markBotTired('pateeez-prime', res.error || 'rate_limit');
+        return {
+          ok: false,
+          rateLimited: true,
+          state: 'tired',
+          reply: res.error || (isEn ? 'Hit my Gemini usage limit — resting a bit to recharge!' : 'Chạm giới hạn lượt Gemini rồi — cho tui thở dốc hồi pin chút nhé!'),
+        };
+      }
       if (life) life.onAiComplete('alert', { ok: false });
       else sendOrbState('alert', { durationMs: 3200 });
       if (res.needLogin) {
@@ -1269,6 +1279,7 @@ async function askGeminiBrain(
         reply: res.error || (isEn ? 'Gemini Web did not respond, please try again.' : 'Gemini Web chưa phản hồi, thử gửi lại nhé.'),
       };
     }
+    clearBotTired('pateeez-prime');
     reply = String(res.reply || '').trim();
     generatedImages = Array.isArray(res.images) ? res.images : [];
     if (!generatedImages.length && /mô hình ngôn ngữ.*nằm ngoài mục đích|as a language model/i.test(reply)) {
@@ -1850,7 +1861,23 @@ async function executeCommand(rawText, opts = {}) {
     'thông thạo': 'lol_mastery', 'thông thạo 7': 'lol_mastery', mastery: 'lol_mastery',
     'ping ?': 'lol_ping', 'ping chấm hỏi': 'lol_ping',
     pentakill: 'lol_penta', penta: 'lol_penta',
+    'mệt': 'tired', 'hết lượt': 'tired', tired: 'tired',
+    'logo gemini': 'logo_gemini', 'logo claude': 'logo_claude',
+    'logo openai': 'logo_openai', 'logo chatgpt': 'logo_openai', 'logo ollama': 'logo_ollama',
   };
+  if (!attachments.length && (lower === 'khoe logo' || lower === 'logo' || lower === 'brand logo')) {
+    const activeList = squad ? squad.getActiveBots() : [{ id: 'pateeez-prime', brain: 'gemini_web' }];
+    for (const b of activeList) {
+      const sh = getBotBrandLogoShape(b);
+      if (b.isPrimary && life) life.setManualShape(sh, { durationMs: 5200, burst: true });
+      else sendBotState(b.id, sh, { durationMs: 5200, burst: true });
+    }
+    return {
+      ok: true,
+      state: getBotBrandLogoShape(activeList[0]),
+      reply: isEn ? 'Brand logos deployed across the squad!' : 'Cả đội đã bật chế độ khoe logo hãng chính chủ!',
+    };
+  }
   if (!attachments.length && shapeAliases[lower]) {
     const st = shapeAliases[lower];
     if (life) life.setManualShape(st, { burst: true });
@@ -2057,6 +2084,50 @@ function getBotWindow(botId) {
   return companionWins.get(botId) || null;
 }
 
+function isQuotaLimitText(text = '') {
+  return /\b429\b|rate.?limit|usage.?limit|quota|resource_exhausted|insufficient_quota|reached (?:your|the) .*limit|message limit|too many requests|limit resets|hết lượt|đạt giới hạn|chạm giới hạn|quá nhiều yêu cầu/i.test(
+    String(text || '')
+  );
+}
+
+function getEnrichedSquadSnapshot() {
+  if (!squad) return null;
+  const snap = squad.snapshot();
+  const now = Date.now();
+  snap.companions = (snap.companions || []).map((b) => {
+    const t = botTiredMap.get(b.id);
+    const isTired = Boolean(t && now < t.until);
+    return { ...b, isTired, tiredUntil: isTired ? t.until : 0 };
+  });
+  return snap;
+}
+
+function broadcastSquadSnapshot() {
+  if (!squad || !hudWin || hudWin.isDestroyed()) return;
+  hudWin.webContents.send('hud:squad-updated', getEnrichedSquadSnapshot());
+}
+
+function markBotTired(botId, reason = '', cooldownMs = 45 * 60000) {
+  const id = String(botId || 'pateeez-prime');
+  const now = Date.now();
+  botTiredMap.set(id, { until: now + cooldownMs, reason: String(reason || '').slice(0, 140), lastPulseAt: now });
+  if (squadPhysics) squadPhysics.setBotTired(id, true);
+  if (id === 'pateeez-prime' && life) {
+    life.playSequence([{ shape: 'tired', ms: 6800, burst: true, stage: 'drowsy' }], { priority: 5, tag: 'quota_tired' });
+  } else {
+    sendBotState(id, 'tired', { durationMs: 6800, burst: true });
+  }
+  broadcastSquadSnapshot();
+}
+
+function clearBotTired(botId) {
+  const id = String(botId || 'pateeez-prime');
+  if (!botTiredMap.has(id)) return;
+  botTiredMap.delete(id);
+  if (squadPhysics) squadPhysics.setBotTired(id, false);
+  broadcastSquadSnapshot();
+}
+
 function sendBotState(botId, shape, opts = {}) {
   if (!botId || botId === 'pateeez-prime') {
     sendOrbState(shape, opts);
@@ -2175,7 +2246,7 @@ function syncSquadWindows() {
     cw.webContents.on('did-finish-load', () => {
       hardenWindowsNative([cw]);
       pushBotConfigToWin(bot);
-      cw.webContents.send('orb:state', { shape: 'wink', durationMs: 2600, burst: true });
+      cw.webContents.send('orb:state', { shape: getBotBrandLogoShape(bot), durationMs: 3200, burst: true });
       cw.webContents.send('orb:surface', { light: Boolean(orbLightMap.get(bot.id) ?? lastOrbLightSurface) });
       const bNow = squadPhysics ? squadPhysics.get(bot.id) : null;
       if (bNow) setTimeout(() => probeOrbSurface(bot.id, bNow.x, bNow.y, true), 260);
@@ -2929,7 +3000,7 @@ function openHud(opts = {}) {
     hudWin.webContents.send('hud:opened', {
       config: loadConfig(),
       profile: prof,
-      squad: squad ? squad.snapshot() : null,
+      squad: squad ? getEnrichedSquadSnapshot() : null,
       shape: currentShape,
       mode: initMode,
       keepPane: Boolean(opts.keepPane),
@@ -3270,6 +3341,18 @@ function createWindows() {
             sendBotState(ev.buddyId, 'laugh', { durationMs: 2400, burst: true });
             setTimeout(() => fireBotToBotStream(ev.leadId, ev.buddyId), 260);
           }
+        } else if (ev.type === 'orbit') {
+          const bA = squad.getBot(ev.aId);
+          const bB = ev.bId ? squad.getBot(ev.bId) : null;
+          if (bA) sendBotState(bA.id, getBotBrandLogoShape(bA), { durationMs: 4200, burst: true });
+          if (bB) {
+            sendBotState(bB.id, getBotBrandLogoShape(bB), { durationMs: 4200, burst: true });
+            setTimeout(() => fireBotToBotStream(bA.id, bB.id), 320);
+          }
+        } else if (ev.type === 'train') {
+          (ev.ids || []).forEach((tid, k) => {
+            sendBotState(tid, k === 0 ? 'spark' : 'wink', { durationMs: 3000, burst: k === 0 });
+          });
         } else if (ev.type === 'collision') {
           sendBotSfx(ev.strikerId, 'bounce');
           sendBotSfx(ev.victimId, 'bounce');
@@ -3287,11 +3370,13 @@ function createWindows() {
           const botA = squad.getBot(ev.fromId);
           const botB = squad.getBot(ev.toId);
           if (botA && botB) {
-            sendBotState(botA.id, 'wink', { durationMs: 3200, burst: true });
-            sendBotState(botB.id, 'peek_cursor', { durationMs: 3200, burst: false });
+            const diffBrand = getBotBrandLogoShape(botA) !== getBotBrandLogoShape(botB);
+            const useBrandFlex = diffBrand && Math.random() < 0.34;
+            sendBotState(botA.id, useBrandFlex ? getBotBrandLogoShape(botA) : 'wink', { durationMs: 3400, burst: true });
+            sendBotState(botB.id, useBrandFlex ? getBotBrandLogoShape(botB) : 'peek_cursor', { durationMs: 3400, burst: useBrandFlex });
             if (squad.state.banterEnabled && !isToastVisible && !isHudOpen && Math.random() < 0.72) {
               const prof = proactive ? proactive.loadProfile() : {};
-              const banter = squad.pickLocalBanter('tease', botA, botB, { lang: getCurrentLang(), userName: prof.userName, activeApp: cachedForegroundApp });
+              const banter = squad.pickLocalBanter(useBrandFlex ? 'brand_flex' : 'tease', botA, botB, { lang: getCurrentLang(), userName: prof.userName, activeApp: cachedForegroundApp });
               if (banter) playBanterRelay(botA, botB, banter);
             }
           }
@@ -3906,9 +3991,16 @@ ipcMain.handle('hud:fast-translate', async (_e, payload) => {
 });
 
 ipcMain.on('hud:close', () => closeHud());
-ipcMain.on('hud:set-shape', (_e, shape) => {
-  if (life) life.setManualShape(shape, { burst: true });
-  else sendOrbState(shape, { durationMs: 0, burst: true });
+ipcMain.on('hud:set-shape', (_e, payload) => {
+  const shape = typeof payload === 'string' ? payload : String(payload?.shape || 'sphere');
+  const reqBotId = typeof payload === 'object' && payload?.botId ? payload.botId : (squad ? squad.getActiveTargetId() : 'pateeez-prime');
+  const targetId = reqBotId === 'all' ? 'pateeez-prime' : reqBotId;
+  if (targetId === 'pateeez-prime') {
+    if (life) life.setManualShape(shape, { burst: true });
+    else sendOrbState(shape, { durationMs: 0, burst: true });
+  } else {
+    sendBotState(targetId, shape, { durationMs: 0, burst: true });
+  }
 });
 ipcMain.on('hud:snooze', (_e, mins) => {
   if (proactive) proactive.snooze(Number(mins) || 60);
@@ -4149,21 +4241,38 @@ ipcMain.handle('hud:test-rest-tug', async () => {
   return { ok: true };
 });
 
-ipcMain.handle('hud:preview-persona', async () => {
+ipcMain.handle('hud:preview-persona', async (_e, botIdArg) => {
   if (!proactive) return { ok: false };
-  const prof = proactive.loadProfile();
-  const id = getIdentity(prof);
-  const pLabel = getPersonaDisplayLabel(prof.persona, id.lang).toUpperCase();
+  const baseProf = proactive.loadProfile();
+  const bot = squad && typeof botIdArg === 'string' && botIdArg ? squad.getBot(botIdArg) : null;
+  const effProf = bot && !bot.isPrimary
+    ? {
+        ...baseProf,
+        botName: bot.name,
+        selfRef: bot.selfRef,
+        addressUser: bot.addressUser,
+        persona: bot.persona,
+        customPersonaNote: bot.customPersonaNote,
+      }
+    : baseProf;
+  const id = getIdentity(effProf);
+  const pLabel = getPersonaDisplayLabel(effProf.persona, id.lang).toUpperCase();
+  const origProf = proactive.profile;
+  proactive.profile = effProf;
   const sample = proactive.getPersonaPreviewSample();
-  sendOrbState(sample.state || 'wink', { durationMs: 7000, burst: true });
+  proactive.profile = origProf;
+  const anchorId = bot ? bot.id : 'pateeez-prime';
+  const showShape = bot ? getBotBrandLogoShape(bot) : (sample.state || 'wink');
+  sendBotState(anchorId, showShape, { durationMs: 6500, burst: true });
   showWhisperToast({
     text: sample.text,
-    state: sample.state || 'wink',
+    state: showShape,
     badge: `${id.botUpper} · ${pLabel}`,
+    anchorBotId: anchorId,
     isAnswer: true,
     speakNow: true,
     allowOverBar: true,
-    parkRightMiddle: true,
+    parkRightMiddle: anchorId === 'pateeez-prime',
     durationMs: 11000,
     approachCursor: false,
   });
@@ -4252,9 +4361,14 @@ async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScr
       onPartial,
     });
     if (!res?.ok) {
+      if (res?.rateLimited || isQuotaLimitText(res?.error)) {
+        markBotTired(bot.id, res?.error || 'rate_limit');
+        return { ok: false, rateLimited: true, provider: brain, state: 'tired', reply: res?.error || `${bot.name} đang hết lượt — nghỉ hồi pin chút nhé!` };
+      }
       sendBotState(bot.id, 'alert', { durationMs: 3200 });
       return { ok: false, needLogin: Boolean(res?.needLogin), provider: brain, state: 'alert', reply: res?.error || `${bot.name} could not reply.` };
     }
+    clearBotTired(bot.id);
     reply = String(res.reply || '').trim();
   } else if (brain === 'ollama') {
     reply = await askLocalOllamaStream({
@@ -4286,13 +4400,21 @@ async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScr
       onPartial,
     });
     if (!res?.ok) {
+      if (res?.rateLimited || isQuotaLimitText(res?.error)) {
+        markBotTired(bot.id, res?.error || 'rate_limit');
+        return { ok: false, rateLimited: true, provider: brain, state: 'tired', reply: res?.error || `${bot.name} chạm giới hạn lượt rồi, cho nghỉ xíu nha!` };
+      }
       sendBotState(bot.id, 'alert', { durationMs: 3200 });
       return { ok: false, needLogin: Boolean(res?.needLogin), state: 'alert', reply: res?.error || 'Gemini Web error.' };
     }
+    clearBotTired(bot.id);
     reply = String(res.reply || '').trim();
   }
 
-  const endShape = bot.persona === 'jarvis' ? 'idea' : bot.persona === 'genz' ? 'laugh' : 'wink';
+  clearBotTired(bot.id);
+  const endShape = Math.random() < 0.28
+    ? getBotBrandLogoShape(bot)
+    : (bot.persona === 'jarvis' ? 'idea' : bot.persona === 'genz' ? 'laugh' : 'wink');
   sendBotState(bot.id, endShape, { durationMs: 5500, burst: true });
   return { ok: true, state: endShape, reply: reply || 'Done.', previewDataUrl: screenObj?.dataUrl || null, botId: bot.id, botName: bot.name };
 }
@@ -4548,14 +4670,22 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
     }
     return { ...res, botId: 'pateeez-prime' };
   } catch (err) {
-    if (targetBot && !targetBot.isPrimary) sendBotState(targetBot.id, 'alert', { durationMs: 2800 });
-    else if (life) life.onAiComplete('alert', { ok: false });
-    else sendOrbState('alert', { durationMs: 2800 });
+    const errId = targetBot?.id || 'pateeez-prime';
+    const isLim = isQuotaLimitText(err?.message);
+    if (isLim) {
+      markBotTired(errId, err?.message || 'rate_limit');
+    } else if (targetBot && !targetBot.isPrimary) {
+      sendBotState(targetBot.id, 'alert', { durationMs: 2800 });
+    } else if (life) {
+      life.onAiComplete('alert', { ok: false });
+    } else {
+      sendOrbState('alert', { durationMs: 2800 });
+    }
     if (bubbleReply) {
       showConcurrentAnswerBubble({
-        botId: targetBot?.id || 'pateeez-prime',
+        botId: errId,
         text: err.message || 'Error',
-        state: 'alert',
+        state: isLim ? 'tired' : 'alert',
         badge: targetBot ? targetBot.name.toUpperCase() : `${id.botUpper} · ${pLabel}`,
         speakNow: false,
         durationMs: 12000,
@@ -5087,14 +5217,37 @@ ipcMain.on('stream:idle', () => {
   if (streamWin && !streamWin.isDestroyed()) streamWin.hide();
 });
 
-ipcMain.handle('squad:get', () => (squad ? squad.snapshot() : null));
+ipcMain.handle('squad:get', () => getEnrichedSquadSnapshot());
 
 ipcMain.handle('squad:set-active', (_e, botId) => {
   if (!squad) return null;
-  squad.setActiveTargetId(String(botId || 'pateeez-prime'));
-  const snap = squad.snapshot();
+  const nextId = squad.setActiveTargetId(String(botId || 'pateeez-prime'));
+  const sel = nextId !== 'all' ? squad.getBot(nextId) : null;
+  if (sel) {
+    const logo = getBotBrandLogoShape(sel);
+    if (sel.isPrimary && life) life.playSequence([{ shape: logo, ms: 2200, burst: true }], { priority: 3, tag: 'brand_pick' });
+    else sendBotState(sel.id, logo, { durationMs: 2200, burst: true });
+  }
+  const snap = getEnrichedSquadSnapshot();
   if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.send('hud:squad-updated', snap);
   return snap;
+});
+
+ipcMain.on('squad:preview-look', (_e, payload) => {
+  const id = String(payload?.botId || '');
+  if (!id) return;
+  const w = getBotWindow(id);
+  if (!w || w.isDestroyed()) return;
+  const patch = {};
+  if (payload.avatarForm) patch.avatarForm = payload.avatarForm;
+  if (payload.orbSkin) patch.orbSkin = payload.orbSkin;
+  if (payload.palette) patch.palette = payload.palette;
+  if (payload.customColor) patch.customColor = payload.customColor;
+  w.webContents.send('orb:config', patch);
+  if (payload.avatarForm) {
+    if (id === 'pateeez-prime' && life) life.setManualShape('sphere', { burst: true });
+    else sendBotState(id, 'sphere', { durationMs: 0, burst: true });
+  }
 });
 
 ipcMain.on('squad:preview-size', (_e, payload) => {
@@ -5132,7 +5285,7 @@ ipcMain.handle('squad:capture-position', (_e, botId) => {
   const res = squad.upsertBot({ id, homeZone: 'custom', homeRx: rx, homeRy: ry });
   syncSquadWindows();
   sendBotState(id, 'spark', { durationMs: 1800, burst: true });
-  return { ...res, rx, ry, squad: squad.snapshot() };
+  return { ...res, rx, ry, squad: getEnrichedSquadSnapshot() };
 });
 
 ipcMain.handle('squad:save-bot', (_e, rawBot) => {
@@ -5146,8 +5299,10 @@ ipcMain.handle('squad:save-bot', (_e, rawBot) => {
     proactive.profile.customPersonaNote = res.bot.customPersonaNote;
     proactive.saveProfile();
     const cfg = loadConfig();
-    writeJsonSafe(CONFIG_PATH, {
+    const mappedMode = res.bot.brain === 'ollama' ? 'ollama' : res.bot.brain === 'api' ? 'api' : 'web';
+    const nextCfg = {
       ...cfg,
+      brainMode: mappedMode,
       palette: res.bot.palette,
       customColor: res.bot.customColor,
       orbSkin: res.bot.orbSkin,
@@ -5156,10 +5311,21 @@ ipcMain.handle('squad:save-bot', (_e, rawBot) => {
       smartVisionEnabled: Boolean(res.bot.smartVisionEnabled),
       smartVisionIntervalSec: Number(res.bot.smartVisionIntervalSec) || 180,
       smartVisionModel: String(res.bot.smartVisionModel || '').trim(),
-    });
+    };
+    if (res.bot.ollamaUrl) nextCfg.ollamaUrl = res.bot.ollamaUrl;
+    if (res.bot.ollamaModel) nextCfg.ollamaModel = res.bot.ollamaModel;
+    if (res.bot.apiProvider) nextCfg.apiProvider = res.bot.apiProvider;
+    if (res.bot.apiModel) nextCfg.apiModel = res.bot.apiModel;
+    if (typeof res.bot.apiBaseUrl === 'string') nextCfg.apiBaseUrl = res.bot.apiBaseUrl;
+    if (res.bot.apiKey) {
+      if (res.bot.apiProvider === 'gemini') nextCfg.geminiApiKey = res.bot.apiKey;
+      else nextCfg.openaiApiKey = res.bot.apiKey;
+    }
+    writeJsonSafe(CONFIG_PATH, nextCfg);
+    refreshTrayIdentity();
   }
   syncSquadWindows();
-  return { ...res, squad: squad.snapshot() };
+  return { ...res, squad: getEnrichedSquadSnapshot() };
 });
 
 ipcMain.handle('squad:toggle-bot', (_e, payload) => {
@@ -5169,19 +5335,21 @@ ipcMain.handle('squad:toggle-bot', (_e, payload) => {
   if (res.ok && res.bot?.enabled && !res.bot.isPrimary) {
     setTimeout(() => fireBotToBotStream('pateeez-prime', res.bot.id), 320);
   }
-  return { ...res, squad: squad.snapshot() };
+  return { ...res, squad: getEnrichedSquadSnapshot() };
 });
 
 ipcMain.handle('squad:delete-bot', (_e, id) => {
   if (!squad) return { ok: false };
+  botTiredMap.delete(id);
   const res = squad.deleteBot(id);
   syncSquadWindows();
-  return { ...res, squad: squad.snapshot() };
+  return { ...res, squad: getEnrichedSquadSnapshot() };
 });
 
 ipcMain.handle('squad:set-options', (_e, opts) => {
   if (!squad) return null;
-  const snap = squad.setOptions(opts || {});
+  squad.setOptions(opts || {});
+  const snap = getEnrichedSquadSnapshot();
   if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.send('hud:squad-updated', snap);
   return snap;
 });
@@ -5222,6 +5390,64 @@ ipcMain.handle('squad:demo', (_e, action) => {
   if (action === 'stream') {
     fireHudToBotsStream(active.map((b) => b.id));
     return { ok: true };
+  }
+  if (action === 'brand_flex') {
+    closeHud();
+    active.forEach((b, idx) => {
+      const sh = getBotBrandLogoShape(b);
+      setTimeout(() => {
+        if (b.isPrimary && life) life.playSequence([{ shape: sh, ms: 5200, burst: true }], { priority: 5, tag: 'brand_flex' });
+        else sendBotState(b.id, sh, { durationMs: 5200, burst: true });
+        sendBotSfx(b.id, 'bloom');
+      }, idx * 140);
+    });
+    if (active.length >= 2) {
+      const prof = proactive ? proactive.loadProfile() : {};
+      const banter = squad.pickLocalBanter('brand_flex', active[0], active[1], { lang: getCurrentLang(), userName: prof.userName });
+      if (banter) setTimeout(() => playBanterRelay(active[0], active[1], banter, { force: true }), 420);
+    }
+    return { ok: true };
+  }
+  if (action === 'orbit') {
+    closeHud();
+    const ob = squadPhysics.triggerBinaryOrbit(wa, Date.now(), { force: true });
+    if (ob) {
+      const bA = squad.getBot(ob.aId);
+      const bB = ob.bId ? squad.getBot(ob.bId) : null;
+      if (bA) sendBotState(bA.id, getBotBrandLogoShape(bA), { durationMs: 4600, burst: true });
+      if (bB) {
+        sendBotState(bB.id, getBotBrandLogoShape(bB), { durationMs: 4600, burst: true });
+        setTimeout(() => fireBotToBotStream(bA.id, bB.id), 300);
+      }
+    }
+    return { ok: Boolean(ob) };
+  }
+  if (action === 'gravity') {
+    closeHud();
+    const gd = squadPhysics.triggerGravityBounce(wa, Date.now());
+    if (gd) {
+      gd.ids.forEach((id) => sendBotState(id, 'shock', { durationMs: 1600, burst: true }));
+    }
+    return { ok: Boolean(gd) };
+  }
+  if (action === 'train') {
+    closeHud();
+    const tr = squadPhysics.triggerFollowTrain(wa, Date.now(), { force: true });
+    if (tr) {
+      tr.ids.forEach((id, k) => sendBotState(id, k === 0 ? 'spark' : 'wink', { durationMs: 3200, burst: k === 0 }));
+    }
+    return { ok: Boolean(tr) };
+  }
+  if (action === 'scatter') {
+    closeHud();
+    const sc = squadPhysics.triggerScatterBurst(wa, Date.now());
+    if (sc) {
+      sc.ids.forEach((id) => {
+        sendBotState(id, 'laugh', { durationMs: 2400, burst: true });
+        sendBotSfx(id, 'bounce');
+      });
+    }
+    return { ok: Boolean(sc) };
   }
   if (action === 'flyby') {
     closeHud();
@@ -5845,9 +6071,33 @@ app.whenReady().then(async () => {
     });
   }, 10000);
 
-  // Custom Natural Reminders & Super-Smart Live Vision Scheduler (checks every 15s)
+  // Periodic Rate-Limit Tired Expression Pulse + Custom Natural Reminders & Super-Smart Live Vision Scheduler (every 15s)
   setInterval(async () => {
     const now = Date.now();
+    // 0. Rate-limited bots occasionally sigh & show their tired/low-battery face until cooldown finishes!
+    if (botTiredMap.size > 0 && !isInGame && !isHudOpen && !isZenActive) {
+      let stateChanged = false;
+      for (const [bid, st] of Array.from(botTiredMap.entries())) {
+        if (now >= st.until) {
+          botTiredMap.delete(bid);
+          if (squadPhysics) squadPhysics.setBotTired(bid, false);
+          sendBotState(bid, 'spark', { durationMs: 2800, burst: true });
+          stateChanged = true;
+          continue;
+        }
+        const nextGap = 24000 + Math.random() * 22000;
+        if (!busyBotIds.has(bid) && now - (st.lastPulseAt || 0) >= nextGap) {
+          st.lastPulseAt = now;
+          if (bid === 'pateeez-prime' && life) {
+            life.playSequence([{ shape: 'tired', ms: 6200, burst: false, stage: 'drowsy' }], { priority: 2, tag: 'quota_tired_pulse' });
+          } else {
+            sendBotState(bid, 'tired', { durationMs: 6200, burst: false });
+          }
+        }
+      }
+      if (stateChanged) broadcastSquadSnapshot();
+    }
+
     if (proactive && reminderEngine && !isInGame) {
       const prof = proactive.loadProfile();
       const idleMs = now - (proactive.lastActivityMs || now);

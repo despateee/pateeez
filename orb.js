@@ -60,7 +60,7 @@
   let orbSkin = 'astra'; // 'astra' | 'prism' | 'jarvis' | 'nebula' | 'hextech'
   let customRgb = '125, 211, 252';
   let currentLang = 'vi';
-  let avatarForm = 'astra'; // 'astra' | 'jarvis' | 'quantum' | 'fireflies'
+  let avatarForm = 'astra'; // 'astra' | 'saturn' | 'prism' | 'atom' | 'lotus' | 'jarvis' | 'quantum' | 'fireflies'
   let lightSurfaceTarget = 0;
   let lightSurfaceSmooth = 0;
   let dockTarget = 0;
@@ -299,6 +299,378 @@
       });
     }
     return arr;
+  }
+
+  function genSaturnForm() {
+    // Celestial Saturn: crisp bright inner planet sphere + dramatic diagonal wide double rings!
+    const arr = [];
+    for (let i = 0; i < 96; i++) {
+      const y = 1 - (i / 95) * 2;
+      const rad = Math.sqrt(Math.max(0, 1 - y * y));
+      const th = goldenAngle * i;
+      const r = 34 + (i % 3) * 1.4;
+      arr.push({ x: Math.cos(th) * rad * r, y: y * r, z: Math.sin(th) * rad * r, b: 1.48, saturnCore: 1 });
+    }
+    const tilt = 1.18; // Steep equatorial tilt so ring reads clearly as a dramatic flat planetary band
+    const roll = -0.34; // Classic -20 deg diagonal Saturn tilt
+    const ct = Math.cos(tilt), st = Math.sin(tilt);
+    const cr = Math.cos(roll), sr = Math.sin(roll);
+    const mapRing = (a, r) => {
+      const rx = Math.cos(a) * r;
+      const rz = Math.sin(a) * r;
+      const ty = rz * ct;
+      const tz = rz * st;
+      return { x: rx * cr - ty * sr, y: rx * sr + ty * cr, z: tz };
+    };
+    for (let i = 0; i < 92; i++) {
+      const a = (i / 92) * Math.PI * 2;
+      const r = 64 + (i % 3) * 3.8;
+      const pt = mapRing(a, r);
+      arr.push({ ...pt, b: 1.54, saturnRing: 1, saturnAng: a, saturnR: r });
+    }
+    for (let i = 0; i < N - 188; i++) {
+      const a = (i / (N - 188)) * Math.PI * 2;
+      const r = 84 + (i % 2) * 5;
+      const pt = mapRing(a, r);
+      arr.push({ ...pt, b: 1.18, saturnRing: 2, saturnAng: a, saturnR: r });
+    }
+    return arr;
+  }
+
+  function genPrismForm() {
+    // Geometric 3D Icosahedron Crystal Lattice + luminous diamond core!
+    const phi = (1 + Math.sqrt(5)) / 2;
+    const rawV = [
+      [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
+      [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
+      [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1],
+    ];
+    const verts = rawV.map(([x, y, z]) => {
+      const l = Math.hypot(x, y, z) || 1;
+      return { x: (x / l) * 84, y: (y / l) * 84, z: (z / l) * 84 };
+    });
+    const edges = [];
+    for (let i = 0; i < verts.length; i++) {
+      for (let j = i + 1; j < verts.length; j++) {
+        const d = Math.hypot(verts[i].x - verts[j].x, verts[i].y - verts[j].y, verts[i].z - verts[j].z);
+        if (d < 98) edges.push([i, j]);
+      }
+    }
+    const arr = [];
+    // 30 edges * 6 points = 180 crisp wireframe crystal stars
+    for (const [aIdx, bIdx] of edges) {
+      const va = verts[aIdx], vb = verts[bIdx];
+      for (let k = 0; k < 6 && arr.length < 186; k++) {
+        const u = k / 5;
+        arr.push({
+          x: lerp(va.x, vb.x, u),
+          y: lerp(va.y, vb.y, u),
+          z: lerp(va.z, vb.z, u),
+          b: k === 0 || k === 5 ? 1.65 : 1.26,
+          prismEdge: 1,
+        });
+      }
+    }
+    // 12 bright vertex nodes + pulsing crystal core
+    for (let i = 0; i < verts.length && arr.length < N; i++) {
+      arr.push({ x: verts[i].x, y: verts[i].y, z: verts[i].z, b: 1.75, prismVertex: 1 });
+    }
+    while (arr.length < N) {
+      const idx = arr.length - 192;
+      const y = 1 - (idx / Math.max(1, N - 193)) * 2;
+      const rad = Math.sqrt(Math.max(0, 1 - y * y));
+      const th = goldenAngle * idx;
+      const r = 24 + (idx % 3) * 5;
+      arr.push({ x: Math.cos(th) * rad * r, y: y * r, z: Math.sin(th) * rad * r, b: 1.52, prismCore: 1 });
+    }
+    return arr;
+  }
+
+  function genAtomForm() {
+    // Quantum Atom: glowing nucleus + 3 intersecting 3D orbital planes + 6 racing electron sparks!
+    const arr = [];
+    for (let i = 0; i < 54; i++) {
+      const y = 1 - (i / 53) * 2;
+      const rad = Math.sqrt(Math.max(0, 1 - y * y));
+      const th = goldenAngle * i;
+      const r = 18 + (i % 3) * 4.5;
+      arr.push({ x: Math.cos(th) * rad * r, y: y * r, z: Math.sin(th) * rad * r, b: 1.58, atomCore: 1 });
+    }
+    const tilts = [0, Math.PI / 3, -Math.PI / 3];
+    for (let p = 0; p < 3; p++) {
+      const ct = Math.cos(tilts[p]), st = Math.sin(tilts[p]);
+      for (let k = 0; k < 56; k++) {
+        const a = (k / 56) * Math.PI * 2;
+        const ex = Math.cos(a) * 86;
+        const ey = Math.sin(a) * 34;
+        const ez = Math.sin(a) * 36;
+        arr.push({
+          x: ex * ct - ey * st,
+          y: ex * st + ey * ct,
+          z: ez,
+          b: 1.24,
+          atomRing: p + 1,
+        });
+      }
+    }
+    // 18 racing electron cluster stars (6 electrons * 3 sparks each across the 3 orbital rings)
+    for (let k = 0; k < N - 222; k++) {
+      const plane = k % 3;
+      const slot = Math.floor(k / 3);
+      arr.push({
+        x: 0,
+        y: 0,
+        z: 36,
+        b: 1.78,
+        atomElectron: plane + 1,
+        atomPhase: (slot * Math.PI) / 3 + plane * 1.1,
+      });
+    }
+    return arr;
+  }
+
+  function genLotusForm() {
+    // Celestial Mandala Lotus: 8 blooming outer petals + 8 inner counter-rotating petals + warm glowing stamen!
+    const arr = [];
+    for (let i = 0; i < 120; i++) {
+      const a = (i / 120) * Math.PI * 2;
+      const petal = Math.pow(Math.abs(Math.sin(a * 4)), 0.72);
+      const r = 34 + petal * 56;
+      const z = (petal - 0.5) * 36;
+      arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z, b: 1.15 + petal * 0.45, lotusLayer: 1, lotusAng: a, lotusR: r });
+    }
+    for (let i = 0; i < 84; i++) {
+      const a = (i / 84) * Math.PI * 2 + Math.PI / 8;
+      const petal = Math.pow(Math.abs(Math.sin((a - Math.PI / 8) * 4)), 0.75);
+      const r = 20 + petal * 38;
+      const z = 14 + petal * 22;
+      arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z, b: 1.38 + petal * 0.3, lotusLayer: 2, lotusAng: a, lotusR: r });
+    }
+    for (let i = 0; i < N - 204; i++) {
+      const a = (i / (N - 204)) * Math.PI * 2;
+      const r = 6 + (i % 4) * 4.5;
+      arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: 32, b: 1.65, lotusLayer: 0 });
+    }
+    return arr;
+  }
+
+  function genTired() {
+    // Rate-Limit Exhausted Face: heavy flat drooping eyelids + eye bags + weak wavy sigh + low-battery bar!
+    const arr = [];
+    const buildHeavyEye = (cx) => {
+      const out = [];
+      // Heavy flat droopy upper eyelid bar (36 stars)
+      for (let k = 0; k < 36; k++) {
+        const row = (k % 2 === 0 ? -1.4 : 1.4);
+        const u = Math.floor(k / 2) / 17;
+        const x = lerp(cx - 17, cx + 17, u);
+        const droop = Math.sin(u * Math.PI) * 3.5;
+        out.push({ x, y: -11 + droop + row, z: 44, b: 1.54, tiredLid: 1 });
+      }
+      // Half-open tired under-eye crescent & dark under-bag (36 stars)
+      for (let k = 0; k < 36; k++) {
+        const isBag = k >= 24;
+        const u = isBag ? (k - 24) / 11 : k / 23;
+        const a = Math.PI * 0.14 + u * Math.PI * 0.72;
+        const rx = isBag ? 15 : 13;
+        const ry = isBag ? 11 : 7;
+        const yOff = isBag ? 4 : -6;
+        out.push({ x: cx + Math.cos(a) * rx, y: yOff + Math.sin(a) * ry, z: isBag ? 38 : 42, b: isBag ? 0.92 : 1.38, tiredEye: 1 });
+      }
+      return out;
+    };
+    arr.push(...buildHeavyEye(-26));
+    arr.push(...buildHeavyEye(26));
+    // Weak wavy exhausted sigh mouth (28 stars)
+    for (let i = 0; i < 28; i++) {
+      const row = i % 2 === 0 ? -1.0 : 1.0;
+      const u = Math.floor(i / 2) / 13;
+      const x = lerp(-17, 17, u);
+      const y = 26 + Math.sin(u * Math.PI * 2) * 3.5 + row;
+      arr.push({ x, y, z: 42, b: 1.36, tiredMouth: 1 });
+    }
+    // Pulsing Low-Battery Icon (🪫) at top-right temple (24 stars)
+    const bx = 54, by = -46;
+    const batPts = [
+      [bx - 13, by - 7], [bx + 11, by - 7], [bx + 11, by + 7], [bx - 13, by + 7], [bx - 13, by - 7],
+    ];
+    for (let k = 0; k < 16; k++) {
+      const seg = Math.floor(k / 4);
+      const u = (k % 4) / 3;
+      const p0 = batPts[seg], p1 = batPts[seg + 1];
+      arr.push({ x: lerp(p0[0], p1[0], u), y: lerp(p0[1], p1[1], u), z: 46, b: 1.48, tiredBat: 1, hueOverride: '248, 113, 113' });
+    }
+    // Terminal nub + single blinking low-charge bar inside battery (8 stars)
+    for (let k = 0; k < 4; k++) {
+      arr.push({ x: bx + 13.5, y: lerp(by - 3, by + 3, k / 3), z: 46, b: 1.42, tiredBat: 1, hueOverride: '248, 113, 113' });
+    }
+    for (let k = 0; k < 4; k++) {
+      arr.push({ x: bx - 9, y: lerp(by - 4, by + 4, k / 3), z: 48, b: 1.72, tiredBatBar: 1, hueOverride: '251, 191, 36' });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  function genLogoGemini() {
+    // Iconic Google Gemini 4-Point Concave Astroid Sparkle + twin companion mini-stars!
+    const arr = [];
+    // Main outer astroid contour (128 stars): x = R*cos^3(a), y = R*sin^3(a)
+    for (let i = 0; i < 128; i++) {
+      const a = (i / 128) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const x = Math.sign(ca) * Math.pow(Math.abs(ca), 2.55) * 84;
+      const y = Math.sign(sa) * Math.pow(Math.abs(sa), 2.55) * 84;
+      const hue = Math.sin(a) > 0 ? '139, 92, 246' : '96, 165, 250';
+      arr.push({ x, y, z: 36 + Math.cos(a * 4) * 6, b: 1.62, logoBrand: 'gemini', hueOverride: hue });
+    }
+    // Inner luminous astroid core (52 stars)
+    for (let i = 0; i < 52; i++) {
+      const a = (i / 52) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const x = Math.sign(ca) * Math.pow(Math.abs(ca), 2.4) * 44;
+      const y = Math.sign(sa) * Math.pow(Math.abs(sa), 2.4) * 44;
+      arr.push({ x, y, z: 44, b: 1.72, logoBrand: 'gemini', hueOverride: '186, 230, 253' });
+    }
+    // Two mini 4-point companion Gemini sparkles (top-right & bottom-left, 36 stars)
+    const addMiniStar = (cx, cy, r, count) => {
+      for (let k = 0; k < count; k++) {
+        const a = (k / count) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        arr.push({
+          x: cx + Math.sign(ca) * Math.pow(Math.abs(ca), 2.4) * r,
+          y: cy + Math.sign(sa) * Math.pow(Math.abs(sa), 2.4) * r,
+          z: 42,
+          b: 1.64,
+          logoMini: 1,
+          hueOverride: '196, 181, 253',
+        });
+      }
+    };
+    addMiniStar(54, -48, 22, 20);
+    addMiniStar(-52, 46, 16, 16);
+    return makeAstraFaceAura(arr);
+  }
+
+  function genLogoClaude() {
+    // Iconic Anthropic Claude 12-Ray Organic Sunburst Asterisk (✳)
+    const arr = [];
+    const rayAngles = [0, 0.50, 1.04, 1.56, 2.10, 2.63, 3.14, 3.65, 4.19, 4.72, 5.25, 5.77];
+    const rayLens = [82, 68, 79, 86, 66, 80, 84, 69, 78, 85, 67, 79];
+    // 12 rays * 16 stars each (double-stranded tapered bars) = 192 stars
+    for (let r = 0; r < 12; r++) {
+      const ang = rayAngles[r];
+      const maxL = rayLens[r];
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const px = -sa, py = ca;
+      for (let k = 0; k < 16; k++) {
+        const side = k % 2 === 0 ? -1 : 1;
+        const u = Math.floor(k / 2) / 7;
+        const dist = 13 + u * (maxL - 13);
+        const halfW = lerp(1.6, 3.6, u) * (u > 0.85 ? 0.55 : 1);
+        arr.push({
+          x: ca * dist + px * side * halfW,
+          y: sa * dist + py * side * halfW,
+          z: 38 + (1 - u) * 8,
+          b: 1.62 - u * 0.14,
+          logoBrand: 'claude',
+          hueOverride: u > 0.6 ? '245, 158, 11' : '224, 122, 85',
+        });
+      }
+    }
+    // Luminous warm center hub (20 stars)
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      arr.push({ x: Math.cos(a) * 11, y: Math.sin(a) * 11, z: 46, b: 1.72, logoBrand: 'claude', hueOverride: '254, 215, 170' });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  function genLogoOpenAi() {
+    // Iconic OpenAI / ChatGPT 6-Petal Interwoven Hexagonal Blossom Knot (Exact 6-Fold Symmetry!)
+    const arr = [];
+    const petals = 6;
+    const perPetal = 34; // 204 stars total for razor-sharp 6-fold interwoven petals
+    for (let p = 0; p < petals; p++) {
+      const baseA = (p * Math.PI) / 3;
+      const cb = Math.cos(baseA), sb = Math.sin(baseA);
+      // Local petal loop: tangent straight strut from inner hex vertex -> sweeping outer rounded arch!
+      for (let k = 0; k < perPetal; k++) {
+        const u = k / (perPetal - 1);
+        let lx, ly;
+        if (u < 0.34) {
+          const s = u / 0.34;
+          // Tangent radial-offset bar leaving central hexagon edge cleanly
+          lx = lerp(18, 56, s);
+          ly = -16;
+        } else {
+          // Sweeping 210° semicircular petal dome arching symmetrically over the next vertex
+          const s = (u - 0.34) / 0.66;
+          const a = -Math.PI * 0.5 + s * Math.PI * 1.18;
+          lx = 50 + Math.cos(a) * 28;
+          ly = 12 + Math.sin(a) * 28;
+        }
+        arr.push({
+          x: lx * cb - ly * sb,
+          y: lx * sb + ly * cb,
+          z: 38 + Math.sin(u * Math.PI) * 8,
+          b: 1.60,
+          logoBrand: 'openai',
+          hueOverride: p % 2 === 0 ? '52, 211, 153' : '110, 231, 183',
+        });
+      }
+    }
+    // Crisp central hexagon ring (18 stars)
+    for (let i = 0; i < 18; i++) {
+      const seg = Math.floor(i / 3);
+      const u = (i % 3) / 2;
+      const a0 = (seg * Math.PI) / 3;
+      const a1 = ((seg + 1) * Math.PI) / 3;
+      arr.push({
+        x: lerp(Math.cos(a0) * 20, Math.cos(a1) * 20, u),
+        y: lerp(Math.sin(a0) * 20, Math.sin(a1) * 20, u),
+        z: 44,
+        b: 1.68,
+        logoBrand: 'openai',
+        hueOverride: '209, 250, 229',
+      });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  function genLogoOllama() {
+    // Minimalist Local-AI Ollama Llama Crest: twin upright ears + clean head contour + friendly glowing eyes!
+    const arr = [];
+    // Left & Right tall rounded llama ears (36 stars each = 72)
+    for (const side of [-1, 1]) {
+      const ex = side * 22;
+      for (let k = 0; k < 36; k++) {
+        const u = k / 35;
+        const a = Math.PI + u * Math.PI;
+        const x = ex + Math.cos(a) * 12;
+        const y = -28 + (u < 0.25 || u > 0.75 ? -Math.sin(a) * 26 : -26 + Math.sin(a) * 24);
+        arr.push({ x, y: -32 + Math.sin(u * Math.PI) * -38, z: 40, b: 1.56, logoBrand: 'ollama' });
+      }
+    }
+    // Rounded head & fluffy cheeks silhouette (84 stars)
+    for (let k = 0; k < 84; k++) {
+      const a = -Math.PI * 0.15 + (k / 83) * Math.PI * 1.3;
+      const rx = 44 + Math.cos(a * 3) * 3;
+      const ry = 42;
+      arr.push({ x: Math.cos(a) * rx, y: 8 + Math.sin(a) * ry, z: 40, b: 1.54, logoBrand: 'ollama' });
+    }
+    // Cute twin eyes + snout (44 stars)
+    for (const side of [-17, 17]) {
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 6.5, y: 2 + Math.sin(a) * 7.5, z: 46, b: 1.72, pupilGaze: 0.4, hueOverride: '125, 211, 252' });
+      }
+    }
+    for (let k = 0; k < 16; k++) {
+      const u = k / 15;
+      const x = lerp(-10, 10, u);
+      const y = 20 + Math.abs(Math.sin(u * Math.PI * 2)) * 5;
+      arr.push({ x, y, z: 45, b: 1.56, hueOverride: '226, 232, 240' });
+    }
+    return makeAstraFaceAura(arr);
   }
 
   function genBlackhole() {
@@ -1802,14 +2174,18 @@
     return padToN(arr);
   }
 
-  // 44 Curated Scenario-Linked Expressions + 4 Internal Forms (Zero Dead Ornaments!)
+  // 49 Curated Scenario-Linked Expressions + 8 Idle Morph Forms (Zero Dead Ornaments!)
   const FORMATIONS = {
     sphere: genSphere(),
+    saturn_form: genSaturnForm(),
+    prism_form: genPrismForm(),
+    atom_form: genAtomForm(),
+    lotus_form: genLotusForm(),
     jarvis_core: genJarvisCore(),
     quantum_core: genQuantumCore(),
     fireflies: genFireflies(),
     halo: genHalo(),
-    // --- 16 Living Emotions & Cursor Bond ---
+    // --- 17 Living Emotions, Fatigue & Cursor Bond ---
     peek_cursor: genPeekCursor(),
     uwu_gaze: genUwuGaze(),
     shy_peek: genShyPeek(),
@@ -1825,6 +2201,7 @@
     cry: genCry(),
     angry: genAngry(),
     proud: genProud(),
+    tired: genTired(),
     // --- 17 Work, AI Brain & Daily Rhythm ---
     thinking: genThinking(),
     overthink: genOverthink(),
@@ -1855,10 +2232,19 @@
     lol_mastery: genLolMastery(),
     lol_ping: genLolPing(),
     lol_penta: genLolPenta(),
+    // --- 4 AI Provider Brand Logos ---
+    logo_gemini: genLogoGemini(),
+    logo_claude: genLogoClaude(),
+    logo_openai: genLogoOpenAi(),
+    logo_ollama: genLogoOllama(),
   };
 
   function resolveActiveTargets(shapeKey) {
     if (shapeKey === 'sphere') {
+      if (avatarForm === 'saturn') return FORMATIONS.saturn_form;
+      if (avatarForm === 'prism') return FORMATIONS.prism_form;
+      if (avatarForm === 'atom') return FORMATIONS.atom_form;
+      if (avatarForm === 'lotus') return FORMATIONS.lotus_form;
       if (avatarForm === 'jarvis') return FORMATIONS.jarvis_core;
       if (avatarForm === 'quantum') return FORMATIONS.quantum_core;
       if (avatarForm === 'fireflies') return FORMATIONS.fireflies;
@@ -1934,6 +2320,11 @@
       return { halo, core, line };
     }
     if (shape === 'angry' || shape === 'overthink') return { halo: '248, 82, 82', core: '255, 240, 240', line: '239, 68, 68' };
+    if (shape === 'tired') return { halo: '148, 163, 184', core: '226, 232, 240', line: '100, 116, 139' };
+    if (shape === 'logo_gemini') return { halo: '96, 165, 250', core: '245, 248, 255', line: '167, 139, 250' };
+    if (shape === 'logo_claude') return { halo: '224, 122, 85', core: '255, 246, 240', line: '245, 158, 11' };
+    if (shape === 'logo_openai') return { halo: '16, 185, 129', core: '236, 253, 245', line: '52, 211, 153' };
+    if (shape === 'logo_ollama') return { halo: '186, 230, 253', core: '255, 255, 255', line: '148, 163, 184' };
     if (shape === 'blackhole' || shape === 'yasuo_q' || shape === 'yasuo_w') return { halo: '56, 189, 248', core: '240, 253, 255', line: '125, 211, 252' };
     if (shape === 'painting' || shape === 'zed_r') return { halo: '192, 132, 252', core: '255, 245, 255', line: '168, 85, 247' };
     if (shape === 'calculating') return { halo: '56, 189, 248', core: '240, 249, 255', line: '14, 165, 233' };
@@ -2167,7 +2558,7 @@
       ? Math.sin(t * 0.65) * 0.06 - cursorDir.x * 0.18
       : isFrontIcon
       ? Math.sin(t * 0.85) * 0.13 - cursorDir.x * 0.09
-      : currentShape === 'sphere' && (avatarForm === 'jarvis' || avatarForm === 'fireflies')
+      : currentShape === 'sphere' && (avatarForm === 'jarvis' || avatarForm === 'fireflies' || avatarForm === 'saturn' || avatarForm === 'lotus')
       ? Math.sin(t * 0.4 * lifeTempo) * 0.22 - cursorDir.x * 0.20
       : t * (0.42 * lifeTempo) - cursorDir.x * 0.22;
 
@@ -2225,7 +2616,39 @@
 
       // Avatar Form Live Dynamics when idle ('sphere')
       if (currentShape === 'sphere') {
-        if (avatarForm === 'jarvis' && typeof tgt.jarvisRing === 'number') {
+        if (avatarForm === 'saturn' && tgt.saturnRing) {
+          const spd = tgt.saturnRing === 1 ? 0.95 : -0.52;
+          const a = tgt.saturnAng + t * spd;
+          const rx = Math.cos(a) * tgt.saturnR;
+          const rz = Math.sin(a) * tgt.saturnR;
+          const ty = rz * Math.cos(1.18);
+          const tz = rz * Math.sin(1.18);
+          const cr = Math.cos(-0.34), sr = Math.sin(-0.34);
+          baseX = rx * cr - ty * sr;
+          baseY = rx * sr + ty * cr;
+          baseZ = tz;
+        } else if (avatarForm === 'prism' && tgt.prismCore) {
+          const pulse = 1 + Math.sin(t * 2.8) * 0.16;
+          baseX *= pulse; baseY *= pulse; baseZ *= pulse;
+        } else if (avatarForm === 'atom' && tgt.atomElectron) {
+          const tilts = [0, Math.PI / 3, -Math.PI / 3];
+          const pIdx = tgt.atomElectron - 1;
+          const ct = Math.cos(tilts[pIdx]), st = Math.sin(tilts[pIdx]);
+          const a = t * (2.6 + pIdx * 0.45) + tgt.atomPhase;
+          const ex = Math.cos(a) * 86;
+          const ey = Math.sin(a) * 34;
+          const ez = Math.sin(a) * 36;
+          baseX = ex * ct - ey * st;
+          baseY = ex * st + ey * ct;
+          baseZ = ez;
+        } else if (avatarForm === 'lotus' && tgt.lotusLayer) {
+          const spd = tgt.lotusLayer === 1 ? 0.34 : -0.52;
+          const bloom = 1 + Math.sin(t * 1.6 + tgt.lotusLayer) * 0.08;
+          const a = tgt.lotusAng + t * spd;
+          const r = tgt.lotusR * bloom;
+          baseX = Math.cos(a) * r;
+          baseY = Math.sin(a) * r;
+        } else if (avatarForm === 'jarvis' && typeof tgt.jarvisRing === 'number') {
           const spd = tgt.jarvisRing === 1 ? 1.25 : tgt.jarvisRing === 2 ? -0.9 : tgt.jarvisRing === 3 ? 0.42 : 0;
           if (spd !== 0) {
             const ang = t * spd;
@@ -2247,6 +2670,45 @@
           baseY += Math.cos(t * 1.1 + sd * 0.9) * 14;
           baseZ += Math.sin(t * 0.9 + sd * 1.1) * 16;
         }
+      }
+
+      // Tired / Rate-Limit Fatigue Animation: sluggish heavy droop + blinking low-battery bar!
+      if (currentShape === 'tired') {
+        const sigh = Math.sin(t * 1.15);
+        baseY += 3.5 + sigh * 3.2;
+        if (tgt.tiredMouth) {
+          baseY += Math.sin(t * 1.15) * 2.2;
+        } else if (tgt.tiredBatBar) {
+          const blink = Math.sin(t * 5.2) > -0.15 ? 1 : 0.15;
+          baseZ = blink > 0.5 ? 48 : -20;
+        }
+      }
+
+      // AI Brand Logo Signature Motion (Gemini sparkle shimmer, Claude warm pulse, OpenAI smooth bloom spin!)
+      if (currentShape === 'logo_gemini') {
+        const pulse = 1 + Math.sin(t * 2.8) * 0.055;
+        baseX *= pulse;
+        baseY *= pulse;
+        if (tgt.logoMini) {
+          const tw = 1 + Math.sin(t * 5.0) * 0.18;
+          baseX = (baseX > 0 ? 54 : -52) + (baseX - (baseX > 0 ? 54 : -52)) * tw;
+          baseY = (baseY < 0 ? -48 : 46) + (baseY - (baseY < 0 ? -48 : 46)) * tw;
+        }
+      } else if (currentShape === 'logo_claude') {
+        const ang = t * 0.32;
+        const pulse = 1 + Math.sin(t * 2.4) * 0.045;
+        const nx = (baseX * Math.cos(ang) - baseY * Math.sin(ang)) * pulse;
+        const ny = (baseX * Math.sin(ang) + baseY * Math.cos(ang)) * pulse;
+        baseX = nx;
+        baseY = ny;
+      } else if (currentShape === 'logo_openai') {
+        const ang = t * 0.52;
+        const nx = baseX * Math.cos(ang) - baseY * Math.sin(ang);
+        const ny = baseX * Math.sin(ang) + baseY * Math.cos(ang);
+        baseX = nx;
+        baseY = ny;
+      } else if (currentShape === 'logo_ollama') {
+        baseY += Math.sin(t * 2.2) * 2.5;
       }
 
       // Swirling Drop-to-Orb Blackhole intake vortex
@@ -2669,9 +3131,10 @@
     const gameBtnHues = ['251, 191, 36', '248, 113, 113', '52, 211, 153', '96, 165, 250'];
     const hubs = drawList.filter((d) => d.idx % 13 === 0);
     const maxAlpha = [
-      'wink', 'smile', 'angry', 'overthink', 'thinking', 'hand', 'proud', 'dizzy', 'sleepy',
+      'wink', 'smile', 'angry', 'overthink', 'thinking', 'hand', 'proud', 'dizzy', 'sleepy', 'tired',
       'cry', 'laugh', 'shock', 'smirk', 'yawn', 'sweat', 'cat', 'lol_ping',
       'peek_cursor', 'uwu_gaze', 'shy_peek',
+      'logo_gemini', 'logo_claude', 'logo_openai', 'logo_ollama',
     ].includes(currentShape)
       ? 0.065
       : currentShape === 'sphere' && avatarForm === 'fireflies'
@@ -2698,7 +3161,7 @@
       const sData = glRenderer.starData;
       const lData = glRenderer.lineData;
       const skinIdx = SKIN_IDX[orbSkin] || 0;
-      const isPrism = orbSkin === 'prism' && !['angry', 'overthink', 'peek_cursor'].includes(currentShape);
+      const isPrism = orbSkin === 'prism' && !['angry', 'overthink', 'peek_cursor', 'tired', 'logo_gemini', 'logo_claude', 'logo_openai'].includes(currentShape);
       const isHextech = orbSkin === 'hextech' && currentShape === 'sphere';
 
       // Build delicate hub constellation filaments
@@ -3212,6 +3675,8 @@
     const alias = {
       idle: 'sphere', happy: 'smile', acting: 'spark', watching: 'music', sleep: 'moon', stopped: 'alert',
       bolt: 'spark', crown: 'trophy', eye: 'peek_cursor', question: 'lol_ping', gg: 'trophy',
+      exhausted: 'tired', limit: 'tired', fatigue: 'tired',
+      gemini: 'logo_gemini', claude: 'logo_claude', openai: 'logo_openai', chatgpt: 'logo_openai', ollama: 'logo_ollama',
       blush: 'uwu_gaze', nerd: 'calculating', fire: 'spark', rocket: 'spark', shield: 'proud',
       butterfly: 'smile', galaxy: 'sphere', northstar: 'spark', star_eyes: 'uwu_gaze',
       kiss: 'love', angel: 'smile', devil: 'smirk', money: 'proud', ghost: 'shy_peek',

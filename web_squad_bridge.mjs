@@ -53,6 +53,9 @@ function buildInspectExpr(provider) {
       const modelBtn = document.querySelector('button[data-testid="model-selector-dropdown"]') ||
         Array.from(document.querySelectorAll('button')).find((b) => isVis(b) && /\\b(sonnet|opus|haiku|claude\\s*\\d)/i.test(b.innerText || ""));
       const detectedModel = modelBtn ? (modelBtn.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 42) : "";
+      const limitBanner = Array.from(document.querySelectorAll('[role="alert"], [role="status"], main div, form div'))
+        .map((el) => (isVis(el) ? (el.innerText || "").trim() : ""))
+        .find((t) => t.length >= 12 && t.length <= 260 && /reached your .*limit|message limit|usage limit|rate limit|too many requests|limit resets|hết lượt|đạt giới hạn/i.test(t)) || "";
       return {
         url,
         ready: Boolean(box) && !isLogin,
@@ -62,6 +65,7 @@ function buildInspectExpr(provider) {
         responseCount: resps.length,
         lastText,
         detectedModel,
+        limitBanner,
       };
     })()`;
   }
@@ -105,6 +109,9 @@ function buildInspectExpr(provider) {
       Array.from(document.querySelectorAll('header button, nav button, main button')).find((b) => isVis(b) && /\\b(chatgpt|gpt-\\d|o[134]-?)/i.test(b.innerText || ""));
     const detectedModel = modelBtn ? (modelBtn.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 42) : "";
     const hasRetry = Boolean(Array.from(document.querySelectorAll('main button')).find((b) => isVis(b) && /^(retry|regenerate|try again|thử lại|tạo lại)$/i.test((b.innerText || "").trim())));
+    const limitBanner = Array.from(document.querySelectorAll('[role="alert"], [role="status"], main div, form div'))
+      .map((el) => (isVis(el) ? (el.innerText || "").trim() : ""))
+      .find((t) => t.length >= 12 && t.length <= 260 && /reached your .*limit|usage cap|rate limit|too many requests|limit resets|try again after|hết lượt|đạt giới hạn|quá nhiều yêu cầu/i.test(t)) || "";
     return {
       url,
       ready: Boolean(box) && !isLogin,
@@ -115,6 +122,7 @@ function buildInspectExpr(provider) {
       lastText,
       detectedModel,
       hasRetry,
+      limitBanner,
     };
   })()`;
 }
@@ -447,6 +455,9 @@ export class WebSquadBridge {
         };
       }
       if (!before?.ready) {
+        if (before?.limitBanner) {
+          return { ok: false, rateLimited: true, provider, error: `${spec.label} đã chạm giới hạn lượt: ${before.limitBanner.slice(0, 160)}` };
+        }
         return { ok: false, error: `Trang ${spec.label} chưa sẵn sàng ô nhập chat. Hãy thử gửi lại.` };
       }
 
@@ -516,6 +527,9 @@ export class WebSquadBridge {
               if (cur.isLogin) {
                 return { ok: false, needLogin: true, provider, error: `${spec.label} yêu cầu đăng nhập / xác minh lại.` };
               }
+              if (cur.limitBanner && !cur.generating && cur.limitBanner !== (before.limitBanner || "")) {
+                return { ok: false, rateLimited: true, provider, error: `${spec.label} đang hết lượt: ${cur.limitBanner.slice(0, 160)}` };
+              }
               const isNewTurn = (cur.responseCount || 0) > prevCount;
               const textChanged = Boolean(cur.lastText && cur.lastText !== prevText);
               const hasNewReply = Boolean(cur.lastText && (isNewTurn || textChanged));
@@ -539,6 +553,9 @@ export class WebSquadBridge {
                 idleAfterActTicks += 1;
                 // Fail fast instead of hanging 90s if provider stopped with an empty response/rate-limit
                 if (idleAfterActTicks >= 24 && Date.now() - sentAt > 12000) {
+                  if (cur.limitBanner) {
+                    return { ok: false, rateLimited: true, provider, error: `${spec.label} đã chạm giới hạn lượt: ${cur.limitBanner.slice(0, 160)}` };
+                  }
                   return {
                     ok: false,
                     error: cur.hasRetry

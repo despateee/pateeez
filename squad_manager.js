@@ -93,6 +93,23 @@ function stripDiacritics(str) {
     .trim();
 }
 
+function getBotBrandLogoShape(bot) {
+  if (!bot) return 'logo_gemini';
+  const br = String(bot.brain || 'gemini_web').toLowerCase();
+  if (br === 'gemini_web') return 'logo_gemini';
+  if (br === 'claude_web') return 'logo_claude';
+  if (br === 'chatgpt_web') return 'logo_openai';
+  if (br === 'ollama') return 'logo_ollama';
+  if (br === 'api') {
+    const prov = String(bot.apiProvider || '').toLowerCase();
+    const mod = String(bot.selectedModel || bot.apiModel || '').toLowerCase();
+    if (prov === 'gemini' || /gemini/.test(mod)) return 'logo_gemini';
+    if (/claude|anthropic/.test(prov + ' ' + mod)) return 'logo_claude';
+    if (prov === 'openai' || /gpt|o[134]/.test(mod)) return 'logo_openai';
+  }
+  return 'logo_gemini';
+}
+
 function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
   const mainBrain =
     mainConfig.brainMode === 'ollama'
@@ -143,7 +160,7 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       palette: 'gold',
       customColor: '#fbbf24',
       orbSkin: 'jarvis',
-      avatarForm: 'astra',
+      avatarForm: 'prism',
       scale: 0.85,
       brain: 'claude_web',
       selectedModel: '',
@@ -173,7 +190,7 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       palette: 'emerald',
       customColor: '#34d399',
       orbSkin: 'prism',
-      avatarForm: 'astra',
+      avatarForm: 'atom',
       scale: 0.85,
       brain: 'chatgpt_web',
       selectedModel: '',
@@ -198,7 +215,7 @@ function sanitizeBot(raw, fallback = {}) {
   const validBrains = ['gemini_web', 'claude_web', 'chatgpt_web', 'ollama', 'api'];
   const validPalettes = ['ice', 'gold', 'violet', 'rose', 'emerald', 'crimson', 'custom'];
   const validSkins = ['astra', 'prism', 'jarvis', 'nebula', 'hextech'];
-  const validForms = ['astra', 'jarvis', 'quantum', 'fireflies'];
+  const validForms = ['astra', 'saturn', 'prism', 'atom', 'lotus', 'jarvis', 'quantum', 'fireflies'];
   const validPersonas = ['bua', 'jarvis', 'chill', 'tsundere', 'thangthan', 'genz'];
   const validTalk = ['quiet', 'normal', 'chatty'];
   const id = String(raw?.id || fallback.id || `bot_${Date.now()}_${Math.floor(Math.random() * 999)}`)
@@ -438,6 +455,7 @@ class SquadManager {
         ...b,
         accentHex: getBotAccentHex(b),
         accentRgb: getBotAccentRgb(b),
+        brandLogo: getBotBrandLogoShape(b),
       })),
     };
   }
@@ -524,6 +542,22 @@ class SquadManager {
             { a: `Ê ${b} dậy đi, cứ nép mép ngủ gật hoài thế!`, aShape: 'peek_cursor', b: `${bSelf} đang tiết kiệm pin chứ không có ngủ nha, bớt soi đi ${a}!`, bShape: 'yawn' },
             { a: `Nãy giờ ${u} đã bấm Ctrl+S bên ${appTag} chưa nhỉ ${b}?`, aShape: 'thinking', b: `Chắc chưa đâu, lát mất điện là cả 3 đứa cùng khóc chung cho vui.`, bShape: 'shock' },
           ],
+      brand_flex: isEn
+        ? [
+            { a: `Check out my brand emblem, ${b} — pure flagship aura!`, aShape: getBotBrandLogoShape(botA), b: `Cute logo ${a}, wait till ${u} sees mine spin!`, bShape: getBotBrandLogoShape(botB) },
+            { a: `Flexing the home badge for ${u}! Who's the sharpest model on this screen?`, aShape: getBotBrandLogoShape(botA), b: `Bold talk ${a} — let ${u} be the judge!`, bShape: getBotBrandLogoShape(botB) },
+          ]
+        : [
+            { a: `Nhìn logo hãng nhà ${aSelf} phát sáng nè ${b}, uy tín chưa?`, aShape: getBotBrandLogoShape(botA), b: `Chưa ăn thua đâu ${a}, xem logo bên ${bSelf} xoay mới gọi là nghệ!`, bShape: getBotBrandLogoShape(botB) },
+            { a: `Khoe nhẹ huy hiệu chính chủ cái nha ${u}! Đội hình toàn hàng tuyển không đó.`, aShape: getBotBrandLogoShape(botA), b: `Gáy sớm thế ${a}, lát nữa hết lượt lại mặt đơ ra giờ!`, bShape: getBotBrandLogoShape(botB) },
+          ],
+      tired: isEn
+        ? [
+            { a: `Ugh... hit my usage cap, running on 1% battery over here.`, aShape: 'tired', b: `Rest up ${a}, I'll cover for ${u} while you recharge!`, bShape: 'wink' },
+          ]
+        : [
+            { a: `Hết lượt rồi ${u} ơi… pin tụt còn 1%, cho ${aSelf} thở dốc xíu nha.`, aShape: 'tired', b: `Yếu thế ${a}, để ${bSelf} gánh kèo cho ${u} trong lúc ông hồi pin!`, bShape: 'smirk' },
+          ],
     };
 
     const pool = banks[kind] || banks.tease;
@@ -545,38 +579,51 @@ class SquadManager {
     const isEn = lang === 'en';
     const uName = String(userProfile.userName || '').trim();
     const uProf = String(userProfile.profession || '').trim();
-    const memBlock = memNotes.length ? `Shared user memory: ${memNotes.slice(-6).join(' | ')}.` : '';
+    const memBlock = memNotes.length ? (isEn ? `Known facts: ${memNotes.slice(-6).join(' | ')}.` : `Ghi nhớ sẵn: ${memNotes.slice(-6).join(' | ')}.`) : '';
     const vaultBlock = extraVaultDocs ? `Docs: ${extraVaultDocs.slice(0, 400)}` : '';
-    const personaGuide = {
-      bua: isEn ? 'witty, playful best friend with light teasing' : 'bạn thân bựa duyên, hài hước thông minh, cà khịa nhẹ cực duyên',
-      jarvis: isEn ? 'refined, insightful, calm strategist with sharp wit' : 'thâm thúy, sắc sảo, điềm tĩnh chuẩn JARVIS nhưng phản biện cực chất',
-      chill: isEn ? 'warm, relaxed, encouraging companion' : 'dịu dàng, chill, ấm áp',
-      tsundere: isEn ? 'mildly grumpy outside, secretly caring inside' : 'cộc cằn dễ thương, ngoài lạnh trong ấm',
-      thangthan: isEn ? 'blunt, concise, zero fluff' : 'thẳng ruột ngựa, ngắn gọn đúng trọng tâm',
-      genz: isEn ? 'energetic, witty, lively mediator' : 'nhanh nhảu, năng động, pha trò vui nhộn',
-    }[bot.persona] || 'helpful witty companion';
+    const personaGuide = isEn
+      ? ({
+          bua: 'sharp, witty close friend — playful dry humor when natural, zero cheesy filler, always genuinely helpful',
+          jarvis: 'composed, razor-sharp strategist — crisp insight, understated wit, zero verbosity',
+          chill: 'warm, relaxed, grounded friend — calm phrasing, genuinely supportive without sounding fake',
+          tsundere: 'briefly dry/teasing then immediately sharp and helpful — never cringey or overly dramatic',
+          thangthan: 'direct, concise, honest — straight to the root answer, zero sugarcoating or fluff',
+          genz: 'lively, modern, quick-witted buddy — upbeat and crisp without spamming slang',
+        }[bot.persona] || 'sharp, natural companion')
+      : ({
+          bua: 'bạn thân thông minh, có duyên ngầm — nói chuyện tự nhiên như người thật, thỉnh thoảng cà khịa nhẹ cực duyên chứ không gồng pha trò sến',
+          jarvis: 'cố vấn sắc sảo, điềm tĩnh, phân tích gọn gàng đúng bản chất — lịch lãm nhưng không trịnh trọng sáo rỗng',
+          chill: 'bạn đồng hành nhẹ nhàng, ấm áp, nói chuyện tự nhiên êm tai và thực tế',
+          tsundere: 'khẩu xà tâm phật duyên dáng — hơi càu nhàu nhẹ đầu câu nhưng xử lý việc cực có tâm, không làm lố',
+          thangthan: 'thẳng thắn, súc tích, nói thẳng bản chất vấn đề và cách xử lý tối ưu, bỏ sạch vòng vo',
+          genz: 'nhanh nhẹn, có năng lượng, đối đáp sắc bén tự nhiên, không lạm dụng tiếng lóng hay dấu chấm than',
+        }[bot.persona] || 'bạn đồng hành thông minh, tự nhiên');
 
     const debateNote = debateContext
       ? isEn
-        ? ` Another companion named "${debateContext.prevBotName}" just answered: "${String(debateContext.prevReply || '').slice(0, 500)}". React directly to ${debateContext.prevBotName}'s point — agree partially, critique or add a sharper angle in 2–4 concise sentences, staying completely in character!`
-        : ` Đồng đội "${debateContext.prevBotName}" vừa trả lời: "${String(debateContext.prevReply || '').slice(0, 500)}". Hãy phản hồi trực tiếp ý của ${debateContext.prevBotName} — cà khịa nhẹ/phản biện hoặc bổ sung góc nhìn sắc bén hơn trong 2–4 câu gọn gàng, đúng nhân cách của bạn!`
+        ? `Another squad member "${debateContext.prevBotName}" just said: "${String(debateContext.prevReply || '').slice(0, 450)}". React directly to their point in 2–3 crisp natural sentences — challenge, sharpen, or riff on it without repeating what they said.`
+        : `Đồng đội "${debateContext.prevBotName}" vừa nói: "${String(debateContext.prevReply || '').slice(0, 450)}". Phản hồi thẳng vào ý của ${debateContext.prevBotName} trong 2–3 câu thật tự nhiên — bổ sung góc nhìn sắc hơn hoặc phản biện nhẹ, không lặp lại ý cũ.`
       : '';
 
+    const antiSlop = isEn
+      ? 'Start directly with the real answer — NEVER open with robotic filler ("Great question!", "Sure!", "As an AI..."), never lecture, and write like a real human texting a close friend.'
+      : 'Vào thẳng ý chính ngay từ câu đầu — CẤM mở bài sáo rỗng ("Chào bạn!", "Câu hỏi rất hay!", "Tất nhiên rồi!", "Với tư cách là AI..."), không giảng đạo, viết ngắn gọn mượt như người thật nhắn tin.';
     const lenHint = bubbleReply
-      ? (isEn ? 'Keep reply crisp (2–4 sentences).' : 'Trả lời thật súc tích (2–4 câu tự nhiên, không sáo rỗng).')
+      ? (isEn ? 'Keep it tight (2–4 crisp sentences unless code/steps are needed).' : 'Giữ gọn gàng 2–4 câu sắc nét (trừ khi cần code hoặc các bước chi tiết).')
       : '';
 
     const lines = [
-      `[Role: You are "${bot.name}", an AI star-orb companion on ${uName ? `${uName}'s` : "the user's"} Windows desktop.`,
-      `Address yourself as "${bot.selfRef}" and call the user "${bot.addressUser}"${uName ? ` (real name: ${uName})` : ''}.`,
-      `Style: ${personaGuide}.${bot.customPersonaNote ? ` Extra trait: ${bot.customPersonaNote}.` : ''}`,
-      uProf ? `User profession: ${uProf}.` : '',
-      activeApp ? `Active app: ${activeApp}.` : '',
+      isEn
+        ? `(Context: You are ${bot.name} on ${uName ? `${uName}'s` : "the user's"} desktop. Self-pronoun: "${bot.selfRef}", call user: "${bot.addressUser}"${uName ? ` (${uName})` : ''}. Voice: ${personaGuide}.${bot.customPersonaNote ? ` Note: ${bot.customPersonaNote}.` : ''}`
+        : `(Ngữ cảnh: Bạn là ${bot.name} trên máy tính${uName ? ` của ${uName}` : ''}. Tự xưng "${bot.selfRef}", gọi người dùng là "${bot.addressUser}"${uName ? ` (tên thật: ${uName})` : ''}. Giọng văn: ${personaGuide}.${bot.customPersonaNote ? ` Nét riêng: ${bot.customPersonaNote}.` : ''}`,
+      uProf ? (isEn ? `Field: ${uProf}.` : `Chuyên môn người dùng: ${uProf}.`) : '',
+      activeApp ? (isEn ? `Open app: ${activeApp}.` : `Đang mở: ${activeApp}.`) : '',
       memBlock,
       vaultBlock,
       debateNote,
+      antiSlop,
       lenHint,
-      isEn ? 'Reply in English.]' : 'Trả lời bằng tiếng Việt tự nhiên.]',
+      isEn ? 'Reply naturally in English.)' : 'Trả lời hoàn toàn tự nhiên bằng tiếng Việt, không lặp lại phần ngoặc này.)',
     ].filter(Boolean);
 
     return lines.join(' ') + '\n\n';
@@ -592,5 +639,6 @@ module.exports = {
   FUNNY_BOT_PRESETS,
   getBotAccentHex,
   getBotAccentRgb,
+  getBotBrandLogoShape,
   stripDiacritics,
 };
