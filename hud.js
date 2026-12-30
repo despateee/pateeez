@@ -784,7 +784,12 @@
     if (pane === 'settings') {
       refreshHealth();
       refreshMemoryVaultUI();
-      refreshSquadUI();
+      refreshSquadUI().then(() => {
+        // Auto-open the currently active bot in the right Inspector pane (zero empty space!)
+        const activeId = currentSquad?.activeBotId && currentSquad.activeBotId !== 'all' ? currentSquad.activeBotId : 'pateeez-prime';
+        const target = (currentSquad?.companions || []).find((b) => b.id === activeId) || (currentSquad?.companions || [])[0];
+        if (target && !editingBotId) openSquadEditor(target, false);
+      });
     }
     if (pane === 'models') loadAccountModels(false);
     if (pane === 'chat') loadAndRenderSessions();
@@ -816,6 +821,13 @@
     chatgpt_web: 'ChatGPT Web',
     ollama: 'Ollama Local',
     api: 'Cloud API',
+  };
+  const BRAIN_SHORT = {
+    gemini_web: 'Gemini',
+    claude_web: 'Claude',
+    chatgpt_web: 'ChatGPT',
+    ollama: 'Ollama',
+    api: 'API',
   };
 
   function getEnabledSquadBots() {
@@ -870,6 +882,10 @@
         cachedModels = { ok: false, models: [] };
         await refreshHealth();
         if (activePane === 'models') loadAccountModels(false);
+        if (activePane === 'settings') {
+          const fresh = (currentSquad?.companions || []).find((b) => b.id === bot.id) || bot;
+          openSquadEditor(fresh, false);
+        }
         cmdInput.focus();
       });
       squadBar.appendChild(pill);
@@ -1046,8 +1062,17 @@
     renderSquadRoster();
   }
 
-  function openSquadEditor(bot = null) {
+  function openSquadEditor(bot = null, shouldFocus = true) {
     if (!squadEditor) return;
+    // Restore any unsaved live preview on previously inspected bot before switching
+    if (editingBotId && (!bot || bot.id !== editingBotId)) {
+      if (typeof editingOrigScale === 'number' && window.pateeez.squadPreviewSize) {
+        window.pateeez.squadPreviewSize(editingBotId, editingOrigScale);
+      }
+      if (editingOrigLook && window.pateeez.squadPreviewLook) {
+        window.pateeez.squadPreviewLook({ botId: editingBotId, ...editingOrigLook });
+      }
+    }
     editingBotId = bot ? bot.id : null;
     editingOrigScale = bot ? (Number(bot.scale) || (bot.isPrimary ? 1.0 : 0.85)) : null;
     editingForm = bot?.avatarForm || 'astra';
@@ -1064,7 +1089,7 @@
     editingHomeRy = Number.isFinite(Number(bot?.homeRy)) ? Number(bot.homeRy) : null;
     editingSvEnabled = Boolean(bot?.smartVisionEnabled);
     squadEditor.classList.remove('hidden');
-    if (sqEdTitle) sqEdTitle.textContent = bot ? `${isEn() ? 'Configure' : 'Cấu hình'}: ${bot.name}` : (isEn() ? '+ New Companion Profile' : '+ Tạo Profile Bot Mới');
+    if (sqEdTitle) sqEdTitle.textContent = bot ? `${bot.name}${bot.isPrimary ? (isEn() ? ' (Main)' : ' (Chính)') : ''}` : (isEn() ? '+ New Companion' : '+ Tạo Bot mới');
     sqEdName.value = bot ? bot.name : '';
     sqEdBrain.value = bot ? bot.brain : 'claude_web';
     sqEdSelf.value = bot ? bot.selfRef : (isEn() ? 'I' : 'tui');
@@ -1098,8 +1123,10 @@
       });
     }
     renderSquadRoster();
+    const inspScroll = squadEditor.querySelector('.inspector-scroll');
+    if (inspScroll) inspScroll.scrollTop = 0;
     if (bot?.id) populateSqEdSvModels(bot.id);
-    sqEdName.focus();
+    if (shouldFocus) sqEdName.focus();
   }
 
   function renderBrainVisionSummary() {
@@ -1144,42 +1171,29 @@
     for (const bot of currentSquad.companions || []) {
       const row = document.createElement('div');
       row.className = `squad-row${bot.enabled ? ' enabled' : ''}${editingBotId === bot.id ? ' sq-row-editing' : ''}`;
-      const brainTag = BRAIN_LABELS[bot.brain] || bot.brain;
-      const modelSub = bot.selectedModel ? ` · ${bot.selectedModel}` : '';
+      const brainTag = BRAIN_SHORT[bot.brain] || bot.brain;
       const szPct = Math.round((Number(bot.scale) || (bot.isPrimary ? 1.0 : 0.85)) * 100);
       const formTag = formLblMap[bot.avatarForm || 'astra'] || 'Astra';
-      const liveBadge = bot.smartVisionEnabled ? `<span class="sq-live-tag">👁️ Live</span>` : '';
-      const tiredBadge = bot.isTired ? `<span class="sq-tired-tag">😓 ${isEn() ? 'Limit' : 'Mệt'}</span>` : '';
+      const liveBadge = bot.smartVisionEnabled ? `<span class="sq-live-tag">👁️</span>` : '';
+      const tiredBadge = bot.isTired ? `<span class="sq-tired-tag">😓</span>` : '';
       row.innerHTML = `
         <div class="squad-row-left">
           <span class="sq-dot" style="--sq-col:${escapeHtml(bot.accentHex || '#7dd3fc')}"></span>
           <div class="squad-row-info">
             <div class="squad-row-name">${escapeHtml(bot.name)}${liveBadge}${tiredBadge}</div>
-            <div class="squad-row-meta">${escapeHtml(brainTag + modelSub)} · ${escapeHtml(formTag)} · ${szPct}%</div>
+            <div class="squad-row-meta">${escapeHtml(brainTag)} · ${escapeHtml(formTag)} · ${szPct}%</div>
           </div>
         </div>
         <div class="squad-row-actions"></div>
       `;
+      row.addEventListener('click', () => openSquadEditor(bot, false));
       const acts = row.querySelector('.squad-row-actions');
-      if (['claude_web', 'chatgpt_web'].includes(bot.brain)) {
-        const bLog = document.createElement('button');
-        bLog.className = 'mini-pill-btn';
-        bLog.textContent = '🔑';
-        bLog.title = isEn() ? `Sign in ${brainTag}` : `Đăng nhập ${brainTag}`;
-        bLog.addEventListener('click', () => window.pateeez.squadLoginWeb && window.pateeez.squadLoginWeb(bot.brain));
-        acts.appendChild(bLog);
-      }
-      const bEd = document.createElement('button');
-      bEd.className = `mini-pill-btn${editingBotId === bot.id ? ' accent' : ''}`;
-      bEd.textContent = editingBotId === bot.id ? (isEn() ? 'Editing' : 'Đang sửa') : (isEn() ? 'Edit' : 'Sửa');
-      bEd.addEventListener('click', () => openSquadEditor(bot));
-      acts.appendChild(bEd);
-
       if (!bot.isPrimary) {
         const bTog = document.createElement('button');
         bTog.className = `switch-btn${bot.enabled ? ' on' : ''}`;
         bTog.textContent = bot.enabled ? onTxt : offTxt;
-        bTog.addEventListener('click', async () => {
+        bTog.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
           const r = await window.pateeez.toggleSquadBot(bot.id, !bot.enabled);
           if (r?.squad) {
             currentSquad = r.squad;
@@ -1194,11 +1208,15 @@
         bDel.className = 'note-del';
         bDel.textContent = '×';
         bDel.title = isEn() ? 'Delete profile' : 'Xóa profile';
-        bDel.addEventListener('click', async () => {
+        bDel.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
           const r = await window.pateeez.deleteSquadBot(bot.id);
           if (r?.squad) {
             currentSquad = r.squad;
-            if (editingBotId === bot.id) closeSquadEditor(false);
+            if (editingBotId === bot.id) {
+              const first = (currentSquad.companions || [])[0];
+              if (first) openSquadEditor(first, false);
+            }
             renderSquadBar();
             renderSquadRoster();
           }
@@ -1387,10 +1405,24 @@
           currentConfig.palette = res.bot.palette;
           currentConfig.customColor = res.bot.customColor;
         }
-        closeSquadEditor(false);
+        if (res.bot) {
+          editingBotId = res.bot.id;
+          editingOrigScale = res.bot.scale;
+          editingOrigLook = {
+            avatarForm: res.bot.avatarForm,
+            orbSkin: res.bot.orbSkin,
+            palette: res.bot.palette,
+            customColor: res.bot.customColor,
+          };
+        }
         renderSquadBar();
         renderSquadRoster();
         applyIdentityUI();
+        if (btnSqEdSave) {
+          const orig = btnSqEdSave.textContent;
+          btnSqEdSave.textContent = '✓ Đã lưu';
+          setTimeout(() => { btnSqEdSave.textContent = orig; }, 1100);
+        }
         await refreshHealth();
       }
     });
@@ -2909,9 +2941,9 @@
   function renderNotes(extraDocCount = 0, skillsCount = 0) {
     notesList.innerHTML = '';
     const notes = currentProfile.notes || [];
-    const docTag = extraDocCount > 0 ? ` + ${extraDocCount} doc` : '';
-    const skTag = skillsCount > 0 ? ` · ${skillsCount} skills` : '';
-    if (valMemCount) valMemCount.textContent = `${notes.length}${docTag}${skTag}`;
+    const totalMem = notes.length + (Number(extraDocCount) || 0);
+    const skTag = skillsCount > 0 ? ` · ${skillsCount} sk` : '';
+    if (valMemCount) valMemCount.textContent = `${totalMem}${skTag}`;
     if (!notes.length) {
       notesList.innerHTML = `<div class="note-item" style="color:#94a3b8">${
         isEn()
@@ -2976,30 +3008,47 @@
     engineDot.classList.toggle('off', !st.ready);
     if (st.mode === 'squad') {
       engineText.textContent = st.currentModel || 'Squad';
+      if (stGw) {
+        stGw.textContent = st.currentModel || 'Squad';
+        stGw.className = `conn-badge ${st.ready ? 'ok' : 'warn'}`;
+      }
       return;
     }
     if (st.mode === 'claude_web' || st.mode === 'chatgpt_web') {
-      engineText.textContent = shortModelName(st.currentModel || (st.mode === 'claude_web' ? 'Claude' : 'ChatGPT'));
+      const provLbl = st.mode === 'claude_web' ? 'Claude' : 'ChatGPT';
+      engineText.textContent = shortModelName(st.currentModel || provLbl);
+      if (stGw) {
+        stGw.textContent = st.ready ? `${provLbl} OK` : (isEn() ? 'Sign In' : 'Chưa đăng nhập');
+        stGw.className = `conn-badge ${st.ready ? 'ok' : 'warn'}`;
+      }
       return;
     }
     if (st.mode === 'ollama') {
       engineText.textContent = shortModelName(st.currentModel || 'Ollama');
-      stGw.textContent = st.ready ? 'Ollama Online' : 'Ollama Offline';
-      stGw.className = `conn-badge ${st.ready ? 'ok' : 'warn'}`;
+      if (stGw) {
+        stGw.textContent = st.ready ? 'Ollama OK' : 'Ollama Offline';
+        stGw.className = `conn-badge ${st.ready ? 'ok' : 'warn'}`;
+      }
     } else if (st.mode === 'api') {
       engineText.textContent = shortModelName(st.currentModel || 'API');
-      stGw.textContent = st.ready ? `${(st.provider || 'API').toUpperCase()} OK` : 'Missing Key';
-      stGw.className = `conn-badge ${st.ready ? 'ok' : 'warn'}`;
+      if (stGw) {
+        stGw.textContent = st.ready ? `${(st.provider || 'API').toUpperCase()} OK` : 'Thiếu Key';
+        stGw.className = `conn-badge ${st.ready ? 'ok' : 'warn'}`;
+      }
     } else if (st.ready) {
       const curLabel = cachedModels.currentModel || st.browser?.detectedModel || 'Gemini';
       engineText.textContent = shortModelName(curLabel);
-      stGw.textContent = isEn() ? 'Signed In' : 'Đã đăng nhập';
-      stGw.className = 'conn-badge ok';
+      if (stGw) {
+        stGw.textContent = isEn() ? 'Gemini OK' : 'Đã đăng nhập';
+        stGw.className = 'conn-badge ok';
+      }
       if (!cachedModels.ok) loadAccountModels(false);
     } else {
       engineText.textContent = isEn() ? 'Sign In' : 'Đăng nhập';
-      stGw.textContent = isEn() ? 'Not Signed In' : 'Chưa đăng nhập';
-      stGw.className = 'conn-badge warn';
+      if (stGw) {
+        stGw.textContent = isEn() ? 'Sign In' : 'Chưa đăng nhập';
+        stGw.className = 'conn-badge warn';
+      }
     }
   }
 

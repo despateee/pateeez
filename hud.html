@@ -117,247 +117,244 @@
           <button class="set-tab-btn" data-stab="visual" data-i18n="tabVisual">Hệ thống &amp; Vật lý</button>
         </div>
 
-        <!-- TAB 1: UNIFIED GENERAL & SQUAD (Your Profile · All Bots · Per-Bot Identity/Brain/Form/Size/Position/Live Vision · Shared Memory) -->
+        <!-- TAB 1: MASTER-DETAIL UNIFIED GENERAL & SQUAD (Left: User + Roster + Memory | Right: Selected Bot Inspector) -->
         <div class="stab-pane" id="stab-personal">
-          <!-- User Global Profile (1 compact card, zero duplication!) -->
-          <div class="glass-card">
-            <div class="field-row">
-              <span class="field-label" id="lbl-user-global">Hồ sơ của bạn (dùng chung cho cả đội)</span>
-              <span class="conn-badge" id="st-gw">...</span>
-            </div>
-            <div class="grid-3">
-              <input type="text" class="glass-input" id="inp-user-name" data-i18n-ph="inpUserNamePh" placeholder="Tên của bạn..." value="" />
-              <select class="glass-input" id="inp-prof">
-                <option value="Tổng hợp" data-i18n="profGeneral">Tổng hợp</option>
-                <option value="Kiến trúc sư" data-i18n="profArch">Kiến trúc sư</option>
-                <option value="Lập trình viên" data-i18n="profDev">Lập trình viên</option>
-                <option value="Thiết kế sáng tạo" data-i18n="profCreative">Thiết kế sáng tạo</option>
-                <option value="Văn phòng" data-i18n="profOffice">Văn phòng</option>
-              </select>
-              <div class="clean-switch-inline">
-                <span data-i18n="swAutolaunch">Cùng Win</span>
-                <button class="switch-btn on" id="btn-autolaunch">BẬT</button>
+          <div class="settings-split">
+            <!-- LEFT SIDEBAR: USER GLOBAL + SQUAD ROSTER + MEMORY VAULT -->
+            <aside class="settings-sidebar">
+              <div class="glass-card compact-card">
+                <div class="field-row">
+                  <span class="field-label" id="lbl-user-global">Hồ sơ của bạn</span>
+                  <span class="conn-badge" id="st-gw">...</span>
+                </div>
+                <input type="text" class="glass-input" id="inp-user-name" data-i18n-ph="inpUserNamePh" placeholder="Tên của bạn..." value="" />
+                <select class="glass-input" id="inp-prof">
+                  <option value="Tổng hợp" data-i18n="profGeneral">Tổng hợp</option>
+                  <option value="Kiến trúc sư" data-i18n="profArch">Kiến trúc sư</option>
+                  <option value="Lập trình viên" data-i18n="profDev">Lập trình viên</option>
+                  <option value="Thiết kế sáng tạo" data-i18n="profCreative">Thiết kế sáng tạo</option>
+                  <option value="Văn phòng" data-i18n="profOffice">Văn phòng</option>
+                </select>
+                <div class="clean-switch-inline">
+                  <span data-i18n="swAutolaunch">Bật cùng Win</span>
+                  <button class="switch-btn on" id="btn-autolaunch">BẬT</button>
+                </div>
+              </div>
+
+              <div class="glass-card compact-card roster-card">
+                <div class="field-row">
+                  <span class="field-label" id="lbl-squad-title">✦ Đội ngũ Bot</span>
+                  <button type="button" class="mini-pill-btn accent" id="btn-squad-add">+ Thêm</button>
+                </div>
+                <div class="squad-roster-list" id="squad-roster-list"></div>
+                <div class="tiny-sub hidden" id="squad-warn-msg" style="color:#fcd34d;"></div>
+              </div>
+
+              <details class="fold-card compact-fold">
+                <summary>
+                  <span data-i18n="lblMemoryVault">🧠 Ký ức &amp; Skills</span>
+                  <span class="field-val" id="val-mem-count" style="margin-left:auto;margin-right:6px;">0</span>
+                </summary>
+                <div class="fold-body">
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    <button class="mini-pill-btn" id="btn-open-mem-dir" data-i18n="btnOpenMem">📂 Ký ức</button>
+                    <button class="mini-pill-btn" id="btn-open-skills-dir" data-i18n="btnOpenSkills">🧩 Skills</button>
+                    <button class="mini-pill-btn" id="btn-clear-mem" style="margin-left:auto;opacity:0.8;" data-i18n="btnClearMem">Xóa</button>
+                  </div>
+                  <div class="tiny-sub" id="mem-sub-hint">Bot tự học vào <code>Memory/</code>.</div>
+                  <div class="notes-list" id="notes-list"></div>
+                  <div class="add-note-row">
+                    <input type="text" class="glass-input" id="inp-new-note" data-i18n-ph="addNotePh" placeholder="Ghi nhớ mới..." />
+                    <button class="chip-btn accent" id="btn-add-note" data-i18n="btnAddNote">+</button>
+                  </div>
+                </div>
+              </details>
+            </aside>
+
+            <!-- RIGHT INSPECTOR: ALWAYS-READY SELECTED BOT CONFIGURATION -->
+            <div class="settings-inspector" id="squad-editor">
+              <div class="inspector-hdr">
+                <span class="field-label" id="sq-ed-title">Cấu hình Bot</span>
+                <div style="display:flex;align-items:center;gap:5px;">
+                  <button type="button" class="mini-pill-btn" id="btn-preview-persona" data-i18n="btnPreviewVoice">Thử giọng</button>
+                  <button type="button" class="mini-pill-btn accent" id="btn-sq-ed-save">✓ Lưu</button>
+                </div>
+              </div>
+
+              <div class="inspector-scroll">
+                <!-- 1. Identity, Funny Names & Voice -->
+                <div class="sq-look-box">
+                  <div class="grid-2">
+                    <div class="sq-name-wrap">
+                      <input type="text" class="glass-input" id="sq-ed-name" placeholder="Tên Bot..." />
+                      <button type="button" class="mini-pill-btn" id="btn-sq-funny" title="Gợi ý tên hài hước">🎲</button>
+                    </div>
+                    <select class="glass-input" id="sq-ed-brain">
+                      <option value="gemini_web">Gemini Web (0đ)</option>
+                      <option value="claude_web">Claude Web (claude.ai)</option>
+                      <option value="chatgpt_web">ChatGPT Web (chatgpt.com)</option>
+                      <option value="ollama">Local Ollama (Offline)</option>
+                      <option value="api">Cloud API (SSE)</option>
+                    </select>
+                  </div>
+                  <div class="sq-funny-chips" id="sq-funny-chips"></div>
+                  <div class="pronoun-grid-6" id="set-pronoun-grid"></div>
+                  <div class="grid-3">
+                    <input type="text" class="glass-input" id="sq-ed-self" placeholder="Tự xưng" />
+                    <input type="text" class="glass-input" id="sq-ed-addr" placeholder="Gọi bạn" />
+                    <select class="glass-input" id="sq-ed-persona">
+                      <option value="bua">Bựa duyên</option>
+                      <option value="jarvis">JARVIS</option>
+                      <option value="genz">Tăng động</option>
+                      <option value="chill">Chill dịu</option>
+                      <option value="tsundere">Cộc nhưng thương</option>
+                      <option value="thangthan">Thẳng ruột ngựa</option>
+                    </select>
+                  </div>
+                  <input type="text" class="glass-input" id="sq-ed-note" placeholder="Dặn thêm tính cách / mối quan hệ với các con khác..." />
+                </div>
+
+                <!-- 2. Brain Connection Inline Controls -->
+                <div class="sq-brain-box" id="sq-ed-web-row">
+                  <div class="quick-test-row" id="sq-ed-gemini-actions">
+                    <button type="button" class="chip-btn accent" id="btn-set-login" data-i18n="btnLoginGoogle">Đăng nhập Google</button>
+                    <button type="button" class="chip-btn" id="btn-set-hide" data-i18n="btnHideWeb">Ẩn cửa sổ Web</button>
+                    <button type="button" class="chip-btn" id="btn-set-logout" data-i18n="btnSwitchAcc">Đổi tài khoản</button>
+                  </div>
+                  <div class="grid-2 hidden" id="sq-ed-other-web-actions">
+                    <button type="button" class="chip-btn accent" id="btn-sq-ed-login">🔑 Đăng nhập Web</button>
+                    <button type="button" class="chip-btn" id="btn-sq-ed-hide-web">Ẩn cửa sổ Web</button>
+                  </div>
+                </div>
+
+                <div class="sq-brain-box hidden" id="sq-ed-ollama-row">
+                  <div class="add-note-row">
+                    <input type="text" class="glass-input" id="sq-ed-ollama-url" placeholder="http://127.0.0.1:11434" value="http://127.0.0.1:11434" />
+                    <button type="button" class="chip-btn accent" id="btn-scan-ollama" data-i18n="btnScanLocal">Quét</button>
+                  </div>
+                  <input type="text" class="glass-input" id="sq-ed-ollama-model" placeholder="Model Local (VD: qwen2.5:7b, llama3.2...)" />
+                </div>
+
+                <div class="sq-brain-box hidden" id="sq-ed-api-row">
+                  <div class="grid-2">
+                    <select class="glass-input" id="sq-ed-api-provider">
+                      <option value="gemini">Google Gemini API</option>
+                      <option value="openai">OpenAI (ChatGPT)</option>
+                      <option value="deepseek">DeepSeek (V3/R1)</option>
+                      <option value="openrouter">OpenRouter (Claude/All)</option>
+                      <option value="custom">Custom OpenAI</option>
+                    </select>
+                    <input type="text" class="glass-input" id="sq-ed-api-model" placeholder="Model (VD: gpt-4o-mini)" />
+                  </div>
+                  <div class="grid-2">
+                    <input type="password" class="glass-input" id="sq-ed-key" placeholder="API Key..." />
+                    <input type="text" class="glass-input" id="sq-ed-api-base" placeholder="Base URL (tùy chọn)" />
+                  </div>
+                </div>
+
+                <!-- 3. Per-Bot Orb Morphology (8 Forms), Material, Color & Size -->
+                <div class="sq-look-box">
+                  <div class="field-row">
+                    <span class="micro-lbl" id="lbl-sq-ed-form">✦ Hình thái Quả cầu (8 dạng · xem trực tiếp)</span>
+                    <label class="color-pick-pill">
+                      <input type="color" id="sq-ed-custom-color" value="#7dd3fc" />
+                      <span data-i18n="lblCustomColor">Màu riêng</span>
+                    </label>
+                  </div>
+                  <div class="form-grid-4" id="sq-ed-form-grid">
+                    <button type="button" class="chip-btn sq-form-opt active" data-form="astra" data-i18n="formAstra">Chòm sao</button>
+                    <button type="button" class="chip-btn sq-form-opt" data-form="saturn" data-i18n="formSaturn">Thổ tinh</button>
+                    <button type="button" class="chip-btn sq-form-opt" data-form="prism" data-i18n="formPrism">Pha lê</button>
+                    <button type="button" class="chip-btn sq-form-opt" data-form="atom" data-i18n="formAtom">Nguyên tử</button>
+                    <button type="button" class="chip-btn sq-form-opt" data-form="lotus" data-i18n="formLotus">Hoa sen</button>
+                    <button type="button" class="chip-btn sq-form-opt" data-form="jarvis" data-i18n="formJarvis">Lõi JARVIS</button>
+                    <button type="button" class="chip-btn sq-form-opt" data-form="quantum" data-i18n="formQuantum">Hố đen</button>
+                    <button type="button" class="chip-btn sq-form-opt" data-form="fireflies" data-i18n="formFireflies">Đom đóm</button>
+                  </div>
+                  <div class="grid-3">
+                    <select class="glass-input" id="sq-ed-palette">
+                      <option value="ice">Xanh Băng</option>
+                      <option value="gold">Vàng Hổ Phách</option>
+                      <option value="emerald">Ngọc Lục Bảo</option>
+                      <option value="violet">Tím Tinh Vân</option>
+                      <option value="rose">Hồng Pha Lê</option>
+                      <option value="crimson">Đỏ Ruby</option>
+                      <option value="custom">Tự chọn Hex</option>
+                    </select>
+                    <select class="glass-input" id="sq-ed-skin">
+                      <option value="astra">Skin: Astra</option>
+                      <option value="jarvis">Skin: JARVIS</option>
+                      <option value="prism">Skin: Prism</option>
+                      <option value="nebula">Skin: Nebula</option>
+                      <option value="hextech">Skin: Hextech</option>
+                    </select>
+                    <select class="glass-input" id="sq-ed-talk">
+                      <option value="normal">Nói: Vừa phải</option>
+                      <option value="chatty">Nói: Hay khịa</option>
+                      <option value="quiet">Nói: Khi hỏi</option>
+                    </select>
+                  </div>
+                  <div class="field-row" style="margin-top:2px;">
+                    <span class="micro-lbl" id="lbl-sq-ed-size">Kích thước quả cầu</span>
+                    <div class="sq-size-presets">
+                      <button type="button" class="mini-pill-btn sq-sz-preset" data-sz="70">Bé</button>
+                      <button type="button" class="mini-pill-btn sq-sz-preset" data-sz="100">Vừa</button>
+                      <button type="button" class="mini-pill-btn sq-sz-preset" data-sz="130">Bự</button>
+                      <span class="field-val" id="sq-ed-scale-val">100%</span>
+                    </div>
+                  </div>
+                  <input type="range" id="sq-ed-scale" min="55" max="150" step="1" value="100" />
+                </div>
+
+                <!-- 4. Screen Position Picker (3x3 Mini-Monitor + Pin Here) -->
+                <div class="sq-pos-box">
+                  <div class="field-row">
+                    <span class="micro-lbl" id="lbl-sq-ed-pos">📍 Vị trí đậu trên màn hình</span>
+                    <span class="field-val" id="sq-ed-pos-val">Tự né vùng làm việc</span>
+                  </div>
+                  <div class="sq-pos-layout">
+                    <div class="sq-pos-monitor" id="sq-pos-grid">
+                      <button type="button" class="sq-zone-btn" data-zone="top-left" title="Góc trên trái">↖</button>
+                      <button type="button" class="sq-zone-btn" data-zone="top-center" title="Mép trên giữa">↑</button>
+                      <button type="button" class="sq-zone-btn" data-zone="top-right" title="Góc trên phải">↗</button>
+                      <button type="button" class="sq-zone-btn" data-zone="mid-left" title="Mép trái giữa">←</button>
+                      <button type="button" class="sq-zone-btn active" data-zone="auto" title="Tự né màn hình làm việc">✦</button>
+                      <button type="button" class="sq-zone-btn" data-zone="mid-right" title="Mép phải giữa">→</button>
+                      <button type="button" class="sq-zone-btn" data-zone="bottom-left" title="Góc dưới trái">↙</button>
+                      <button type="button" class="sq-zone-btn" data-zone="bottom-center" title="Mép dưới giữa">↓</button>
+                      <button type="button" class="sq-zone-btn" data-zone="bottom-right" title="Góc dưới phải">↘</button>
+                    </div>
+                    <div class="sq-pos-side">
+                      <div class="tiny-sub" id="sq-pos-hint">Bấm ô để bay tới ngay, hoặc kéo bot trên màn hình rồi bấm Ghim.</div>
+                      <button type="button" class="chip-btn" id="btn-sq-pin-here">📍 Ghim vị trí đang đứng</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 5. Per-Bot Super-Smart Live Vision Setup -->
+                <div class="sq-sv-box">
+                  <div class="field-row">
+                    <span class="micro-lbl" id="lbl-sq-ed-sv">✨ Siêu Thông Minh (Live Vision)</span>
+                    <div style="display:flex;align-items:center;gap:4px;">
+                      <button type="button" class="mini-pill-btn" id="btn-sq-ed-sv-test">👁️ Soi thử</button>
+                      <button type="button" class="switch-btn" id="btn-sq-ed-sv">TẮT</button>
+                    </div>
+                  </div>
+                  <div class="grid-2" id="sq-ed-sv-fields">
+                    <select class="glass-input" id="sq-ed-sv-interval">
+                      <option value="60">Soi mỗi 1 phút</option>
+                      <option value="180" selected>Soi mỗi 3 phút</option>
+                      <option value="300">Soi mỗi 5 phút</option>
+                      <option value="600">Soi mỗi 10 phút</option>
+                      <option value="900">Soi mỗi 15 phút</option>
+                    </select>
+                    <input type="text" class="glass-input" id="sq-ed-sv-model" list="sq-ed-sv-models" placeholder="Model Live Vision (trống = auto)" />
+                    <datalist id="sq-ed-sv-models"></datalist>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-
-          <!-- Integrated Multi-Bot Roster (Primary + Companions unified in one list!) -->
-          <div class="glass-card">
-            <div class="field-row">
-              <span class="field-label" id="lbl-squad-title">✦ Đội ngũ Bot AI (bấm Sửa để chỉnh riêng từng con)</span>
-              <button class="mini-pill-btn accent" id="btn-squad-add">+ Thêm Bot</button>
-            </div>
-            <div class="squad-roster-list" id="squad-roster-list"></div>
-            <div class="tiny-sub hidden" id="squad-warn-msg" style="color:#fcd34d;"></div>
-          </div>
-
-          <!-- Unified Per-Bot Inspector (Edits Primary OR any Companion — ZERO duplicated fields!) -->
-          <div class="glass-card hidden" id="squad-editor">
-            <div class="field-row">
-              <span class="field-label" id="sq-ed-title">Cấu hình Bot</span>
-              <div style="display:flex;align-items:center;gap:5px;">
-                <button type="button" class="mini-pill-btn" id="btn-preview-persona" data-i18n="btnPreviewVoice">Thử giọng</button>
-                <button type="button" class="mini-pill-btn" id="btn-sq-ed-close">Đóng ×</button>
-              </div>
-            </div>
-
-            <!-- 1. Identity, Funny Names & Voice -->
-            <div class="grid-2">
-              <div class="sq-name-wrap">
-                <input type="text" class="glass-input" id="sq-ed-name" placeholder="VD: Cụ Claude, Bé GPT Hay Cãi..." />
-                <button type="button" class="mini-pill-btn" id="btn-sq-funny" title="Gợi ý tên hài hước">🎲</button>
-              </div>
-              <select class="glass-input" id="sq-ed-brain">
-                <option value="gemini_web">Gemini Web (0đ · Tab chung)</option>
-                <option value="claude_web">Claude Web (claude.ai · Tab chung)</option>
-                <option value="chatgpt_web">ChatGPT Web (chatgpt.com · Tab chung)</option>
-                <option value="ollama">Local Ollama / LM Studio (Offline)</option>
-                <option value="api">Cloud API (Gemini / OpenAI / DeepSeek / OpenRouter)</option>
-              </select>
-            </div>
-            <div class="sq-funny-chips" id="sq-funny-chips"></div>
-
-            <div class="pronoun-grid-6" id="set-pronoun-grid"></div>
-            <div class="grid-3">
-              <input type="text" class="glass-input" id="sq-ed-self" placeholder="Tự xưng (tui/tại hạ)" />
-              <input type="text" class="glass-input" id="sq-ed-addr" placeholder="Gọi bạn (bro/sếp)" />
-              <select class="glass-input" id="sq-ed-persona">
-                <option value="bua">Bựa duyên</option>
-                <option value="jarvis">Thâm thúy (JARVIS)</option>
-                <option value="genz">Lanh chanh / Pha trò</option>
-                <option value="chill">Chill dịu</option>
-                <option value="tsundere">Cộc nhưng thương</option>
-                <option value="thangthan">Thẳng ruột ngựa</option>
-              </select>
-            </div>
-            <input type="text" class="glass-input" id="sq-ed-note" placeholder="Dặn thêm tính cách / mối quan hệ với các con khác..." />
-
-            <!-- 2. Brain Connection Inline Controls (dynamically matches selected brain!) -->
-            <div class="sq-brain-box" id="sq-ed-web-row">
-              <div class="quick-test-row" id="sq-ed-gemini-actions">
-                <button type="button" class="chip-btn accent" id="btn-set-login" data-i18n="btnLoginGoogle">Đăng nhập Google</button>
-                <button type="button" class="chip-btn" id="btn-set-hide" data-i18n="btnHideWeb">Ẩn cửa sổ Web</button>
-                <button type="button" class="chip-btn" id="btn-set-logout" data-i18n="btnSwitchAcc">Đổi tài khoản</button>
-              </div>
-              <div class="grid-2 hidden" id="sq-ed-other-web-actions">
-                <button type="button" class="chip-btn accent" id="btn-sq-ed-login">🔑 Đăng nhập Web cho con này</button>
-                <button type="button" class="chip-btn" id="btn-sq-ed-hide-web">Ẩn cửa sổ Web</button>
-              </div>
-            </div>
-
-            <div class="sq-brain-box hidden" id="sq-ed-ollama-row">
-              <div class="add-note-row">
-                <input type="text" class="glass-input" id="sq-ed-ollama-url" placeholder="http://127.0.0.1:11434" value="http://127.0.0.1:11434" />
-                <button type="button" class="chip-btn accent" id="btn-scan-ollama" data-i18n="btnScanLocal">Quét Model</button>
-              </div>
-              <input type="text" class="glass-input" id="sq-ed-ollama-model" placeholder="Model Local (VD: qwen2.5:7b, llama3.2...)" />
-            </div>
-
-            <div class="sq-brain-box hidden" id="sq-ed-api-row">
-              <div class="grid-2">
-                <select class="glass-input" id="sq-ed-api-provider">
-                  <option value="gemini">Google Gemini API (SSE)</option>
-                  <option value="openai">OpenAI (ChatGPT SSE)</option>
-                  <option value="deepseek">DeepSeek (V3 / R1 SSE)</option>
-                  <option value="openrouter">OpenRouter (Claude / All)</option>
-                  <option value="custom">Custom OpenAI-Compatible</option>
-                </select>
-                <input type="text" class="glass-input" id="sq-ed-api-model" placeholder="VD: gemini-2.5-flash / gpt-4o-mini" />
-              </div>
-              <div class="grid-2">
-                <input type="password" class="glass-input" id="sq-ed-key" placeholder="API Key..." />
-                <input type="text" class="glass-input" id="sq-ed-api-base" placeholder="Custom Base URL (tùy chọn)" />
-              </div>
-            </div>
-
-            <!-- 3. Per-Bot Orb Morphology (8 Forms), Light Material, Color & Size (Live Preview!) -->
-            <div class="sq-look-box">
-              <div class="field-row">
-                <span class="micro-lbl" id="lbl-sq-ed-form">✦ Hình thái Quả cầu (8 dạng · xem trực tiếp)</span>
-                <label class="color-pick-pill">
-                  <input type="color" id="sq-ed-custom-color" value="#7dd3fc" />
-                  <span data-i18n="lblCustomColor">Màu riêng</span>
-                </label>
-              </div>
-              <div class="form-grid-4" id="sq-ed-form-grid">
-                <button type="button" class="chip-btn sq-form-opt active" data-form="astra" data-i18n="formAstra">Chòm sao</button>
-                <button type="button" class="chip-btn sq-form-opt" data-form="saturn" data-i18n="formSaturn">Thổ tinh</button>
-                <button type="button" class="chip-btn sq-form-opt" data-form="prism" data-i18n="formPrism">Pha lê</button>
-                <button type="button" class="chip-btn sq-form-opt" data-form="atom" data-i18n="formAtom">Nguyên tử</button>
-                <button type="button" class="chip-btn sq-form-opt" data-form="lotus" data-i18n="formLotus">Hoa sen</button>
-                <button type="button" class="chip-btn sq-form-opt" data-form="jarvis" data-i18n="formJarvis">Lõi JARVIS</button>
-                <button type="button" class="chip-btn sq-form-opt" data-form="quantum" data-i18n="formQuantum">Hố đen</button>
-                <button type="button" class="chip-btn sq-form-opt" data-form="fireflies" data-i18n="formFireflies">Đom đóm</button>
-              </div>
-              <div class="grid-3">
-                <select class="glass-input" id="sq-ed-palette">
-                  <option value="ice">Màu: Xanh Băng</option>
-                  <option value="gold">Màu: Vàng Hổ Phách</option>
-                  <option value="emerald">Màu: Ngọc Lục Bảo</option>
-                  <option value="violet">Màu: Tím Tinh Vân</option>
-                  <option value="rose">Màu: Hồng Pha Lê</option>
-                  <option value="crimson">Màu: Đỏ Ruby</option>
-                  <option value="custom">Màu: Tự chọn Hex</option>
-                </select>
-                <select class="glass-input" id="sq-ed-skin">
-                  <option value="astra">Ánh sáng: Astra</option>
-                  <option value="jarvis">Ánh sáng: JARVIS</option>
-                  <option value="prism">Ánh sáng: Prism</option>
-                  <option value="nebula">Ánh sáng: Nebula</option>
-                  <option value="hextech">Ánh sáng: Hextech</option>
-                </select>
-                <select class="glass-input" id="sq-ed-talk">
-                  <option value="normal">Tương tác: Vừa phải</option>
-                  <option value="chatty">Tương tác: Hay cà khịa</option>
-                  <option value="quiet">Tương tác: Chỉ khi hỏi</option>
-                </select>
-              </div>
-            </div>
-
-            <!-- Per-Bot Orb Size Control (55% - 150% Live Resize!) -->
-            <div class="sq-size-box">
-              <div class="field-row">
-                <span class="micro-lbl" id="lbl-sq-ed-size">Kích thước quả cầu con này</span>
-                <div class="sq-size-presets">
-                  <button type="button" class="mini-pill-btn sq-sz-preset" data-sz="70">Bé</button>
-                  <button type="button" class="mini-pill-btn sq-sz-preset" data-sz="100">Vừa</button>
-                  <button type="button" class="mini-pill-btn sq-sz-preset" data-sz="130">Bự</button>
-                  <span class="field-val" id="sq-ed-scale-val">100%</span>
-                </div>
-              </div>
-              <input type="range" id="sq-ed-scale" min="55" max="150" step="1" value="100" />
-            </div>
-
-            <!-- Per-Bot Screen Position Picker (3x3 Interactive Mini-Monitor + Pin Dragged Spot) -->
-            <div class="sq-pos-box">
-              <div class="field-row">
-                <span class="micro-lbl" id="lbl-sq-ed-pos">📍 Vị trí đậu trên màn hình</span>
-                <span class="field-val" id="sq-ed-pos-val">Tự né vùng làm việc</span>
-              </div>
-              <div class="sq-pos-layout">
-                <div class="sq-pos-monitor" id="sq-pos-grid">
-                  <button type="button" class="sq-zone-btn" data-zone="top-left" title="Góc trên trái">↖</button>
-                  <button type="button" class="sq-zone-btn" data-zone="top-center" title="Mép trên giữa">↑</button>
-                  <button type="button" class="sq-zone-btn" data-zone="top-right" title="Góc trên phải">↗</button>
-                  <button type="button" class="sq-zone-btn" data-zone="mid-left" title="Mép trái giữa">←</button>
-                  <button type="button" class="sq-zone-btn active" data-zone="auto" title="Tự né màn hình làm việc">✦</button>
-                  <button type="button" class="sq-zone-btn" data-zone="mid-right" title="Mép phải giữa">→</button>
-                  <button type="button" class="sq-zone-btn" data-zone="bottom-left" title="Góc dưới trái">↙</button>
-                  <button type="button" class="sq-zone-btn" data-zone="bottom-center" title="Mép dưới giữa">↓</button>
-                  <button type="button" class="sq-zone-btn" data-zone="bottom-right" title="Góc dưới phải">↘</button>
-                </div>
-                <div class="sq-pos-side">
-                  <div class="tiny-sub" id="sq-pos-hint">Bấm góc để bay tới ngay, hoặc kéo con bot trên màn hình rồi bấm Ghim.</div>
-                  <button type="button" class="chip-btn" id="btn-sq-pin-here">📍 Ghim vị trí đang đứng</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Per-Bot Super-Smart Live Vision Setup -->
-            <div class="sq-sv-box">
-              <div class="field-row">
-                <span class="micro-lbl" id="lbl-sq-ed-sv">✨ Chế độ Siêu Thông Minh (Live Vision) của con này</span>
-                <div style="display:flex;align-items:center;gap:4px;">
-                  <button type="button" class="mini-pill-btn" id="btn-sq-ed-sv-test">👁️ Soi thử</button>
-                  <button type="button" class="switch-btn" id="btn-sq-ed-sv">TẮT</button>
-                </div>
-              </div>
-              <div class="grid-2" id="sq-ed-sv-fields">
-                <select class="glass-input" id="sq-ed-sv-interval">
-                  <option value="60">Soi mỗi 1 phút</option>
-                  <option value="180" selected>Soi mỗi 3 phút</option>
-                  <option value="300">Soi mỗi 5 phút</option>
-                  <option value="600">Soi mỗi 10 phút</option>
-                  <option value="900">Soi mỗi 15 phút</option>
-                </select>
-                <input type="text" class="glass-input" id="sq-ed-sv-model" list="sq-ed-sv-models" placeholder="Model Live Vision (trống = auto)" />
-                <datalist id="sq-ed-sv-models"></datalist>
-              </div>
-            </div>
-
-            <button type="button" class="chip-btn accent" id="btn-sq-ed-save" style="width:100%;">✓ Lưu thay đổi Bot</button>
-          </div>
-
-          <!-- Shared Squad Memory & Skills Vault -->
-          <details class="fold-card">
-            <summary>
-              <span data-i18n="lblMemoryVault">Kho Ký Ức &amp; Kỹ Năng chung (Memory/ &amp; Skills/)</span>
-              <span class="field-val" id="val-mem-count" style="margin-left:auto;margin-right:8px;">0</span>
-            </summary>
-            <div class="fold-body">
-              <div style="display:flex;gap:5px;">
-                <button class="mini-pill-btn" id="btn-open-mem-dir" data-i18n="btnOpenMem">📂 Ký ức</button>
-                <button class="mini-pill-btn" id="btn-open-skills-dir" data-i18n="btnOpenSkills">🧩 Skills</button>
-                <button class="mini-pill-btn" id="btn-clear-mem" style="margin-left:auto;opacity:0.8;" data-i18n="btnClearMem">Xóa hết</button>
-              </div>
-              <div class="tiny-sub" id="mem-sub-hint">Bot tự học vào <code>Memory/</code>. Thả <code>.md</code> vào <code>Skills/</code> để thêm lệnh.</div>
-              <div class="notes-list" id="notes-list"></div>
-              <div class="add-note-row">
-                <input type="text" class="glass-input" id="inp-new-note" data-i18n-ph="addNotePh" placeholder="Ghi nhanh điều muốn cả đội nhớ..." />
-                <button class="chip-btn accent" id="btn-add-note" data-i18n="btnAddNote">Thêm</button>
-              </div>
-            </div>
-          </details>
         </div>
 
         <!-- TAB 2: ROUTINES, WORK HOURS, GREETINGS & BREAK TIMERS -->

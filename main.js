@@ -101,12 +101,12 @@ const ORB_MEDIA_H = 420;
 const TOAST_W = 478;
 const TOAST_H = 268;
 const HUD_W_BAR = 568;
-const HUD_W_EXPAND = 640;
+const HUD_W_EXPAND = 684;
 const HUD_H_BAR = 64;
 const HUD_H_BAR_CTX = 114;
 const HUD_H_MODEL = 278;
 const HUD_H_MODEL_CTX = 328;
-const HUD_H_EXPAND = 516;
+const HUD_H_EXPAND = 540;
 let currentHudMode = 'bar'; // 'bar' | 'bar_ctx' | 'model' | 'model_ctx' | 'expand'
 
 let USER_DATA = '';
@@ -2936,7 +2936,13 @@ function applyHudBounds(mode = currentHudMode) {
   if (!hudWin || hudWin.isDestroyed()) return;
   lastHudResizeAt = Date.now();
   const b = computeBottomCenterHudBounds(currentHudMode);
-  hudWin.setBounds(b, false);
+  try {
+    hudWin.setMinimumSize(1, 1);
+    hudWin.setBounds(b, false);
+    hudWin.setContentSize(b.width, b.height, false);
+  } catch (_) {
+    try { hudWin.setBounds(b, false); } catch (__) {}
+  }
 }
 
 function captureDipBackdrop(dipRect, maxW = 240) {
