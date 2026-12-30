@@ -14,6 +14,8 @@ user_profile.json
 user_memory.json
 chat_sessions.json
 ai_news_cache.json
+game_history.json
+.ptz_state.json
 hotkeys.json
 .env
 .env.*

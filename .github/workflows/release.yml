@@ -31,7 +31,11 @@ jobs:
           node --check main.js
           node --check preload.js
           node --check i18n.js
+          node --check orb_gl.js
           node --check orb.js
+          node --check life_engine.js
+          node --check smart_core.js
+          node --check game_coach.js
           node --check hud.js
           node --check actions_engine.js
           node --check proactive_engine.js
