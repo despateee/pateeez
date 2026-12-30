@@ -81,7 +81,7 @@ function getIdentity(profile = {}) {
 function buildPersonaSystemPrompt(
   profile = {},
   extraNotes = [],
-  { bubbleReply = false, activeApp = '', gameContext = '', voiceInput = false, extraVaultDocs = '', sessionContext = '' } = {}
+  { bubbleReply = false, activeApp = '', gameContext = '', voiceInput = false, extraVaultDocs = '', sessionContext = '', soulHint = '' } = {}
 ) {
   const id = getIdentity(profile);
   const isEn = id.lang === 'en';
@@ -109,12 +109,13 @@ function buildPersonaSystemPrompt(
     const gamePart = gameContext ? ` Live gaming status detected on my PC right now: ${gameContext}.` : '';
     const sessPart = sessionContext ? ` Recent conversation context in this session: ${sessionContext}.` : '';
     const timerHint = voiceInput ? ' If I ask to set a timer/reminder for N minutes, append [TIMER:N:label] at the end.' : '';
+    const soulPart = soulHint ? String(soulHint) : '';
     const autoMemHint =
       ' If you learn one new long-term personal fact, project name, or preference about me not yet in memory, append [[REMEMBER: short summary under 14 words]] at the very end (omit if nothing new).';
 
     return (
       `Act as my desktop AI companion named ${id.botName}, speaking natural English in the ${styleEn[pKey] || styleEn.bua} persona. ` +
-      `Refer to yourself as "${id.selfRef}" and call me "${id.userCall}"${namePart}.${rolePart}${appPart}${gamePart}${extraPart}${memPart}${docPart}${sessPart}${lenPart}${timerHint}${autoMemHint} ` +
+      `Refer to yourself as "${id.selfRef}" and call me "${id.userCall}"${namePart}.${rolePart}${appPart}${gamePart}${extraPart}${memPart}${docPart}${sessPart}${soulPart}${lenPart}${timerHint}${autoMemHint} ` +
       `Answer the request below directly without repeating these instructions.\n\n`
     );
   }
@@ -140,12 +141,13 @@ function buildPersonaSystemPrompt(
   const timerHint = voiceInput
     ? ' Nếu mình nhờ hẹn giờ hay nhắc việc sau N phút, hãy ghi thêm [TIMER:N:nội dung] ở cuối câu.'
     : '';
+  const soulPart = soulHint ? String(soulHint) : '';
   const autoMemHint =
     ' Nếu qua tin nhắn hoặc ảnh màn hình này bạn nhận ra 1 thông tin cá nhân/dự án/thói quen/sở thích mới của mình đáng nhớ lâu dài (chưa có trong ký ức trên), ở cuối câu trả lời hãy ghi thêm [[NHỚ: tóm tắt ngắn dưới 14 từ]] (nếu không có gì mới thì không ghi).';
 
   return (
     `Hãy đóng vai trợ lý tên ${id.botName}, nói chuyện bằng tiếng Việt theo ${styleVoiceMap[pKey] || styleVoiceMap.bua}. ` +
-    `Bạn tự xưng "${id.selfRef}" và gọi mình là "${id.userCall}"${namePart}.${rolePart}${appPart}${gamePart}${extraPart}${memPart}${docPart}${sessPart}${lenPart}${timerHint}${autoMemHint} ` +
+    `Bạn tự xưng "${id.selfRef}" và gọi mình là "${id.userCall}"${namePart}.${rolePart}${appPart}${gamePart}${extraPart}${memPart}${docPart}${sessPart}${soulPart}${lenPart}${timerHint}${autoMemHint} ` +
     `Trả lời thẳng vào yêu cầu bên dưới, không cần lặp lại hướng dẫn này.\n\n`
   );
 }
@@ -243,13 +245,14 @@ function getQuickGreetingReply(rawText, profile = {}) {
 }
 
 class ProactiveEngine {
-  constructor({ profilePath, defaultLocale = '', getActiveAppHint, onProactiveMessage, aiNews, askQuickLine }) {
+  constructor({ profilePath, defaultLocale = '', getActiveAppHint, onProactiveMessage, aiNews, askQuickLine, getSilentSeeds }) {
     this.profilePath = profilePath || path.join(__dirname, 'user_profile.json');
     this.defaultLocale = defaultLocale;
     this.getActiveAppHint = getActiveAppHint;
     this.onProactiveMessage = onProactiveMessage;
     this.aiNews = aiNews || null;
     this.askQuickLine = askQuickLine || null;
+    this.getSilentSeeds = typeof getSilentSeeds === 'function' ? getSilentSeeds : null;
     this.profile = this.loadProfile();
 
     this.activeSinceMs = Date.now();
@@ -314,6 +317,7 @@ class ProactiveEngine {
       thresholds: { eyeBreakMin: 50, moveBreakMin: 120, idleResetMin: 5 },
       habits: { dismissedHours: [], frequentApps: {}, appMinutes: {}, totalSessions: 0, lastSeenDate: '' },
       notes: [],
+      customReminders: [],
     };
     if (!loaded) return base;
     const persona = PERSONA_META[loaded.persona] ? loaded.persona : base.persona;
@@ -333,6 +337,7 @@ class ProactiveEngine {
       thresholds: { ...base.thresholds, ...(loaded.thresholds || {}) },
       habits: { ...base.habits, ...(loaded.habits || {}) },
       notes: Array.isArray(loaded.notes) ? loaded.notes : [],
+      customReminders: Array.isArray(loaded.customReminders) ? loaded.customReminders : [],
     };
   }
 
@@ -695,6 +700,10 @@ class ProactiveEngine {
       if (hr >= 14 && hr <= 16) {
         baseEn.push({ id: 'e_aft', badge: `${botUpper} · AFTERNOON`, state: 'coffee', fallback: `Afternoon slump window, ${userCall} — cold water or a 60s stretch works better than doomscrolling!` });
       }
+      if (this.getSilentSeeds) {
+        const extra = this.getSilentSeeds(botUpper) || [];
+        if (extra.length) baseEn.push(...extra);
+      }
       return baseEn;
     }
 
@@ -805,6 +814,10 @@ class ProactiveEngine {
         state: 'smile',
         fallback: `Dạo này thấy ${userCall} gắn bó với **${topHabit}** nhiều nhất luôn đó — tiến độ mấy dự án dạo này ổn áp không ${userCall}?`,
       });
+    }
+    if (this.getSilentSeeds) {
+      const extra = this.getSilentSeeds(botUpper) || [];
+      if (extra.length) pool.push(...extra);
     }
     return pool;
   }

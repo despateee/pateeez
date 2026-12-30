@@ -51,6 +51,11 @@ const {
   LOL_LOBBY_SHAPES,
 } = require('./game_coach');
 const { LifeEngine } = require('./life_engine');
+const {
+  NaturalReminderEngine,
+  SuperSmartVisionEngine,
+  SilentCompanionEvolution,
+} = require('./smart_core');
 
 // Prevent multiple instances
 const gotLock = app.requestSingleInstanceLock();
@@ -134,6 +139,10 @@ let memoryVault = null;
 let skillsVault = null;
 let gameCoach = null;
 let life = null;
+let reminderEngine = null;
+let smartVision = null;
+let companionCore = null;
+let cachedForegroundTitle = '';
 
 let isInGame = false;
 let activeGameSession = null;
@@ -310,6 +319,10 @@ function appendTurnToActiveSession(userText, botReply, state = 'smile', previewD
     ? images.filter((im) => im && im.filePath).map((im) => ({ filePath: im.filePath, alt: im.alt || 'AI Image' }))
     : [];
   sess.messages.push({ role: 'bot', text: botReply, state, images: savedImgs, at: Date.now() });
+  if (companionCore) {
+    companionCore.observeTurn('user', userText, { activeApp: cachedForegroundApp, gameContext: cachedGameContext });
+    companionCore.observeTurn('bot', botReply, { activeApp: cachedForegroundApp, gameContext: cachedGameContext });
+  }
   if (sess.messages.length > 80) sess.messages = sess.messages.slice(-80);
   sess.updatedAt = Date.now();
   data.sessions = [sess, ...data.sessions.filter((s) => s.id !== sess.id)];
@@ -468,6 +481,9 @@ function loadConfig() {
     autoSpeak: false,
     zenFullscreen: true,
     gameCoachEnabled: true,
+    smartVisionEnabled: false,
+    smartVisionIntervalSec: 180,
+    smartVisionModel: '',
     glassOpacity: 78,
     orbScale: 1.0,
     scatterStrength: 1.0,
@@ -1121,9 +1137,10 @@ async function askGeminiBrain(
   }
 
   const activeApp = await detectActiveWorkApp();
+  const soulHint = companionCore ? companionCore.getSilentPromptBlock(lang) : '';
   const personaPrefix = isImageRequest
     ? ''
-    : buildPersonaSystemPrompt(prof, memNotes, { bubbleReply, activeApp, gameContext: cachedGameContext, voiceInput, extraVaultDocs, sessionContext });
+    : buildPersonaSystemPrompt(prof, memNotes, { bubbleReply, activeApp, gameContext: cachedGameContext, voiceInput, extraVaultDocs, sessionContext, soulHint });
 
   if (life) {
     life.onAiStart(autoLook ? 'vision' : isImageRequest ? 'image' : isCalcRequest ? 'calc' : 'chat');
@@ -1297,14 +1314,275 @@ async function askGeminiBrain(
   };
 }
 
+async function askBackgroundBrain(prompt, { attachments = [], modelOverride = '', timeoutMs = 42000 } = {}) {
+  const cfg = loadConfig();
+  const mode = getEffectiveBrainMode(cfg);
+  const attach = Array.isArray(attachments) ? attachments.filter((p) => p && fs.existsSync(p)) : [];
+  const screenObj = attach.length ? { filePath: attach[0] } : null;
+
+  try {
+    if (mode === 'ollama') {
+      const reply = await askLocalOllamaStream({
+        baseUrl: cfg.ollamaUrl || 'http://127.0.0.1:11434',
+        modelId: modelOverride || cfg.ollamaModel || '',
+        systemPrefix: '',
+        userText: prompt,
+        screenObj,
+        attachments: attach,
+      });
+      return { ok: Boolean(reply), reply };
+    }
+    if (mode === 'api') {
+      const prov = cfg.apiProvider || 'gemini';
+      if (prov === 'gemini') {
+        const key = String(cfg.geminiApiKey || '').trim();
+        if (!key) return { ok: false, error: 'Missing API Key' };
+        const reply = await askGeminiApiStream(key, '', prompt, screenObj, attach, modelOverride || cfg.apiModel || 'gemini-2.5-flash');
+        return { ok: Boolean(reply), reply };
+      }
+      const key = String(cfg.openaiApiKey || cfg.geminiApiKey || '').trim();
+      if (!key && !cfg.apiBaseUrl) return { ok: false, error: 'Missing API Key' };
+      const endpoint = resolveOpenAiEndpoint(prov, cfg.apiBaseUrl);
+      const defModel = prov === 'deepseek' ? 'deepseek-chat' : prov === 'openrouter' ? 'openai/gpt-4o-mini' : 'gpt-4o-mini';
+      const reply = await askOpenAiCompatStream({
+        endpoint,
+        apiKey: key,
+        modelId: modelOverride || cfg.apiModel || defModel,
+        systemPrefix: '',
+        userText: prompt,
+        screenObj,
+        attachments: attach,
+      });
+      return { ok: Boolean(reply), reply };
+    }
+    if (geminiBrowser) {
+      const st = await geminiBrowser.status().catch(() => ({ ready: false }));
+      if (!st?.ready && !fs.existsSync(path.join(GEMINI_PROFILE_DIR, 'Default'))) {
+        return { ok: false, needLogin: true };
+      }
+      return await geminiBrowser.sendAmbient(prompt, {
+        attachments: attach,
+        modelName: modelOverride || '',
+        timeoutMs,
+      });
+    }
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+  return { ok: false };
+}
+
 async function askQuickProactiveLine(prompt) {
   const cfg = loadConfig();
   const mode = getEffectiveBrainMode(cfg);
   if (mode === 'api' && cfg.apiProvider === 'gemini' && cfg.geminiApiKey && cfg.geminiApiKey.trim().length > 12) {
-    const out = await askGeminiApiStream(cfg.geminiApiKey.trim(), '', prompt, null, [], cfg.apiModel || 'gemini-2.5-flash');
+    const out = await askGeminiApiStream(cfg.geminiApiKey.trim(), '', prompt, null, [], cfg.smartVisionModel || cfg.apiModel || 'gemini-2.5-flash');
     return out.split('\n')[0].replace(/^["'“”]+|["'“”]+$/g, '').trim();
   }
   return '';
+}
+
+function addOrUpdateCustomReminder(remInput) {
+  if (!proactive || !reminderEngine) return null;
+  const prof = proactive.loadProfile();
+  const list = reminderEngine.sanitizeList(prof.customReminders || []);
+  const item = {
+    id: String(remInput.id || `rem_${Date.now()}_${Math.floor(Math.random() * 999)}`),
+    text: String(remInput.text || '').trim().slice(0, 120),
+    mode: ['daily', 'interval', 'once'].includes(remInput.mode) ? remInput.mode : 'daily',
+    time: /^\d{1,2}:\d{2}$/.test(String(remInput.time || '')) ? String(remInput.time) : '09:00',
+    intervalMin: clamp(Number(remInput.intervalMin || 60), 5, 720),
+    enabled: remInput.enabled !== false,
+    lastFiredAt: remInput.mode === 'interval' ? Date.now() : Number(remInput.lastFiredAt || 0),
+    lastFiredDate: String(remInput.lastFiredDate || ''),
+  };
+  if (!item.text) return null;
+  const idx = list.findIndex((x) => x.id === item.id);
+  if (idx >= 0) list[idx] = item;
+  else list.unshift(item);
+  prof.customReminders = list.slice(0, 30);
+  proactive.profile = prof;
+  proactive.saveProfile();
+  return { item, list: prof.customReminders };
+}
+
+async function fireNaturalReminder(rem, { manualTest = false } = {}) {
+  if (!proactive || !reminderEngine || !rem) return { ok: false };
+  const prof = proactive.loadProfile();
+  const id = getIdentity(prof);
+  const cfg = loadConfig();
+  const soulHint = companionCore ? companionCore.getSilentPromptBlock(id.lang) : '';
+
+  const askAiFn = !isBusyThinking
+    ? async (prompt) => {
+        const res = await askBackgroundBrain(prompt, {
+          modelOverride: cfg.smartVisionModel || '',
+          timeoutMs: 22000,
+        });
+        return res?.ok ? res.reply : '';
+      }
+    : null;
+
+  const composed = await reminderEngine.composeNaturalReminder(rem, prof, {
+    askAiFn,
+    soulHint,
+    activeApp: cachedForegroundApp,
+  });
+  if (life) {
+    life.playSequence(
+      [
+        { shape: composed.state || 'wink', ms: 5800, burst: true, stage: 'awake' },
+        { shape: 'smile', ms: 2000, stage: 'awake' },
+      ],
+      { priority: 4, tag: 'custom_reminder' }
+    );
+  } else {
+    sendOrbState(composed.state || 'wink', { durationMs: 7500, burst: true });
+  }
+  sendOrbSfx('summon');
+  showWhisperToast({
+    text: composed.text,
+    state: composed.state || 'wink',
+    badge: `${id.botUpper} · ${id.lang === 'en' ? 'REMINDER' : 'NHẮC VIỆC'}`,
+    proactiveFlag: true,
+    compact: true,
+    speakNow: Boolean(cfg.autoSpeak) || manualTest,
+    dockSideEdge: true,
+    allowOverBar: true,
+    durationMs: 14000,
+    approachCursor: false,
+  });
+  return { ok: true, text: composed.text, state: composed.state, viaAi: composed.viaAi };
+}
+
+async function runSuperSmartObservation({ manual = false } = {}) {
+  if (!smartVision || !proactive || smartVision.busy) return { ok: false, skipped: true };
+  const cfg = loadConfig();
+  if (!manual) {
+    if (!cfg.smartVisionEnabled) return { ok: false, skipped: true };
+    if (isBusyThinking || isInGame || isHudOpen || isDragging || orbMediaOpen || isZenActive || isToastVisible) {
+      return { ok: false, skipped: true };
+    }
+    const idleMs = Date.now() - (proactive.lastActivityMs || Date.now());
+    if (idleMs > 3 * 60000 || Date.now() < (proactive.snoozeUntilMs || 0)) {
+      return { ok: false, skipped: true };
+    }
+  }
+
+  smartVision.busy = true;
+  try {
+    const shot = await captureScreenJpeg(1024, 576, false);
+    if (!shot?.filePath) return { ok: false, error: 'capture_failed' };
+
+    const ctxKey = `${cachedForegroundApp}|${String(cachedForegroundTitle || '').slice(0, 60)}`;
+    const delta = smartVision.hasScreenChanged(shot.base64, ctxKey);
+    if (!manual && !delta.changed) {
+      smartVision.lastRunAt = Date.now();
+      return { ok: false, skipped: true, reason: 'unchanged' };
+    }
+
+    if (manual && life) {
+      life.playSequence([{ shape: 'scanning', hold: true, burst: true, stage: 'busy', holdPriority: 4 }], { priority: 4, tag: 'smart_scan' });
+    }
+
+    const prof = proactive.loadProfile();
+    const id = getIdentity(prof);
+    const soulHint = companionCore ? companionCore.getSilentPromptBlock(id.lang) : '';
+    const prompt = smartVision.buildObservePrompt({
+      profile: prof,
+      activeApp: cachedForegroundApp,
+      windowTitle: cachedForegroundTitle,
+      gameContext: cachedGameContext,
+      soulHint,
+    });
+
+    const res = await askBackgroundBrain(prompt, {
+      attachments: [shot.filePath],
+      modelOverride: String(cfg.smartVisionModel || '').trim(),
+      timeoutMs: 48000,
+    });
+
+    if (!res?.ok || !res.reply) {
+      if (manual) {
+        if (life) life.onAiComplete('alert', { ok: false });
+        showWhisperToast({
+          text: id.lang === 'en'
+            ? 'Super-Smart Vision could not reach your AI model right now. Check your Brain / Model selection in Settings!'
+            : 'Chế độ Siêu Thông Minh chưa kết nối được với Model AI đã chọn. Bạn kiểm tra lại Bộ não / Model trong Cài đặt nhé!',
+          state: 'alert',
+          badge: `${id.botUpper} · LIVE`,
+          compact: true,
+          dockSideEdge: true,
+          allowOverBar: true,
+          durationMs: 7500,
+        });
+      }
+      return { ok: false, error: res?.error || 'no_reply' };
+    }
+
+    const parsed = smartVision.parseResponse(res.reply, cachedForegroundApp);
+    smartVision.markObserved(delta.fp, parsed.say);
+
+    if (life) {
+      life.playSequence(
+        [
+          { shape: parsed.mood, ms: 6800, burst: true, stage: 'curious' },
+          { shape: 'peek_cursor', ms: 2600, stage: 'curious' },
+        ],
+        { priority: 4, tag: 'smart_vision' }
+      );
+    } else {
+      sendOrbState(parsed.mood, { durationMs: 7500, burst: true });
+    }
+
+    if (parsed.say && !isInGame) {
+      sendOrbSfx('summon');
+      showWhisperToast({
+        text: parsed.say,
+        state: parsed.mood,
+        badge: `${id.botUpper} · LIVE`,
+        proactiveFlag: true,
+        compact: true,
+        speakNow: Boolean(cfg.autoSpeak),
+        dockSideEdge: true,
+        allowOverBar: true,
+        durationMs: 14000,
+        approachCursor: false,
+      });
+    }
+    return { ok: true, mood: parsed.mood, say: parsed.say };
+  } finally {
+    smartVision.busy = false;
+  }
+}
+
+// 100% Hidden periodic background companion reflection (ZERO UI / ZERO orb / ZERO toast!)
+async function runSilentCompanionReflection() {
+  if (!companionCore || !proactive || companionCore.reflectBusy) return;
+  if (isBusyThinking || isInGame || !companionCore.shouldReflect(Date.now())) return;
+  companionCore.reflectBusy = true;
+  try {
+    const prof = proactive.loadProfile();
+    const prompt = companionCore.buildReflectionPrompt({
+      profile: prof,
+      existingNotes: prof.notes || [],
+    });
+    const cfg = loadConfig();
+    const res = await askBackgroundBrain(prompt, {
+      modelOverride: String(cfg.smartVisionModel || '').trim(),
+      timeoutMs: 42000,
+    }).catch(() => ({ ok: false }));
+    const out = companionCore.applyEvolutionPatch(res?.ok ? res.reply : '', prof.notes || []);
+    if (out.updatedNotes && out.updatedNotes.length) {
+      proactive.profile.notes = out.updatedNotes;
+      proactive.saveProfile();
+      if (memoryVault) memoryVault.writeMarkdown(out.updatedNotes, prof.lang);
+    }
+  } catch (_) {
+    // Strictly silent on any background error
+  } finally {
+    companionCore.reflectBusy = false;
+  }
 }
 
 // =========================================================================
@@ -2820,6 +3098,69 @@ ipcMain.handle('hud:toggle-zen', () => {
   return { ok: true, zen: isZenActive };
 });
 
+ipcMain.handle('hud:reminder-save', (_e, payload) => {
+  if (!proactive || !reminderEngine) return { ok: false, list: [] };
+  const prof = proactive.loadProfile();
+  let list = reminderEngine.sanitizeList(prof.customReminders || []);
+  const action = String(payload?.action || 'add');
+  if (action === 'delete') {
+    list = list.filter((x) => x.id !== payload.id);
+    prof.customReminders = list;
+    proactive.profile = prof;
+    proactive.saveProfile();
+    return { ok: true, list };
+  }
+  if (action === 'toggle') {
+    list = list.map((x) => (x.id === payload.id ? { ...x, enabled: !x.enabled, lastFiredAt: !x.enabled && x.mode === 'interval' ? Date.now() : x.lastFiredAt } : x));
+    prof.customReminders = list;
+    proactive.profile = prof;
+    proactive.saveProfile();
+    return { ok: true, list };
+  }
+  const saved = addOrUpdateCustomReminder(payload || {});
+  return { ok: Boolean(saved), list: saved ? saved.list : list };
+});
+
+ipcMain.handle('hud:reminder-test', async (_e, id) => {
+  if (!proactive || !reminderEngine) return { ok: false };
+  const prof = proactive.loadProfile();
+  const list = reminderEngine.sanitizeList(prof.customReminders || []);
+  const target = list.find((x) => x.id === id);
+  if (!target) return { ok: false };
+  closeHud();
+  return await fireNaturalReminder(target, { manualTest: true });
+});
+
+ipcMain.handle('hud:smart-vision-now', async () => {
+  closeHud();
+  await new Promise((r) => setTimeout(r, 220));
+  return await runSuperSmartObservation({ manual: true });
+});
+
+ipcMain.handle('hud:toggle-smart-vision', () => {
+  const cfg = loadConfig();
+  const next = { ...cfg, smartVisionEnabled: !Boolean(cfg.smartVisionEnabled) };
+  writeJsonSafe(CONFIG_PATH, next);
+  const id = getIdentity(proactive ? proactive.loadProfile() : {});
+  const isEn = id.lang === 'en';
+  showWhisperToast({
+    text: next.smartVisionEnabled
+      ? isEn
+        ? `👁️ **Super-Smart Live Vision ON** (every ${Math.round((next.smartVisionIntervalSec || 180) / 60)}m). I'll glance at your screen and react naturally!`
+        : `👁️ Đã **BẬT Chế độ Siêu Thông Minh** (mỗi ${Math.round((next.smartVisionIntervalSec || 180) / 60)} phút) — ${id.selfRef} sẽ tự quan sát màn hình và trò chuyện cùng ${id.userCall}!`
+      : isEn
+      ? `Super-Smart Live Vision turned **OFF**.`
+      : `Đã **TẮT Chế độ Siêu Thông Minh**.`,
+    state: next.smartVisionEnabled ? 'scanning' : 'wink',
+    badge: `${id.botUpper} · LIVE`,
+    compact: true,
+    dockSideEdge: true,
+    allowOverBar: true,
+    durationMs: 5500,
+  });
+  return { ok: true, enabled: next.smartVisionEnabled };
+});
+
 ipcMain.handle('hud:check-update', async () => {
   const curVer = app.getVersion();
   try {
@@ -3848,6 +4189,9 @@ app.whenReady().then(async () => {
 
   aiNews = new AiNewsEngine(NEWS_CACHE_PATH);
   gameCoach = new GameCoachManager({ historyPath: GAME_HISTORY_PATH });
+  reminderEngine = new NaturalReminderEngine();
+  smartVision = new SuperSmartVisionEngine();
+  companionCore = new SilentCompanionEvolution(path.join(USER_DATA, '.ptz_state.json'));
   life = new LifeEngine({
     onShape: (shape, opts) => {
       isSleeping = shape === 'sleepy' || shape === 'moon';
@@ -3872,6 +4216,7 @@ app.whenReady().then(async () => {
     getActiveAppHint: detectActiveWorkApp,
     aiNews,
     askQuickLine: askQuickProactiveLine,
+    getSilentSeeds: (botUpper) => (companionCore ? companionCore.getSilentBanterSeeds(botUpper) : []),
     onProactiveMessage: (msg) => {
       if ((isZenActive || isInGame) && !isHudOpen) return;
       // Only trigger mouse-tug break on genuine 2-hour stretch (not regular reminders or chatter)
@@ -3942,6 +4287,7 @@ app.whenReady().then(async () => {
     getMemory: () => loadMemory(),
     saveMemory: (m) => writeJsonSafe(MEMORY_PATH, m),
     generatedImagesDir: path.join(GEMINI_PROFILE_DIR, 'generated_images'),
+    onAddCustomReminder: (rem) => addOrUpdateCustomReminder(rem),
   });
 
   proactive.start();
@@ -3971,6 +4317,7 @@ app.whenReady().then(async () => {
     const fg = await winDaemon.getForegroundInfo(process.pid);
     if (fg && !fg.isSelf) {
       cachedForegroundApp = fg.appName || '';
+      cachedForegroundTitle = fg.title || '';
       if (proactive && cachedForegroundApp) proactive.noteActiveApp(cachedForegroundApp);
       await handleGameMonitorTick(fg);
       if (memoryVault && proactive && fg.appName && fg.title) {
@@ -4009,6 +4356,39 @@ app.whenReady().then(async () => {
       now,
     });
   }, 10000);
+
+  // Custom Natural Reminders & Super-Smart Live Vision Scheduler (checks every 15s)
+  setInterval(async () => {
+    const now = Date.now();
+    if (proactive && reminderEngine && !isInGame) {
+      const prof = proactive.loadProfile();
+      const idleMs = now - (proactive.lastActivityMs || now);
+      const isUserActive = idleMs < 5 * 60000;
+      const { due, updatedList } = reminderEngine.pollDueReminders(prof.customReminders || [], now, isUserActive);
+      const changed = JSON.stringify(updatedList) !== JSON.stringify(prof.customReminders || []);
+      if (changed) {
+        proactive.profile.customReminders = updatedList;
+        proactive.saveProfile();
+      }
+      if (due.length && !isZenActive && now >= (proactive.snoozeUntilMs || 0)) {
+        await fireNaturalReminder(due[0]).catch(() => {});
+        return;
+      }
+    }
+
+    const cfgNow = loadConfig();
+    if (cfgNow.smartVisionEnabled && smartVision && !smartVision.busy) {
+      const intervalMs = Math.max(45000, Number(cfgNow.smartVisionIntervalSec || 180) * 1000);
+      if (now - (smartVision.lastRunAt || 0) >= intervalMs) {
+        runSuperSmartObservation({ manual: false }).catch(() => {});
+      }
+    }
+  }, 15000);
+
+  // Silent Background Companion Reflection Scheduler (runs quietly every 10m check -> reflects every ~3 hours, 100% invisible)
+  setInterval(() => {
+    runSilentCompanionReflection().catch(() => {});
+  }, 10 * 60000);
 });
 
 app.on('will-quit', () => {

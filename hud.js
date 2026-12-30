@@ -115,6 +115,20 @@
   const selMoveMin = document.getElementById('sel-move-min');
   const btnHkReset = document.getElementById('btn-hk-reset');
 
+  // Custom Natural Reminders & Super-Smart Live Vision
+  const valRemCount = document.getElementById('val-rem-count');
+  const inpRemText = document.getElementById('inp-rem-text');
+  const selRemMode = document.getElementById('sel-rem-mode');
+  const inpRemTime = document.getElementById('inp-rem-time');
+  const inpRemMin = document.getElementById('inp-rem-min');
+  const btnAddRem = document.getElementById('btn-add-rem');
+  const remList = document.getElementById('rem-list');
+  const btnSmartVision = document.getElementById('btn-smart-vision');
+  const selSmartInterval = document.getElementById('sel-smart-interval');
+  const inpSmartModel = document.getElementById('inp-smart-model');
+  const smartModelDatalist = document.getElementById('smart-model-datalist');
+  const btnSmartTest = document.getElementById('btn-smart-test');
+
   // Multi-Brain Inputs
   const stGw = document.getElementById('st-gw');
   const bsubWeb = document.getElementById('bsub-web');
@@ -426,6 +440,15 @@
     } else if (it.action === 'toggle_zen') {
       cmdInput.value = '';
       if (window.pateeez.toggleZenManual) await window.pateeez.toggleZenManual();
+    } else if (it.action === 'toggle_smart') {
+      cmdInput.value = '';
+      if (window.pateeez.toggleSmartVision) {
+        const res = await window.pateeez.toggleSmartVision();
+        if (res && typeof res.enabled === 'boolean') {
+          currentConfig.smartVisionEnabled = res.enabled;
+          syncSmartToggles();
+        }
+      }
     } else if (it.action === 'review_match') {
       cmdInput.value = '';
       if (window.pateeez.reviewMatch) await window.pateeez.reviewMatch({});
@@ -1101,7 +1124,21 @@
     const data = await window.pateeez.listModels(force);
     cachedModels = data || { ok: false, models: [] };
     if (data?.currentModel) engineText.textContent = shortModelName(data.currentModel);
+    populateSmartModelDatalist(cachedModels.models || []);
     if (activePane === 'models') renderModelsList(cachedModels);
+  }
+
+  function populateSmartModelDatalist(models = []) {
+    if (!smartModelDatalist) return;
+    smartModelDatalist.innerHTML = '';
+    for (const m of models) {
+      const val = m.name || m.label;
+      if (!val) continue;
+      const opt = document.createElement('option');
+      opt.value = val;
+      if (m.desc) opt.label = m.desc;
+      smartModelDatalist.appendChild(opt);
+    }
   }
 
   btnModelPill.addEventListener('click', () => setPane(activePane === 'models' ? 'none' : 'models'));
@@ -1240,6 +1277,112 @@
     if (btnAutoLaunch) { btnAutoLaunch.classList.toggle('on', launchOn); btnAutoLaunch.textContent = launchOn ? onTxt : offTxt; }
     const autoOn = currentConfig.autoMood !== false;
     if (btnAutoMood) { btnAutoMood.classList.toggle('on', autoOn); btnAutoMood.textContent = autoOn ? tr('autoMoodOn') : tr('autoMoodOff'); }
+    const svOn = Boolean(currentConfig.smartVisionEnabled);
+    if (btnSmartVision) { btnSmartVision.classList.toggle('on', svOn); btnSmartVision.textContent = svOn ? onTxt : offTxt; }
+  }
+
+  // --- Custom Natural Reminders UI Handlers ---
+  function syncRemModeInputs() {
+    if (!selRemMode) return;
+    const isInt = selRemMode.value === 'interval';
+    if (inpRemTime) inpRemTime.classList.toggle('hidden', isInt);
+    if (inpRemMin) inpRemMin.classList.toggle('hidden', !isInt);
+  }
+  if (selRemMode) selRemMode.addEventListener('change', syncRemModeInputs);
+
+  function renderReminders() {
+    if (!remList) return;
+    const list = Array.isArray(currentProfile.customReminders) ? currentProfile.customReminders : [];
+    if (valRemCount) valRemCount.textContent = String(list.length);
+    remList.innerHTML = '';
+    if (!list.length) {
+      const empty = document.createElement('div');
+      empty.className = 'tiny-sub';
+      empty.textContent = tr('remEmpty');
+      remList.appendChild(empty);
+      return;
+    }
+    for (const r of list) {
+      const row = document.createElement('div');
+      row.className = `note-item rem-item${r.enabled === false ? ' off' : ''}`;
+      const badgeTxt =
+        r.mode === 'interval'
+          ? `${r.intervalMin || 60}m`
+          : r.mode === 'once'
+          ? `1× ${r.time || '09:00'}`
+          : r.time || '09:00';
+      row.innerHTML =
+        `<div class="rem-item-left"><span class="rem-badge">${escapeHtml(badgeTxt)}</span>` +
+        `<span class="rem-text" title="${escapeHtml(r.text)}">${escapeHtml(r.text)}</span></div>` +
+        `<div class="rem-item-btns"><button class="mini-pill-btn rem-test-btn">${escapeHtml(tr('remTest'))}</button>` +
+        `<button class="mini-pill-btn rem-tog-btn">${r.enabled === false ? tr('off') : tr('on')}</button>` +
+        `<button class="note-del rem-del-btn">×</button></div>`;
+      row.querySelector('.rem-test-btn').addEventListener('click', () => {
+        if (window.pateeez.testReminder) window.pateeez.testReminder(r.id);
+      });
+      row.querySelector('.rem-tog-btn').addEventListener('click', async () => {
+        const res = await window.pateeez.saveReminder({ action: 'toggle', id: r.id });
+        if (res?.ok) { currentProfile.customReminders = res.list; renderReminders(); }
+      });
+      row.querySelector('.rem-del-btn').addEventListener('click', async () => {
+        const res = await window.pateeez.saveReminder({ action: 'delete', id: r.id });
+        if (res?.ok) { currentProfile.customReminders = res.list; renderReminders(); }
+      });
+      remList.appendChild(row);
+    }
+  }
+
+  async function submitNewReminder() {
+    if (!inpRemText || !window.pateeez.saveReminder) return;
+    const text = inpRemText.value.trim();
+    if (!text) return;
+    const mode = selRemMode ? selRemMode.value : 'daily';
+    const time = inpRemTime ? inpRemTime.value || '09:00' : '09:00';
+    const intervalMin = inpRemMin ? parseInt(inpRemMin.value, 10) || 60 : 60;
+    const res = await window.pateeez.saveReminder({ action: 'add', text, mode, time, intervalMin });
+    if (res?.ok) {
+      inpRemText.value = '';
+      currentProfile.customReminders = res.list;
+      renderReminders();
+    }
+  }
+  if (btnAddRem) btnAddRem.addEventListener('click', submitNewReminder);
+  if (inpRemText) {
+    inpRemText.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submitNewReminder(); }
+    });
+  }
+
+  // --- Super-Smart Live Vision Settings Handlers ---
+  if (btnSmartVision) {
+    btnSmartVision.addEventListener('click', async () => {
+      currentConfig.smartVisionEnabled = !Boolean(currentConfig.smartVisionEnabled);
+      syncSmartToggles();
+      await window.pateeez.saveConfig({ smartVisionEnabled: currentConfig.smartVisionEnabled });
+    });
+  }
+  if (selSmartInterval) {
+    selSmartInterval.addEventListener('change', async () => {
+      const sec = parseInt(selSmartInterval.value, 10) || 180;
+      currentConfig.smartVisionIntervalSec = sec;
+      await window.pateeez.saveConfig({ smartVisionIntervalSec: sec });
+    });
+  }
+  if (inpSmartModel) {
+    let smTimer = null;
+    inpSmartModel.addEventListener('input', () => {
+      clearTimeout(smTimer);
+      smTimer = setTimeout(() => {
+        const val = inpSmartModel.value.trim();
+        currentConfig.smartVisionModel = val;
+        window.pateeez.saveConfig({ smartVisionModel: val });
+      }, 280);
+    });
+  }
+  if (btnSmartTest) {
+    btnSmartTest.addEventListener('click', async () => {
+      if (window.pateeez.runSmartVisionNow) await window.pateeez.runSmartVisionNow();
+    });
   }
 
   if (btnSfxToggle) {
@@ -2128,6 +2271,11 @@
       chatStream.innerHTML = '';
       return;
     }
+    if (!ctx && rawTyped.toLowerCase() === '/smart') {
+      cmdInput.value = '';
+      if (window.pateeez.toggleSmartVision) await window.pateeez.toggleSmartVision();
+      return;
+    }
     if (!ctx && rawTyped.toLowerCase() === '/match') {
       cmdInput.value = '';
       if (window.pateeez.reviewMatch) await window.pateeez.reviewMatch({});
@@ -2266,6 +2414,9 @@
     if (inpApiModel) inpApiModel.value = currentConfig.apiModel || 'gemini-2.5-flash';
     if (inpApiBase) inpApiBase.value = currentConfig.apiBaseUrl || '';
     if (inpApiKey) inpApiKey.value = prov === 'gemini' ? (currentConfig.geminiApiKey || '') : (currentConfig.openaiApiKey || '');
+    if (selSmartInterval) selSmartInterval.value = String(currentConfig.smartVisionIntervalSec || 180);
+    if (inpSmartModel) inpSmartModel.value = currentConfig.smartVisionModel || '';
+    syncRemModeInputs();
 
     syncHotkeysUI();
     applyLanguageUI();
@@ -2276,6 +2427,7 @@
     }
 
     renderNotes();
+    renderReminders();
     refreshHealth();
     refreshCommunitySkills();
   });

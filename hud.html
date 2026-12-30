@@ -196,6 +196,25 @@
 
           <div class="glass-card">
             <div class="field-row">
+              <span class="field-label" data-i18n="lblCustomReminders">Nhắc nhở riêng (tự biến đổi câu văn tự nhiên)</span>
+              <span class="field-val" id="val-rem-count">0</span>
+            </div>
+            <div class="rem-add-grid">
+              <input type="text" class="glass-input" id="inp-rem-text" data-i18n-ph="remTextPh" placeholder="Nhập ngắn gọn (VD: uống thuốc, nộp bản vẽ...)" />
+              <select class="glass-input" id="sel-rem-mode" style="width:104px;flex-shrink:0;">
+                <option value="daily" data-i18n="remDaily">Hằng ngày</option>
+                <option value="interval" data-i18n="remInterval">Mỗi X phút</option>
+                <option value="once" data-i18n="remOnce">1 lần lúc</option>
+              </select>
+              <input type="time" class="glass-input" id="inp-rem-time" value="09:00" style="width:98px;flex-shrink:0;" />
+              <input type="number" class="glass-input hidden" id="inp-rem-min" min="5" max="720" value="60" style="width:68px;flex-shrink:0;" />
+              <button class="chip-btn accent" id="btn-add-rem" style="flex-shrink:0;" data-i18n="remAdd">+ Thêm</button>
+            </div>
+            <div class="notes-list" id="rem-list"></div>
+          </div>
+
+          <div class="glass-card">
+            <div class="field-row">
               <span class="field-label" data-i18n="lblWorkHours">Lịch làm việc & Chào sáng / trưa / chiều / tối</span>
               <button class="switch-btn on" id="btn-greet-toggle">BẬT</button>
             </div>
@@ -392,6 +411,34 @@
                 <input type="text" class="glass-input" id="inp-api-base" data-i18n-ph="apiBasePh" placeholder="Custom Base URL" style="max-width:165px;" />
                 <button class="chip-btn accent" id="btn-save-key" data-i18n="btnSaveBrain">Lưu</button>
               </div>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="field-row">
+              <span class="field-label" data-i18n="lblSmartVision">✨ Chế độ Siêu Thông Minh (Live Vision)</span>
+              <button class="switch-btn" id="btn-smart-vision">TẮT</button>
+            </div>
+            <div class="tiny-sub" data-i18n="smartVisionSub">Tự quan sát màn hình làm việc / game theo chu kỳ để đổi biểu cảm & trò chuyện như người thật.</div>
+            <div class="grid-2">
+              <div>
+                <div class="micro-lbl" data-i18n="lblSmartInterval">Chu kỳ quan sát</div>
+                <select class="glass-input" id="sel-smart-interval">
+                  <option value="60">1 phút (Liên tục)</option>
+                  <option value="180" selected>3 phút (Mặc định)</option>
+                  <option value="300">5 phút</option>
+                  <option value="600">10 phút</option>
+                  <option value="900">15 phút</option>
+                </select>
+              </div>
+              <div>
+                <div class="micro-lbl" data-i18n="lblSmartModel">Model riêng (để trống = tự động)</div>
+                <input type="text" class="glass-input" id="inp-smart-model" list="smart-model-datalist" data-i18n-ph="smartModelPh" placeholder="Carbon / Flash / gemini-2.5-flash..." />
+                <datalist id="smart-model-datalist"></datalist>
+              </div>
+            </div>
+            <div class="add-note-row">
+              <button class="chip-btn accent" id="btn-smart-test" style="flex:1;" data-i18n="btnSmartTest">👁️ Soi thử ngay</button>
             </div>
           </div>
 

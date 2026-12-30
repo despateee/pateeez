@@ -53,6 +53,7 @@
       "ai_news_engine.js",
       "game_coach.js",
       "life_engine.js",
+      "smart_core.js",
       "gemini_browser.mjs",
       "win32_patch.ps1",
       "win_ctl.ps1",

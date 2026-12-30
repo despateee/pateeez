@@ -602,7 +602,7 @@ function humanDuration(sec, lang = 'vi') {
 // 5. BILINGUAL WINDOWS SMART ACTION ROUTER (Apps, Folders, File Search, Volume, Timers, System Info)
 // ============================================================================
 class WindowsActionRouter {
-  constructor({ winDaemon, timerManager, shell, app, getProfile, getConfig, getMemory, saveMemory, generatedImagesDir }) {
+  constructor({ winDaemon, timerManager, shell, app, getProfile, getConfig, getMemory, saveMemory, generatedImagesDir, onAddCustomReminder }) {
     this.winDaemon = winDaemon;
     this.timerManager = timerManager;
     this.shell = shell;
@@ -612,6 +612,7 @@ class WindowsActionRouter {
     this.getMemory = getMemory;
     this.saveMemory = saveMemory;
     this.generatedImagesDir = generatedImagesDir;
+    this.onAddCustomReminder = typeof onAddCustomReminder === 'function' ? onAddCustomReminder : null;
     this.shortcutIndex = null;
   }
 
@@ -677,6 +678,51 @@ class WindowsActionRouter {
           state: 'spark',
           reply: `⚡ **${tr.srcLang.toUpperCase()} → ${tr.targetLang.toUpperCase()} (${(tr.ms / 1000).toFixed(2)}s):**\n${tr.translated}`,
         };
+      }
+    }
+
+    // --- A0. NATURAL PERSISTENT CUSTOM REMINDERS (Daily HH:MM or Every N min) ---
+    if (this.onAddCustomReminder) {
+      const mDaily = text.match(
+        /^(?:nhắc|hẹn|thêm nhắc nhở|remind(?:\s+me)?)\s+(?:mỗi ngày|hằng ngày|hàng ngày|daily|lúc|at)\s+(\d{1,2})(?:[:hH](\d{1,2}))?\s+(.+)$/i
+      );
+      if (mDaily) {
+        const hh = Math.min(23, Math.max(0, parseInt(mDaily[1], 10) || 0));
+        const mm = Math.min(59, Math.max(0, parseInt(mDaily[2] || '0', 10) || 0));
+        const timeStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+        const note = mDaily[3].trim();
+        const isOnce = /^(?:nhắc|hẹn|remind)\s+(?:lúc|at)\b/i.test(text);
+        const saved = this.onAddCustomReminder({ text: note, mode: isOnce ? 'once' : 'daily', time: timeStr });
+        if (saved) {
+          return {
+            handled: true,
+            ok: true,
+            state: 'love',
+            reply: isEn
+              ? `🔔 Saved ${isOnce ? 'one-time' : 'daily'} reminder at **${timeStr}**: **${note}** — I'll phrase it naturally when it's time!`
+              : `🔔 Đã lưu lịch nhắc ${isOnce ? 'một lần' : 'hằng ngày'} lúc **${timeStr}**: **${note}** — tới giờ ${id.selfRef} sẽ tự biến tấu câu nhắc thật tự nhiên nha!`,
+          };
+        }
+      }
+      const mEvery = text.match(
+        /^(?:nhắc|hẹn|remind(?:\s+me)?)\s+(?:mỗi|cứ|every)\s+(\d+)\s*(phút|p|giờ|tiếng|minutes?|mins?|m|hours?|hrs?|h)\s+(.+)$/i
+      );
+      if (mEvery) {
+        const val = parseInt(mEvery[1], 10) || 60;
+        const unit = mEvery[2].toLowerCase();
+        const mins = /^(giờ|tiếng|hours?|hrs?|h)$/.test(unit) ? val * 60 : val;
+        const note = mEvery[3].trim();
+        const saved = this.onAddCustomReminder({ text: note, mode: 'interval', intervalMin: mins });
+        if (saved) {
+          return {
+            handled: true,
+            ok: true,
+            state: 'love',
+            reply: isEn
+              ? `🔔 Saved recurring reminder every **${mins} min**: **${note}** — I'll keep it fresh and human every time!`
+              : `🔔 Chốt lịch nhắc định kỳ mỗi **${mins} phút**: **${note}** — mỗi lần nhắc ${id.selfRef} sẽ đổi câu tự nhiên không bị nhàm nhé!`,
+          };
+        }
       }
     }
 

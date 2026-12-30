@@ -392,6 +392,9 @@ export class GeminiBrowser {
     this.hwnd = null;
     this.visible = false;
     this.busy = false;
+    this._ambientPageId = null;
+    this._ambientModel = "";
+    this._ambientTurns = 0;
     this.win = new WinHelper();
   }
 
@@ -632,7 +635,10 @@ export class GeminiBrowser {
     }
     await this.closeNonGeminiTabs().catch(() => {});
     let pages = await this.listPages();
-    let page = pages.find((p) => /gemini\.google\.com/i.test(p.url || ""));
+    let page = pages.find((p) => /gemini\.google\.com/i.test(p.url || "") && p.id !== this._ambientPageId);
+    if (!page) {
+      page = pages.find((p) => /gemini\.google\.com/i.test(p.url || ""));
+    }
     if (!page) {
       await this.browserCall("Target.createTarget", { url: GEMINI_URL }).catch(() => {});
       await sleep(1400);
@@ -1512,6 +1518,178 @@ export class GeminiBrowser {
     }
   }
 
+  async _selectModelOnPage(page, modelName, effort = null) {
+    const targetName = String(modelName || "").trim();
+    if (!page || !targetName) return { ok: false, error: "Chưa chọn tên model." };
+    return await this.withSocket(page.webSocketDebuggerUrl, async (send) => {
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+      const evl = async (expression) => {
+        const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+        return r?.result?.value;
+      };
+      const clickAt = async (x, y) => {
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+        await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+      };
+      const pressEsc = async () => {
+        await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      };
+      const openMenu = async () => {
+        const pt = await evl(`(() => {
+          const b = document.querySelector('button[data-test-id="bard-mode-menu-button"]') ||
+            Array.from(document.querySelectorAll("button")).find((el) => {
+              const al = (el.getAttribute("aria-label") || "").toLowerCase();
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && /công cụ chọn chế độ|mode picker|choose.*model|chọn.*mô hình/i.test(al);
+            });
+          if (!b) return null;
+          const r = b.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+        if (!pt) return false;
+        await clickAt(pt.x, pt.y);
+        for (let i = 0; i < 12; i += 1) {
+          await sleep(90);
+          if (await evl(`Boolean(document.querySelector('.cdk-overlay-pane [role="menuitemradio"], .cdk-overlay-pane [role="option"]'))`)) return true;
+        }
+        await evl(`(() => { const b = document.querySelector('button[data-test-id="bard-mode-menu-button"]'); if (b) b.click(); })()`).catch(() => {});
+        for (let i = 0; i < 10; i += 1) {
+          await sleep(90);
+          if (await evl(`Boolean(document.querySelector('.cdk-overlay-pane [role="menuitemradio"], .cdk-overlay-pane [role="option"]'))`)) return true;
+        }
+        return false;
+      };
+
+      if (!(await openMenu())) return { ok: false, error: "Không mở được menu chọn model trên Gemini Web." };
+      const wantJson = JSON.stringify(targetName.toLowerCase());
+      const match = await evl(`(() => {
+        const want = ${wantJson};
+        const panes = Array.from(document.querySelectorAll('.cdk-overlay-pane'));
+        const menuPane = panes.find((p) => p.querySelector('[role="menuitemradio"], [role="option"]')) || document;
+        const items = Array.from(menuPane.querySelectorAll('[role="menuitemradio"], [role="option"]'));
+        let best = null;
+        for (const el of items) {
+          const r = el.getBoundingClientRect();
+          if (r.width < 60 || r.height < 20) continue;
+          const lines = (el.innerText || "").split(/\\r?\\n/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+          const full = lines.join(" ");
+          if (lines.includes(want)) { best = el; break; }
+          if (!best && full.includes(want)) best = el;
+        }
+        if (!best) return null;
+        const r = best.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, already: best.getAttribute("aria-checked") === "true" };
+      })()`);
+      if (!match) {
+        await pressEsc();
+        return { ok: false, error: `Không thấy model "${targetName}" trong gói tài khoản này.` };
+      }
+      if (!match.already) {
+        await clickAt(match.x, match.y);
+        await sleep(420);
+      }
+      if (effort && ["low", "medium", "high"].includes(String(effort).toLowerCase())) {
+        const stillOpen = await evl(`Boolean(document.querySelector('.cdk-overlay-pane [role="menuitem"]'))`);
+        if (!stillOpen) await openMenu();
+        const effBtn = await evl(`(() => {
+          const el = Array.from(document.querySelectorAll('.cdk-overlay-pane [role="menuitem"]'))
+            .find((e) => /cấp độ tư duy|thinking level|effort/i.test(e.innerText || ""));
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+        if (effBtn) {
+          await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: effBtn.x, y: effBtn.y });
+          await sleep(320);
+          await clickAt(effBtn.x, effBtn.y);
+          await sleep(300);
+          const eKey = String(effort).toLowerCase();
+          const eRe = eKey === "low" ? "/\\b(thấp|low)\\b/i" : eKey === "high" ? "/\\b(cao|high)\\b/i" : "/\\b(trung bình|medium)\\b/i";
+          const eTarget = await evl(`(() => {
+            const menus = Array.from(document.querySelectorAll('.cdk-overlay-pane [role="menu"]'));
+            const sub = menus.length > 1 ? menus[menus.length - 1] : document;
+            const t = Array.from(sub.querySelectorAll('[role="menuitemradio"], [role="option"]')).find((el) => ${eRe}.test(el.innerText || ""));
+            if (!t) return null;
+            const r = t.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          })()`);
+          if (eTarget) {
+            await clickAt(eTarget.x, eTarget.y);
+            await sleep(260);
+          }
+        }
+      }
+      for (let k = 0; k < 2; k += 1) {
+        if (!(await evl(`Boolean(document.querySelector('.cdk-overlay-pane [role="menuitemradio"]'))`).catch(() => false))) break;
+        await pressEsc();
+        await sleep(100);
+      }
+      return { ok: true, currentModel: targetName, effort: effort || "" };
+    }, 15000);
+  }
+
+  async ensureAmbientPage(preferredModel = "") {
+    if (!(await this.cdpAlive())) {
+      await this.launch({ visible: false });
+    }
+    let pages = await this.listPages();
+    let page = this._ambientPageId ? pages.find((p) => p.id === this._ambientPageId) : null;
+    if (!page) {
+      const created = await this.browserCall("Target.createTarget", { url: GEMINI_URL }).catch(() => null);
+      this._ambientPageId = created?.targetId || null;
+      this._ambientModel = "";
+      this._ambientTurns = 0;
+      await sleep(1300);
+      pages = await this.listPages();
+      page = pages.find((p) => p.id === this._ambientPageId) || null;
+    }
+    if (!page) return await this.ensureGeminiPage();
+    // Periodically reset ambient tab to /app every 10 turns so image history never slows it down!
+    if (this._ambientTurns >= 10) {
+      this._ambientTurns = 0;
+      this._ambientModel = "";
+      await this.withSocket(page.webSocketDebuggerUrl, async (send) => {
+        await send("Page.navigate", { url: GEMINI_URL });
+      }, 8000).catch(() => {});
+      await sleep(1000);
+      pages = await this.listPages().catch(() => pages);
+      page = pages.find((p) => p.id === this._ambientPageId) || page;
+    }
+    if (preferredModel && preferredModel.toLowerCase() !== this._ambientModel.toLowerCase()) {
+      for (let i = 0; i < 12; i += 1) {
+        const st = await this.evalOnPage(page, GEMINI_INSPECT_EXPR).catch(() => null);
+        if (st?.ready || st?.isLogin) break;
+        await sleep(300);
+      }
+      const picked = await this._selectModelOnPage(page, preferredModel, "low").catch(() => null);
+      if (picked?.ok) this._ambientModel = preferredModel;
+    }
+    return page;
+  }
+
+  async sendAmbient(prompt, { attachments = [], modelName = "", timeoutMs = 45000 } = {}) {
+    if (this.busy || this._modelSwitchBusy) {
+      return { ok: false, skipped: true, error: "busy" };
+    }
+    if (!(await this.cdpAlive())) {
+      const hasProfile = fs.existsSync(path.join(this.profileDir, "Default"));
+      if (!hasProfile) return { ok: false, needLogin: true };
+      await this.launch({ visible: false }).catch(() => {});
+    }
+    const ambientPage = await this.ensureAmbientPage(modelName);
+    const res = await this.sendAndWait(prompt, {
+      attachments,
+      timeoutMs,
+      expectImage: false,
+      pageOverride: ambientPage,
+      silent: true,
+    });
+    if (res?.ok) this._ambientTurns += 1;
+    return res;
+  }
+
   async selectAccountModel(modelName, effort = null) {
     const targetName = String(modelName || "").trim();
     if (!targetName) return { ok: false, error: "Chưa chọn tên model." };
@@ -1521,118 +1699,7 @@ export class GeminiBrowser {
     this._modelSwitchBusy = true;
     try {
       const page = await this.ensureGeminiPage({ ensureChatRoute: false });
-      const res = await this.withSocket(page.webSocketDebuggerUrl, async (send) => {
-        await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
-        const evl = async (expression) => {
-          const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-          return r?.result?.value;
-        };
-        const clickAt = async (x, y) => {
-          await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-          await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
-          await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
-        };
-        const pressEsc = async () => {
-          await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-          await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-        };
-
-        const openMenu = async () => {
-          const pt = await evl(`(() => {
-            const b = document.querySelector('button[data-test-id="bard-mode-menu-button"]') ||
-              Array.from(document.querySelectorAll("button")).find((el) => {
-                const al = (el.getAttribute("aria-label") || "").toLowerCase();
-                const r = el.getBoundingClientRect();
-                return r.width > 0 && r.height > 0 && /công cụ chọn chế độ|mode picker|choose.*model|chọn.*mô hình/i.test(al);
-              });
-            if (!b) return null;
-            const r = b.getBoundingClientRect();
-            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-          })()`);
-          if (!pt) return false;
-          await clickAt(pt.x, pt.y);
-          for (let i = 0; i < 12; i += 1) {
-            await sleep(90);
-            if (await evl(`Boolean(document.querySelector('.cdk-overlay-pane [role="menuitemradio"], .cdk-overlay-pane [role="option"]'))`)) return true;
-          }
-          await evl(`(() => { const b = document.querySelector('button[data-test-id="bard-mode-menu-button"]'); if (b) b.click(); })()`).catch(() => {});
-          for (let i = 0; i < 10; i += 1) {
-            await sleep(90);
-            if (await evl(`Boolean(document.querySelector('.cdk-overlay-pane [role="menuitemradio"], .cdk-overlay-pane [role="option"]'))`)) return true;
-          }
-          return false;
-        };
-
-        if (!(await openMenu())) return { ok: false, error: "Không mở được menu chọn model trên Gemini Web." };
-
-        const wantJson = JSON.stringify(targetName.toLowerCase());
-        const match = await evl(`(() => {
-          const want = ${wantJson};
-          const panes = Array.from(document.querySelectorAll('.cdk-overlay-pane'));
-          const menuPane = panes.find((p) => p.querySelector('[role="menuitemradio"], [role="option"]')) || document;
-          const items = Array.from(menuPane.querySelectorAll('[role="menuitemradio"], [role="option"]'));
-          let best = null;
-          for (const el of items) {
-            const r = el.getBoundingClientRect();
-            if (r.width < 60 || r.height < 20) continue;
-            const lines = (el.innerText || "").split(/\\r?\\n/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-            const full = lines.join(" ");
-            if (lines.includes(want)) { best = el; break; }
-            if (!best && full.includes(want)) best = el;
-          }
-          if (!best) return null;
-          const r = best.getBoundingClientRect();
-          return { x: r.left + r.width / 2, y: r.top + r.height / 2, already: best.getAttribute("aria-checked") === "true" };
-        })()`);
-
-        if (!match) {
-          await pressEsc();
-          return { ok: false, error: `Không thấy model "${targetName}" trong gói tài khoản này.` };
-        }
-        if (!match.already) {
-          await clickAt(match.x, match.y);
-          await sleep(420);
-        }
-
-        if (effort && ["low", "medium", "high"].includes(String(effort).toLowerCase())) {
-          const stillOpen = await evl(`Boolean(document.querySelector('.cdk-overlay-pane [role="menuitem"]'))`);
-          if (!stillOpen) await openMenu();
-          const effBtn = await evl(`(() => {
-            const el = Array.from(document.querySelectorAll('.cdk-overlay-pane [role="menuitem"]'))
-              .find((e) => /cấp độ tư duy|thinking level|effort/i.test(e.innerText || ""));
-            if (!el) return null;
-            const r = el.getBoundingClientRect();
-            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-          })()`);
-          if (effBtn) {
-            await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: effBtn.x, y: effBtn.y });
-            await sleep(320);
-            await clickAt(effBtn.x, effBtn.y);
-            await sleep(300);
-            const eKey = String(effort).toLowerCase();
-            const eRe = eKey === "low" ? "/\\b(thấp|low)\\b/i" : eKey === "high" ? "/\\b(cao|high)\\b/i" : "/\\b(trung bình|medium)\\b/i";
-            const eTarget = await evl(`(() => {
-              const menus = Array.from(document.querySelectorAll('.cdk-overlay-pane [role="menu"]'));
-              const sub = menus.length > 1 ? menus[menus.length - 1] : document;
-              const t = Array.from(sub.querySelectorAll('[role="menuitemradio"], [role="option"]')).find((el) => ${eRe}.test(el.innerText || ""));
-              if (!t) return null;
-              const r = t.getBoundingClientRect();
-              return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-            })()`);
-            if (eTarget) {
-              await clickAt(eTarget.x, eTarget.y);
-              await sleep(260);
-            }
-          }
-        }
-
-        for (let k = 0; k < 2; k += 1) {
-          if (!(await evl(`Boolean(document.querySelector('.cdk-overlay-pane [role="menuitemradio"]'))`).catch(() => false))) break;
-          await pressEsc();
-          await sleep(100);
-        }
-        return { ok: true, currentModel: targetName, effort: effort || "" };
-      }, 15000);
+      const res = await this._selectModelOnPage(page, targetName, effort);
 
       if (res && res.ok && this._accountModelsCache) {
         this._accountModelsCache.currentModel = targetName;
@@ -1899,8 +1966,10 @@ export class GeminiBrowser {
     this._stopRequested = false;
     let autoPoppedChrome = false;
     const wasVisibleBefore = this.visible;
+    const silent = Boolean(typeof opts === "object" && opts.silent);
+    const pageOverride = typeof opts === "object" && opts.pageOverride ? opts.pageOverride : null;
     try {
-      const page = await this.ensureGeminiPage();
+      const page = pageOverride || (await this.ensureGeminiPage());
       // Đợi ngầm tối đa ~8s để trang Gemini render xong ô nhập trước khi kết luận cần đăng nhập (KHÔNG bật Chrome sớm!)
       let lastEvalErr = "";
       const inspectSafe = async () => {
@@ -1922,7 +1991,7 @@ export class GeminiBrowser {
         }
       }
       if (before?.isLogin) {
-        await this.setWindowVisible(true).catch(() => {});
+        if (!silent) await this.setWindowVisible(true).catch(() => {});
         return {
           ok: false,
           needLogin: true,

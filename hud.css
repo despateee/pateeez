@@ -933,6 +933,19 @@ select.glass-input option { background: var(--select-bg); color: var(--ink); }
 .note-del { border: none; background: transparent; color: var(--ink-muted); cursor: pointer; flex-shrink: 0; }
 .note-del:hover { color: #f87171; }
 .add-note-row { display: flex; gap: 4px; }
+.rem-add-grid { display: flex; gap: 4px; align-items: center; }
+.rem-add-grid .hidden { display: none; }
+input[type="time"].glass-input { color-scheme: dark; }
+body.theme-light input[type="time"].glass-input { color-scheme: light; }
+.rem-item-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.rem-badge {
+  font-size: 9.2px; padding: 1px 6px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--ink-muted); flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rem-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rem-item.off { opacity: 0.48; }
+.rem-item-btns { display: flex; gap: 3px; align-items: center; flex-shrink: 0; }
 
 .google-btn {
   width: 100%; padding: 7px 10px; border-radius: 9px;
