@@ -1364,8 +1364,8 @@ async function askBackgroundBrain(prompt, { attachments = [], modelOverride = ''
       return { ok: Boolean(reply), reply };
     }
     if (geminiBrowser) {
-      const st = await geminiBrowser.status().catch(() => ({ ready: false }));
-      if (!st?.ready && !fs.existsSync(path.join(GEMINI_PROFILE_DIR, 'Default'))) {
+      const alive = await geminiBrowser.cdpAlive().catch(() => false);
+      if (!alive && !fs.existsSync(path.join(GEMINI_PROFILE_DIR, 'Default'))) {
         return { ok: false, needLogin: true };
       }
       return await geminiBrowser.sendAmbient(prompt, {
@@ -2307,9 +2307,12 @@ function openHud(opts = {}) {
     hudWin.focus();
     reassertTopmostWindows();
   };
-  // Capture full expand-size desktop slice BEFORE showing so every HUD mode gets instant true VisionOS Frosted Glass!
+  // Capture full expand-size desktop slice BEFORE showing (capped at 180ms so HUD always opens instantaneously!)
   if (winDaemon && !hudWin.isVisible()) {
-    captureDipBackdrop(expandB, 240)
+    Promise.race([
+      captureDipBackdrop(expandB, 240),
+      new Promise((resolve) => setTimeout(() => resolve({ luma: 30, dataUrl: '' }), 180)),
+    ])
       .then((res) => revealHud(res.luma >= 145, res.dataUrl))
       .catch(() => revealHud(false, ''));
   } else {

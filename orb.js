@@ -2054,8 +2054,8 @@
     if (orbPaused) return;
     requestAnimationFrame(tick);
 
-    // Smart Eco Idle Throttling (drops to ~24 FPS after 45s completely idle or docked, instant 60 FPS on wake!)
-    const isEcoEligible =
+    // Smart 3-Tier Frame Pacing: 60fps interactive -> 30fps calm breathing (after 6s) -> 18fps deep Eco/docked (after 24s)
+    const isCalmBase =
       currentShape === 'sphere' &&
       !dragging &&
       !pointer.active &&
@@ -2063,9 +2063,12 @@
       !timerState.active &&
       audioTarget < 0.02 &&
       morphSwirl < 0.02 &&
-      Math.abs(dockMix - dockTarget) < 0.02 &&
-      (dockMix > 0.9 || now - lastWakeTs > 45000);
-    if (isEcoEligible && now - lastRenderTs < 42) return;
+      Math.abs(dockMix - dockTarget) < 0.02;
+    if (isCalmBase) {
+      const idleAge = now - lastWakeTs;
+      const minInterval = dockMix > 0.88 || idleAge > 24000 ? 55 : idleAge > 6000 ? 33 : 0;
+      if (minInterval > 0 && now - lastRenderTs < minInterval) return;
+    }
     lastRenderTs = now;
 
     const t = (now - startTs) * 0.001;
@@ -3097,7 +3100,7 @@
     const dx = Number(pt?.dx) || 0;
     const dy = Number(pt?.dy) || 0;
     const dist = Math.hypot(dx, dy);
-    if (dist < 240 || Math.hypot(pt.vx || 0, pt.vy || 0) > 0.4 || currentShape === 'peek_cursor') wakeEco();
+    if (dist < 145 || Math.hypot(pt.vx || 0, pt.vy || 0) > 0.4 || currentShape === 'peek_cursor') wakeEco();
 
     // True 360° radial cursor direction (never clips diagonally into fixed corners!)
     const ux = dist > 1 ? dx / dist : 0;

@@ -392,6 +392,10 @@ export class GeminiBrowser {
     this.hwnd = null;
     this.visible = false;
     this.busy = false;
+    this._busySince = 0;
+    this._ambientBusy = false;
+    this._ambientBusySince = 0;
+    this._mainPageId = null;
     this._ambientPageId = null;
     this._ambientModel = "";
     this._ambientTurns = 0;
@@ -635,9 +639,38 @@ export class GeminiBrowser {
     }
     await this.closeNonGeminiTabs().catch(() => {});
     let pages = await this.listPages();
-    let page = pages.find((p) => /gemini\.google\.com/i.test(p.url || "") && p.id !== this._ambientPageId);
+    let gemPages = pages.filter((p) => /gemini\.google\.com/i.test(p.url || ""));
+
+    // Separate user main chat tab from leftover ambient Live Vision ("MOOD: ... SAY: ...") tabs across restarts
+    let page = this._mainPageId ? gemPages.find((p) => p.id === this._mainPageId && p.id !== this._ambientPageId) : null;
+    if (!page && gemPages.length > 1) {
+      const ambientCandidates = [];
+      for (const p of gemPages) {
+        if (p.id === this._ambientPageId) {
+          ambientCandidates.push(p);
+          continue;
+        }
+        const info = await this.evalOnPage(p, GEMINI_INSPECT_EXPR).catch(() => null);
+        if (info?.lastText && /^\s*MOOD\s*:/im.test(info.lastText)) {
+          ambientCandidates.push(p);
+        } else if (!page) {
+          page = p;
+        }
+      }
+      if (ambientCandidates.length) {
+        if (!this._ambientPageId || !gemPages.some((p) => p.id === this._ambientPageId)) {
+          this._ambientPageId = ambientCandidates[0].id;
+        }
+        // Close duplicate leaked ambient tabs so Chrome stays lean (max 1 main + 1 ambient)
+        for (const dup of ambientCandidates) {
+          if (dup.id !== this._ambientPageId && dup.id !== page?.id) {
+            await this.browserCall("Target.closeTarget", { targetId: dup.id }).catch(() => {});
+          }
+        }
+      }
+    }
     if (!page) {
-      page = pages.find((p) => /gemini\.google\.com/i.test(p.url || ""));
+      page = gemPages.find((p) => p.id !== this._ambientPageId) || gemPages[0];
     }
     if (!page) {
       await this.browserCall("Target.createTarget", { url: GEMINI_URL }).catch(() => {});
@@ -646,7 +679,10 @@ export class GeminiBrowser {
       page = pages.find((p) => /gemini\.google\.com|accounts\.google\.com/i.test(p.url || "")) || pages[0];
     }
     if (page?.id) {
-      await this.browserCall("Target.activateTarget", { targetId: page.id }).catch(() => {});
+      this._mainPageId = page.id;
+      if (!this._ambientBusy) {
+        await this.browserCall("Target.activateTarget", { targetId: page.id }).catch(() => {});
+      }
     }
     const isAuth = /accounts\.google\.com/i.test(page?.url || "");
     if (page && ensureChatRoute && !isAuth && !isGeminiChatUrl(page.url || "")) {
@@ -696,7 +732,11 @@ export class GeminiBrowser {
 
     try {
       const pages = await this.listPages();
-      const page = pages.find((p) => /gemini\.google\.com|accounts\.google\.com/i.test(p.url || "")) || pages[0];
+      const page =
+        (this._mainPageId && pages.find((p) => p.id === this._mainPageId)) ||
+        pages.find((p) => /gemini\.google\.com|accounts\.google\.com/i.test(p.url || "") && p.id !== this._ambientPageId) ||
+        pages.find((p) => /gemini\.google\.com|accounts\.google\.com/i.test(p.url || "")) ||
+        pages[0];
       if (!page) {
         return {
           running: true,
@@ -951,7 +991,9 @@ export class GeminiBrowser {
 
   async _applyDraftOnce(targetText) {
     const pages = await this.listPages().catch(() => []);
-    const page = pages.find((p) => p.type === "page" && isGeminiChatUrl(p.url || ""));
+    const page =
+      (this._mainPageId && pages.find((p) => p.id === this._mainPageId && isGeminiChatUrl(p.url || ""))) ||
+      pages.find((p) => p.type === "page" && p.id !== this._ambientPageId && isGeminiChatUrl(p.url || ""));
     if (!page || !page.webSocketDebuggerUrl) return;
 
     const prev = (this._lastMirroredText || "").replace(/\r\n/g, "\n");
@@ -1637,7 +1679,31 @@ export class GeminiBrowser {
     let pages = await this.listPages();
     let page = this._ambientPageId ? pages.find((p) => p.id === this._ambientPageId) : null;
     if (!page) {
-      const created = await this.browserCall("Target.createTarget", { url: GEMINI_URL }).catch(() => null);
+      // Reuse an existing old ambient tab (not the main chat tab) before spawning a new one
+      const otherGem = pages.filter((p) => /gemini\.google\.com/i.test(p.url || "") && p.id !== this._mainPageId);
+      for (const cand of otherGem) {
+        const info = await this.evalOnPage(cand, GEMINI_INSPECT_EXPR).catch(() => null);
+        if (info?.lastText && /^\s*MOOD\s*:/im.test(info.lastText)) {
+          page = cand;
+          this._ambientPageId = cand.id;
+          break;
+        }
+      }
+      // Close any excess leaked ambient tabs beyond the reused one
+      if (page && otherGem.length > 1) {
+        for (const extra of otherGem) {
+          if (extra.id !== page.id) {
+            const info = await this.evalOnPage(extra, GEMINI_INSPECT_EXPR).catch(() => null);
+            if (info?.lastText && /^\s*MOOD\s*:/im.test(info.lastText)) {
+              await this.browserCall("Target.closeTarget", { targetId: extra.id }).catch(() => {});
+            }
+          }
+        }
+      }
+    }
+    if (!page) {
+      // background: true keeps the user's main chat tab active at all times
+      const created = await this.browserCall("Target.createTarget", { url: GEMINI_URL, background: true }).catch(() => null);
       this._ambientPageId = created?.targetId || null;
       this._ambientModel = "";
       this._ambientTurns = 0;
@@ -1645,7 +1711,7 @@ export class GeminiBrowser {
       pages = await this.listPages();
       page = pages.find((p) => p.id === this._ambientPageId) || null;
     }
-    if (!page) return await this.ensureGeminiPage();
+    if (!page) return null;
     // Periodically reset ambient tab to /app every 10 turns so image history never slows it down!
     if (this._ambientTurns >= 10) {
       this._ambientTurns = 0;
@@ -1657,21 +1723,33 @@ export class GeminiBrowser {
       pages = await this.listPages().catch(() => pages);
       page = pages.find((p) => p.id === this._ambientPageId) || page;
     }
-    if (preferredModel && preferredModel.toLowerCase() !== this._ambientModel.toLowerCase()) {
+    // Auto-pick a fast model (Helium/Flash/Fast) when user left smartVisionModel blank so Vision never stalls on heavy Neon
+    let targetModel = String(preferredModel || "").trim();
+    if (!targetModel && !this._ambientModel) {
+      const cached = this._accountModelsCache?.models || [];
+      const fastPick = cached.find((m) => /\b(helium|flash|fast|nhanh)\b/i.test(m.label || "") && !/\b(neon|pro|deep|ultra)\b/i.test(m.label || ""));
+      targetModel = fastPick?.label || "Helium";
+    }
+    if (targetModel && targetModel.toLowerCase() !== this._ambientModel.toLowerCase() && !this._modelSwitchBusy) {
       for (let i = 0; i < 12; i += 1) {
         const st = await this.evalOnPage(page, GEMINI_INSPECT_EXPR).catch(() => null);
         if (st?.ready || st?.isLogin) break;
         await sleep(300);
       }
-      const picked = await this._selectModelOnPage(page, preferredModel, "low").catch(() => null);
-      if (picked?.ok) this._ambientModel = preferredModel;
+      const picked = await this._selectModelOnPage(page, targetModel, "low").catch(() => null);
+      if (picked?.ok) this._ambientModel = targetModel;
+      else if (!preferredModel) this._ambientModel = "__default__";
     }
     return page;
   }
 
   async sendAmbient(prompt, { attachments = [], modelName = "", timeoutMs = 45000 } = {}) {
-    if (this.busy || this._modelSwitchBusy) {
-      return { ok: false, skipped: true, error: "busy" };
+    // Ambient background work uses its OWN mutex (_ambientBusy) — NEVER blocks user main chat!
+    if (this._ambientBusy && Date.now() - this._ambientBusySince < 130000) {
+      return { ok: false, skipped: true, error: "ambient_busy" };
+    }
+    if (this._modelSwitchBusy) {
+      return { ok: false, skipped: true, error: "model_switch_busy" };
     }
     if (!(await this.cdpAlive())) {
       const hasProfile = fs.existsSync(path.join(this.profileDir, "Default"));
@@ -1679,12 +1757,14 @@ export class GeminiBrowser {
       await this.launch({ visible: false }).catch(() => {});
     }
     const ambientPage = await this.ensureAmbientPage(modelName);
+    if (!ambientPage) return { ok: false, skipped: true, error: "no_ambient_page" };
     const res = await this.sendAndWait(prompt, {
       attachments,
       timeoutMs,
       expectImage: false,
       pageOverride: ambientPage,
       silent: true,
+      ambient: true,
     });
     if (res?.ok) this._ambientTurns += 1;
     return res;
@@ -1763,13 +1843,19 @@ export class GeminiBrowser {
     return await this.status();
   }
 
-  async stop() {
-    this._stopRequested = true;
+  async stop(targetPage = null) {
+    if (!targetPage) this._stopRequested = true;
     let clickedStop = false;
     if (await this.cdpAlive()) {
       try {
-        const pages = await this.listPages();
-        const page = pages.find((p) => /gemini\.google\.com/i.test(p.url || ""));
+        let page = targetPage;
+        if (!page) {
+          const pages = await this.listPages();
+          page =
+            (this._mainPageId && pages.find((p) => p.id === this._mainPageId)) ||
+            pages.find((p) => /gemini\.google\.com/i.test(p.url || "") && p.id !== this._ambientPageId) ||
+            pages.find((p) => /gemini\.google\.com/i.test(p.url || ""));
+        }
         if (page && page.webSocketDebuggerUrl) {
           clickedStop = await this.withSocket(page.webSocketDebuggerUrl, async (send) => {
             await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
@@ -1955,15 +2041,28 @@ export class GeminiBrowser {
       : [];
     const text = String(prompt || "").trim();
     if (!text && !attachments.length) throw new Error("Tin nhắn trống.");
-    if (this.busy) throw new Error("Gemini Web đang xử lý câu hỏi trước, vui lòng đợi.");
 
-    // Đợi selectModel / syncDraft đang chạy dở kết thúc hoàn toàn trước khi gửi
-    for (let w = 0; w < 60 && (this._modelSwitchBusy || this._draftSyncBusy); w += 1) {
-      await sleep(150);
+    const isAmbient = Boolean(typeof opts === "object" && opts.ambient);
+    if (isAmbient) {
+      if (this._ambientBusy && Date.now() - this._ambientBusySince < 130000) {
+        return { ok: false, skipped: true, error: "ambient_busy" };
+      }
+      this._ambientBusy = true;
+      this._ambientBusySince = Date.now();
+    } else {
+      if (this.busy && Date.now() - this._busySince > 255000) {
+        this.busy = false;
+      }
+      if (this.busy) throw new Error("Gemini Web đang xử lý câu hỏi trước, vui lòng đợi.");
+      // Đợi selectModel / syncDraft đang chạy dở kết thúc hoàn toàn trước khi gửi
+      for (let w = 0; w < 25 && (this._modelSwitchBusy || this._draftSyncBusy); w += 1) {
+        await sleep(140);
+      }
+      this.busy = true;
+      this._busySince = Date.now();
+      this._stopRequested = false;
     }
 
-    this.busy = true;
-    this._stopRequested = false;
     let autoPoppedChrome = false;
     const wasVisibleBefore = this.visible;
     const silent = Boolean(typeof opts === "object" && opts.silent);
@@ -1984,7 +2083,7 @@ export class GeminiBrowser {
       let before = await inspectSafe();
       if (!before?.ready && !before?.isLogin) {
         for (let w = 0; w < 18; w += 1) {
-          if (this._stopRequested) return { ok: true, stopped: true, reply: "", url: page.url || "" };
+          if (!isAmbient && this._stopRequested) return { ok: true, stopped: true, reply: "", url: page.url || "" };
           await sleep(420);
           before = await inspectSafe();
           if (before?.ready || before?.isLogin) break;
@@ -2009,10 +2108,10 @@ export class GeminiBrowser {
         };
       }
 
-      // If previous tab was stuck generating from an old broken turn, stop it or start fresh cleanly!
+      // If previous tab was stuck generating from an old broken turn, stop ONLY this page or refresh cleanly!
       if (before?.generating) {
-        await this.stop().catch(() => {});
-        this._stopRequested = false;
+        await this.stop(page).catch(() => {});
+        if (!isAmbient) this._stopRequested = false;
         await sleep(500);
         before = await inspectSafe();
         if (before?.generating) {
@@ -2183,11 +2282,11 @@ export class GeminiBrowser {
             };
 
             while (Date.now() < deadline) {
-              if (this._stopRequested) {
+              if (!isAmbient && this._stopRequested) {
                 return { ok: true, stopped: true, reply: latestReply || "", url: page.url || "" };
               }
               await sleep(260);
-              if (this._stopRequested) {
+              if (!isAmbient && this._stopRequested) {
                 return { ok: true, stopped: true, reply: latestReply || "", url: page.url || "" };
               }
               if (hasBusReply()) {
@@ -2360,7 +2459,11 @@ export class GeminiBrowser {
       if (autoPoppedChrome) {
         await this.setWindowVisible(false).catch(() => {});
       }
-      this.busy = false;
+      if (isAmbient) {
+        this._ambientBusy = false;
+      } else {
+        this.busy = false;
+      }
     }
   }
 }

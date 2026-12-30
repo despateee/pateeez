@@ -2379,23 +2379,32 @@
     btnSend.disabled = true;
     liveStreamMsgEl = null;
 
-    const res = await window.pateeez.runCommand({
-      text: fullPrompt,
-      displayLabel,
-      attachments,
-      withScreen: visionOn && !attachments.length,
-      bubbleReply: useBubbleMode,
-    });
-    if (!useBubbleMode && res?.previewDataUrl && userEl && !thumbForChat) {
-      const img = document.createElement('img');
-      img.className = 'msg-thumb';
-      img.src = res.previewDataUrl;
-      userEl.appendChild(img);
+    let res = null;
+    try {
+      res = await window.pateeez.runCommand({
+        text: fullPrompt,
+        displayLabel,
+        attachments,
+        withScreen: visionOn && !attachments.length,
+        bubbleReply: useBubbleMode,
+      });
+      if (!useBubbleMode && res?.previewDataUrl && userEl && !thumbForChat) {
+        const img = document.createElement('img');
+        img.className = 'msg-thumb';
+        img.src = res.previewDataUrl;
+        userEl.appendChild(img);
+      }
+    } catch (err) {
+      res = {
+        ok: false,
+        state: 'alert',
+        reply: err?.message || (isEn() ? 'Could not reach AI backend. Please try again.' : 'Không gửi được tin nhắn sang AI. Hãy thử lại nhé.'),
+      };
+    } finally {
+      thinkingBar.classList.add('hidden');
+      busy = false;
+      btnSend.disabled = false;
     }
-
-    thinkingBar.classList.add('hidden');
-    busy = false;
-    btnSend.disabled = false;
     finalizeBotChatTurn(useBubbleMode, res);
     refreshHealth();
     cmdInput.focus();
@@ -2481,6 +2490,8 @@
 
     if (!data.keepPane) {
       setPane(currentProfile.onboardingDone ? 'none' : 'onboard');
+    } else if (activePane === 'none' || activePane === 'chat') {
+      setTimeout(() => { if (!isRecordingVoice) cmdInput.focus(); }, 50);
     }
 
     renderNotes();
