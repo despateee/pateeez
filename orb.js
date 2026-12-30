@@ -86,6 +86,11 @@
   let throwVel = { vx: 0, vy: 0 };
   let shakeEnergy = 0;
   let lastShakeNotify = 0;
+  let lifeState = { energy: 0.86, affinity: 0.56, temper: 0, mood: 'happy', stage: 'awake' };
+  let petTravel = 0;
+  let petLastPt = { x: -999, y: -999, ts: 0 };
+  let lastPetNotify = 0;
+  let lastStartleNotify = 0;
   let pointer = { x: -999, y: -999, active: false };
   let gazeTarget = { x: 0, y: 0 };
   let gaze = { x: 0, y: 0 };
@@ -281,25 +286,33 @@
 
   function genSmile() {
     const arr = [];
-    for (let i = 0; i < N; i++) {
-      if (i < 52) {
-        const u = i / 51;
-        const a = Math.PI * 1.08 + u * Math.PI * 0.84;
-        arr.push({ x: -34 + Math.cos(a) * 22, y: -6 + Math.sin(a) * 20, z: 34, b: 1.42 });
-      } else if (i < 104) {
-        const u = (i - 52) / 51;
-        const a = Math.PI * 1.08 + u * Math.PI * 0.84;
-        arr.push({ x: 34 + Math.cos(a) * 22, y: -6 + Math.sin(a) * 20, z: 34, b: 1.42 });
-      } else if (i < 174) {
-        const u = (i - 104) / 69;
-        const a = Math.PI * 0.14 + u * Math.PI * 0.72;
-        arr.push({ x: Math.cos(a) * 34, y: 14 + Math.sin(a) * 26, z: 34, b: 1.38 });
-      } else {
-        const idx = i - 174;
-        const a = (idx / 66) * Math.PI * 2;
-        const r = 82 + (idx % 5) * 4;
-        arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: -26, b: 0.36 });
+    for (let i = 0; i < 52; i++) {
+      const u = i / 51;
+      const a = Math.PI * 1.08 + u * Math.PI * 0.84;
+      arr.push({ x: -34 + Math.cos(a) * 22, y: -6 + Math.sin(a) * 20, z: 34, b: 1.46 });
+    }
+    for (let i = 0; i < 52; i++) {
+      const u = i / 51;
+      const a = Math.PI * 1.08 + u * Math.PI * 0.84;
+      arr.push({ x: 34 + Math.cos(a) * 22, y: -6 + Math.sin(a) * 20, z: 34, b: 1.46 });
+    }
+    for (let i = 0; i < 66; i++) {
+      const u = i / 65;
+      const a = Math.PI * 0.14 + u * Math.PI * 0.72;
+      arr.push({ x: Math.cos(a) * 34, y: 14 + Math.sin(a) * 26, z: 36, b: 1.42 });
+    }
+    // Warm rosy cheek dots
+    for (const side of [-58, 58]) {
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 7.5, y: 14 + Math.sin(a) * 4.5, z: 38, b: 1.42, hueOverride: '251, 165, 195' });
       }
+    }
+    while (arr.length < N) {
+      const idx = arr.length - 198;
+      const a = (idx / 42) * Math.PI * 2;
+      const r = 82 + (idx % 5) * 4;
+      arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: -26, b: 0.36 });
     }
     return arr;
   }
@@ -310,11 +323,11 @@
       if (i < 54) {
         const a = (i / 54) * Math.PI * 2;
         const r = 16 + (i % 2) * 2.5;
-        arr.push({ x: -34 + Math.cos(a) * r, y: -14 + Math.sin(a) * r, z: 36, b: 1.42 });
+        arr.push({ x: -34 + Math.cos(a) * r, y: -14 + Math.sin(a) * r, z: 36, b: 1.44, blinkEyeY: -14 });
       } else if (i < 74) {
         const a = ((i - 54) / 20) * Math.PI * 2;
-        const r = (i % 3) * 2.4;
-        arr.push({ x: -32 + Math.cos(a) * r, y: -15 + Math.sin(a) * r, z: 42, b: 1.55 });
+        const r = i < 66 ? 5.5 : 2.2;
+        arr.push({ x: -34 + Math.cos(a) * r, y: -14 + Math.sin(a) * r, z: 44, b: 1.62, pupilGaze: 0.68, blinkEyeY: -14 });
       } else if (i < 104) {
         const u = (i - 74) / 29;
         const x = lerp(48, 20, u);
@@ -330,11 +343,11 @@
         const ray = j % 4;
         const u = Math.floor(j / 4) / 3;
         const a = (ray * Math.PI) / 2;
-        arr.push({ x: 60 + Math.cos(a) * u * 10, y: -27 + Math.sin(a) * u * 10, z: 40, b: 1.5 });
+        arr.push({ x: 60 + Math.cos(a) * u * 10, y: -27 + Math.sin(a) * u * 10, z: 40, b: 1.54, hueOverride: '253, 224, 71' });
       } else if (i < 208) {
         const u = (i - 150) / 57;
         const a = Math.PI * 0.12 + u * Math.PI * 0.74;
-        arr.push({ x: Math.cos(a) * 33 + 2, y: 15 + Math.sin(a) * 25 - u * 4, z: 36, b: 1.4 });
+        arr.push({ x: Math.cos(a) * 33 + 2, y: 15 + Math.sin(a) * 25 - u * 4, z: 36, b: 1.42 });
       } else {
         const idx = i - 208;
         const a = (idx / 32) * Math.PI * 2;
@@ -354,46 +367,12 @@
         const x = 16 * Math.pow(Math.sin(u), 3) * 4.4 * shell;
         const y = -(13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u)) * 4.2 * shell;
         const z = Math.sin(u * 2) * 16;
-        arr.push({ x, y: y - 4, z, b: 1.32 });
+        arr.push({ x, y: y - 4, z, b: 1.38, heartBody: true });
       } else {
         const idx = i - 185;
         const a = (idx / 55) * Math.PI * 2;
         const r = 82 + (idx % 4) * 7;
-        arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: -22, b: 0.4 });
-      }
-    }
-    return arr;
-  }
-
-  function genGalaxy() {
-    const arr = [];
-    for (let i = 0; i < N; i++) {
-      const arm = i % 2;
-      const frac = Math.floor(i / 2) / (N / 2);
-      const r = 8 + Math.pow(frac, 0.85) * 94;
-      const a = frac * Math.PI * 3.8 + arm * Math.PI + ((i % 7) - 3) * 0.08;
-      const sy = ((i % 9) - 4) * (3.2 * (1 - frac * 0.65));
-      arr.push({ x: Math.cos(a) * r, y: sy, z: Math.sin(a) * r, b: 1.2 - frac * 0.35 });
-    }
-    return arr;
-  }
-
-  function genNorthStar() {
-    const arr = [];
-    for (let i = 0; i < N; i++) {
-      if (i < 168) {
-        const ray = i % 4;
-        const u = Math.floor(i / 4) / 41;
-        const len = u * 98;
-        const w = (1 - u) * 14;
-        const jit = ((i % 7) - 3) * (w / 3.5);
-        const a = (ray * Math.PI) / 2;
-        arr.push({ x: Math.cos(a) * len - Math.sin(a) * jit, y: Math.sin(a) * len + Math.cos(a) * jit, z: (1 - u) * 24, b: 1.35 - u * 0.35 });
-      } else {
-        const idx = i - 168;
-        const a = (idx / 72) * Math.PI * 2;
-        const r = 42 + (idx % 4) * 9;
-        arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: -16, b: 0.52 });
+        arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: -22, b: 0.42 });
       }
     }
     return arr;
@@ -489,29 +468,6 @@
         const r = idx < 22 ? 12 : 82;
         const cy = idx < 22 ? -72 : 0;
         arr.push({ x: Math.cos(a) * r, y: cy + Math.sin(a) * r, z: idx < 22 ? 28 : -16, b: idx < 22 ? 1.4 : 0.4 });
-      }
-    }
-    return arr;
-  }
-
-  function genQuestion() {
-    const arr = [];
-    for (let i = 0; i < N; i++) {
-      if (i < 130) {
-        const u = i / 129;
-        const a = Math.PI * 1.15 + u * Math.PI * 1.45;
-        const r = 34 + ((i % 3) - 1) * 3;
-        arr.push({ x: Math.cos(a) * r, y: -28 + Math.sin(a) * r, z: 26, b: 1.32 });
-      } else if (i < 170) {
-        const u = (i - 130) / 39;
-        arr.push({ x: (1 - u) * 8, y: 6 + u * 26, z: 26, b: 1.32 });
-      } else if (i < 205) {
-        const a = ((i - 170) / 35) * Math.PI * 2;
-        const r = (i % 4) * 3.2;
-        arr.push({ x: Math.cos(a) * r, y: 56 + Math.sin(a) * r, z: 28, b: 1.45 });
-      } else {
-        const a = ((i - 205) / 35) * Math.PI * 2;
-        arr.push({ x: Math.cos(a) * 86, y: Math.sin(a) * 86, z: -18, b: 0.36 });
       }
     }
     return arr;
@@ -661,79 +617,32 @@
     return arr;
   }
 
-  function genCrown() {
-    const arr = [];
-    const pts = [[-60, 34], [-68, -24], [-28, 8], [0, -48], [28, 8], [68, -24], [60, 34], [-60, 34]];
-    const segCount = pts.length - 1;
-    for (let i = 0; i < N; i++) {
-      if (i < 175) {
-        const seg = Math.floor((i / 175) * segCount);
-        const u = ((i / 175) * segCount) - seg;
-        const p0 = pts[seg];
-        const p1 = pts[Math.min(segCount, seg + 1)];
-        arr.push({ x: lerp(p0[0], p1[0], u), y: lerp(p0[1], p1[1], u), z: 30, b: 1.38 });
-      } else if (i < 205) {
-        const j = i - 175;
-        const peak = j < 10 ? [-68, -32] : j < 20 ? [0, -58] : [68, -32];
-        const a = ((j % 10) / 10) * Math.PI * 2;
-        const r = (j % 3) * 3;
-        arr.push({ x: peak[0] + Math.cos(a) * r, y: peak[1] + Math.sin(a) * r, z: 40, b: 1.55 });
-      } else {
-        const u = (i - 205) / 34;
-        arr.push({ x: lerp(-56, 56, u), y: 46, z: 26, b: 1.15 });
-      }
-    }
-    return arr;
-  }
-
-  function genBolt() {
-    const arr = [];
-    const poly = [[14, -74], [-42, 4], [-2, 4], [-18, 74], [44, -10], [4, -10], [14, -74]];
-    const segs = poly.length - 1;
-    for (let i = 0; i < N; i++) {
-      if (i < 186) {
-        const seg = Math.floor((i / 186) * segs);
-        const u = ((i / 186) * segs) - seg;
-        const p0 = poly[seg];
-        const p1 = poly[Math.min(segs, seg + 1)];
-        arr.push({ x: lerp(p0[0], p1[0], u), y: lerp(p0[1], p1[1], u), z: 32, b: 1.44 });
-      } else {
-        const j = i - 186;
-        const u = j / 53;
-        const x = lerp(8, -8, u) + ((j % 5) - 2) * 5;
-        const y = lerp(-44, 44, u);
-        arr.push({ x, y, z: 24, b: 1.15 });
-      }
-    }
-    return arr;
-  }
-
   function genSleepy() {
     const arr = [];
-    const drawZ = (cx, cy, sz, out, count) => {
+    const drawZ = (cx, cy, sz, out, count, zTier) => {
       for (let k = 0; k < count; k++) {
         const u = k / (count - 1);
         let x, y;
         if (u < 0.33) { const t = u / 0.33; x = lerp(cx - sz, cx + sz, t); y = cy - sz; }
         else if (u < 0.67) { const t = (u - 0.33) / 0.34; x = lerp(cx + sz, cx - sz, t); y = lerp(cy - sz, cy + sz, t); }
         else { const t = (u - 0.67) / 0.33; x = lerp(cx - sz, cx + sz, t); y = cy + sz; }
-        out.push({ x, y, z: 34, b: 1.38 });
+        out.push({ x, y, z: 34, b: 1.42, sleepZ: zTier });
       }
     };
     for (let i = 0; i < 42; i++) {
       const u = i / 41;
-      arr.push({ x: lerp(-54, -14, u), y: 10 + Math.sin(u * Math.PI) * 7, z: 34, b: 1.32 });
+      arr.push({ x: lerp(-54, -14, u), y: 10 + Math.sin(u * Math.PI) * 7, z: 34, b: 1.34 });
     }
     for (let i = 0; i < 42; i++) {
       const u = i / 41;
-      arr.push({ x: lerp(8, 48, u), y: 10 + Math.sin(u * Math.PI) * 7, z: 34, b: 1.32 });
+      arr.push({ x: lerp(8, 48, u), y: 10 + Math.sin(u * Math.PI) * 7, z: 34, b: 1.34 });
     }
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * Math.PI * 2;
-      arr.push({ x: -3 + Math.cos(a) * 9, y: 40 + Math.sin(a) * 11, z: 32, b: 1.25 });
+      arr.push({ x: -3 + Math.cos(a) * 9, y: 40 + Math.sin(a) * 11, z: 32, b: 1.28, sleepMouth: true });
     }
-    drawZ(50, -48, 16, arr, 48);
-    drawZ(22, -22, 10, arr, 36);
+    drawZ(50, -48, 16, arr, 48, 2);
+    drawZ(22, -22, 10, arr, 36, 1);
     while (arr.length < N) {
       const idx = arr.length - 196;
       const a = (idx / 44) * Math.PI * 2;
@@ -744,33 +653,35 @@
 
   function genAngry() {
     const arr = [];
-    for (let i = 0; i < 42; i++) {
-      const u = i / 41;
-      arr.push({ x: lerp(-58, -10, u), y: lerp(-36, -12, u), z: 38, b: 1.5 });
+    for (let i = 0; i < 40; i++) {
+      const u = i / 39;
+      arr.push({ x: lerp(-58, -10, u), y: lerp(-36, -12, u), z: 38, b: 1.52 });
     }
-    for (let i = 0; i < 42; i++) {
-      const u = i / 41;
-      arr.push({ x: lerp(58, 10, u), y: lerp(-36, -12, u), z: 38, b: 1.5 });
+    for (let i = 0; i < 40; i++) {
+      const u = i / 39;
+      arr.push({ x: lerp(58, 10, u), y: lerp(-36, -12, u), z: 38, b: 1.52 });
     }
-    for (let i = 0; i < 36; i++) {
-      const a = (i / 36) * Math.PI * 2;
-      arr.push({ x: -34 + Math.cos(a) * 12, y: -4 + Math.sin(a) * 7, z: 36, b: 1.45 });
-    }
-    for (let i = 0; i < 36; i++) {
-      const a = (i / 36) * Math.PI * 2;
-      arr.push({ x: 34 + Math.cos(a) * 12, y: -4 + Math.sin(a) * 7, z: 36, b: 1.45 });
+    for (const side of [-34, 34]) {
+      for (let i = 0; i < 26; i++) {
+        const a = (i / 26) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 13, y: -3 + Math.sin(a) * 8, z: 36, b: 1.44 });
+      }
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 4.2, y: -3 + Math.sin(a) * 4.2, z: 44, b: 1.66, pupilGaze: 0.52, hueOverride: '254, 202, 202' });
+      }
     }
     for (let i = 0; i < 48; i++) {
       const u = i / 47;
       const a = Math.PI * 1.15 + u * Math.PI * 0.7;
-      arr.push({ x: Math.cos(a) * 34, y: 42 + Math.sin(a) * 20, z: 36, b: 1.42 });
+      arr.push({ x: Math.cos(a) * 34, y: 42 + Math.sin(a) * 20, z: 36, b: 1.44 });
     }
     for (let i = 0; i < 36; i++) {
       const q = i % 4;
       const u = Math.floor(i / 4) / 8;
       const ang = (q * Math.PI) / 2 + Math.PI / 4;
       const r = 6 + u * 12;
-      arr.push({ x: 56 + Math.cos(ang) * r, y: -54 + Math.sin(ang) * r, z: 42, b: 1.55 });
+      arr.push({ x: 56 + Math.cos(ang) * r, y: -54 + Math.sin(ang) * r, z: 42, b: 1.6, angryVein: true, hueOverride: '254, 202, 202' });
     }
     return arr;
   }
@@ -844,14 +755,14 @@
       const r = i < 20 ? 12 : 4;
       const ox = i < 20 ? 0 : -3;
       const oy = i < 20 ? 0 : -4;
-      arr.push({ x: -34 + ox + Math.cos(a) * r, y: -12 + oy + Math.sin(a) * r, z: 38, b: 1.48, thinkEye: true });
+      arr.push({ x: -34 + ox + Math.cos(a) * r, y: -12 + oy + Math.sin(a) * r, z: 38, b: 1.48, thinkEye: true, blinkEyeY: -12 });
     }
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * Math.PI * 2;
       const r = i < 20 ? 12 : 4;
       const ox = i < 20 ? 0 : -2;
       const oy = i < 20 ? 0 : -3;
-      arr.push({ x: 32 + ox + Math.cos(a) * r, y: -10 + oy + Math.sin(a) * (r * 0.65), z: 38, b: 1.48, thinkEye: true });
+      arr.push({ x: 32 + ox + Math.cos(a) * r, y: -10 + oy + Math.sin(a) * (r * 0.65), z: 38, b: 1.48, thinkEye: true, blinkEyeY: -10 });
     }
     for (let i = 0; i < 32; i++) {
       const u = i / 31;
@@ -1129,31 +1040,6 @@
     return arr;
   }
 
-  function genGg() {
-    // Crisp glowing "G G" celebration sign
-    const arr = [];
-    const drawG = (cx, count) => {
-      for (let i = 0; i < count; i++) {
-        if (i < count * 0.72) {
-          const u = i / (count * 0.72 - 1);
-          const a = -Math.PI * 0.22 - u * Math.PI * 1.56;
-          arr.push({ x: cx + Math.cos(a) * 32, y: Math.sin(a) * 42, z: 34, b: 1.5 });
-        } else {
-          const u = (i - count * 0.72) / (count * 0.28 - 1);
-          arr.push({ x: lerp(cx + 2, cx + 30, u), y: 4, z: 36, b: 1.55 });
-        }
-      }
-    };
-    drawG(-42, 102);
-    drawG(42, 102);
-    while (arr.length < N) {
-      const idx = arr.length - 204;
-      const a = (idx / 36) * Math.PI * 2;
-      arr.push({ x: Math.cos(a) * 86, y: Math.sin(a) * 86, z: -22, b: 0.4 });
-    }
-    return arr;
-  }
-
   function genCry() {
     // Cute crying eyes + falling shimmering tear streams
     const arr = [];
@@ -1208,15 +1094,15 @@
   }
 
   function genShock() {
-    // Wide-eyed O_O surprised expression + shock lines
+    // Wide-eyed O_O surprised expression tracking cursor + shock burst lines!
     const arr = [];
-    for (let i = 0; i < 52; i++) { const a = (i / 52) * Math.PI * 2; arr.push({ x: -34 + Math.cos(a) * 20, y: -16 + Math.sin(a) * 22, z: 38, b: 1.5 }); }
-    for (let i = 0; i < 52; i++) { const a = (i / 52) * Math.PI * 2; arr.push({ x: 34 + Math.cos(a) * 20, y: -16 + Math.sin(a) * 22, z: 38, b: 1.5 }); }
-    // Tiny dilated pupils
+    for (let i = 0; i < 52; i++) { const a = (i / 52) * Math.PI * 2; arr.push({ x: -34 + Math.cos(a) * 20, y: -16 + Math.sin(a) * 22, z: 38, b: 1.5, blinkEyeY: -16 }); }
+    for (let i = 0; i < 52; i++) { const a = (i / 52) * Math.PI * 2; arr.push({ x: 34 + Math.cos(a) * 20, y: -16 + Math.sin(a) * 22, z: 38, b: 1.5, blinkEyeY: -16 }); }
+    // Tiny startled pupils following your mouse!
     for (let i = 0; i < 16; i++) {
       const side = i < 8 ? -34 : 34;
       const a = ((i % 8) / 8) * Math.PI * 2;
-      arr.push({ x: side + Math.cos(a) * 4, y: -16 + Math.sin(a) * 4, z: 44, b: 1.65 });
+      arr.push({ x: side + Math.cos(a) * 4.5, y: -16 + Math.sin(a) * 4.5, z: 44, b: 1.68, pupilGaze: 0.85, blinkEyeY: -16 });
     }
     // Round "O" mouth
     for (let i = 0; i < 54; i++) { const a = (i / 54) * Math.PI * 2; arr.push({ x: Math.cos(a) * 16, y: 34 + Math.sin(a) * 22, z: 38, b: 1.48 }); }
@@ -1227,159 +1113,6 @@
       const u = Math.floor(idx / 8) / 8;
       const a = (ray * Math.PI) / 4;
       arr.push({ x: Math.cos(a) * (68 + u * 24), y: Math.sin(a) * (68 + u * 24), z: 12, b: 1.2 - u * 0.4 });
-    }
-    return arr;
-  }
-
-  function genBlush() {
-    // Shy rosy-cheeked cute smile with glowing cheek stripes
-    const arr = [];
-    for (let i = 0; i < 44; i++) {
-      const u = i / 43;
-      const a = Math.PI * 1.1 + u * Math.PI * 0.8;
-      arr.push({ x: -32 + Math.cos(a) * 19, y: -8 + Math.sin(a) * 16, z: 36, b: 1.46 });
-    }
-    for (let i = 0; i < 44; i++) {
-      const u = i / 43;
-      const a = Math.PI * 1.1 + u * Math.PI * 0.8;
-      arr.push({ x: 32 + Math.cos(a) * 19, y: -8 + Math.sin(a) * 16, z: 36, b: 1.46 });
-    }
-    // Small shy 'w' mouth
-    for (let i = 0; i < 42; i++) {
-      const u = i / 41;
-      const x = lerp(-20, 20, u);
-      const y = 26 + Math.abs(Math.sin(u * Math.PI * 2)) * 9;
-      arr.push({ x, y, z: 36, b: 1.42 });
-    }
-    // Rosy diagonal blush hashes on left & right cheeks
-    for (let i = 0; i < 72; i++) {
-      const side = i < 36 ? -48 : 48;
-      const sIdx = Math.floor((i % 36) / 12);
-      const u = (i % 12) / 11;
-      const bx = side + (sIdx - 1) * 10;
-      arr.push({ x: bx - 4 + u * 8, y: 12 + u * 12, z: 40, b: 1.52, blushCheek: true });
-    }
-    while (arr.length < N) {
-      const idx = arr.length - 202;
-      const a = (idx / 38) * Math.PI * 2;
-      arr.push({ x: Math.cos(a) * 84, y: Math.sin(a) * 84, z: -24, b: 0.36 });
-    }
-    return arr;
-  }
-
-  function genNerd() {
-    // Round intellectual glasses + bright specular lens glint!
-    const arr = [];
-    for (let i = 0; i < 66; i++) { const a = (i / 66) * Math.PI * 2; arr.push({ x: -38 + Math.cos(a) * 26, y: -10 + Math.sin(a) * 26, z: 36, b: 1.48 }); }
-    for (let i = 0; i < 66; i++) { const a = (i / 66) * Math.PI * 2; arr.push({ x: 38 + Math.cos(a) * 26, y: -10 + Math.sin(a) * 26, z: 36, b: 1.48 }); }
-    // Nose bridge
-    for (let i = 0; i < 16; i++) { const u = i / 15; arr.push({ x: lerp(-12, 12, u), y: -14 - Math.sin(u * Math.PI) * 5, z: 38, b: 1.5 }); }
-    // Specular lens flash lines
-    for (let i = 0; i < 32; i++) {
-      const side = i < 16 ? -44 : 32;
-      const u = (i % 16) / 15;
-      arr.push({ x: side + u * 16, y: -24 + u * 16, z: 44, b: 1.65 });
-    }
-    // Confident slight smirk
-    for (let i = 0; i < 34; i++) {
-      const u = i / 33;
-      arr.push({ x: lerp(-20, 22, u), y: 36 + Math.sin(u * Math.PI) * 8, z: 34, b: 1.38 });
-    }
-    while (arr.length < N) {
-      const idx = arr.length - 214;
-      const a = (idx / 26) * Math.PI * 2;
-      arr.push({ x: Math.cos(a) * 88, y: Math.sin(a) * 88, z: -24, b: 0.34 });
-    }
-    return arr;
-  }
-
-  function genFire() {
-    // Blazing rising star flame (deadline / hot streak!)
-    const arr = [];
-    for (let i = 0; i < N; i++) {
-      const u = i / (N - 1);
-      const y = lerp(64, -76, u);
-      const env = Math.sin(Math.pow(u, 0.72) * Math.PI);
-      const w = env * (i % 3 === 0 ? 52 : 34);
-      const a = i * goldenAngle;
-      const x = Math.cos(a) * w;
-      const z = Math.sin(a) * w * 0.65;
-      arr.push({ x, y, z, b: 1.55 - u * 0.45, fireU: u, fireSeed: i });
-    }
-    return arr;
-  }
-
-  function genRocket() {
-    // Turbo rocket ship with animated starlight exhaust!
-    const arr = [];
-    // Fuselage body & nosecone
-    for (let i = 0; i < 96; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const u = Math.floor(i / 2) / 47;
-      const w = Math.sin(Math.pow(u, 0.62) * Math.PI) * 26;
-      arr.push({ x: side * w, y: lerp(-72, 30, u), z: 30, b: 1.48 });
-    }
-    // Cockpit porthole
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      arr.push({ x: Math.cos(a) * 10, y: -22 + Math.sin(a) * 10, z: 42, b: 1.62 });
-    }
-    // Twin side fins
-    for (let i = 0; i < 44; i++) {
-      const side = i < 22 ? -1 : 1;
-      const u = (i % 22) / 21;
-      arr.push({ x: side * lerp(22, 48, u), y: lerp(4, 38, u), z: 26, b: 1.42 });
-    }
-    // Animated exhaust jet particles
-    while (arr.length < N) {
-      const idx = arr.length - 164;
-      const u = idx / 75;
-      const spread = u * 18;
-      arr.push({
-        x: Math.sin(idx * 2.4) * spread,
-        y: 34 + u * 54,
-        z: 24,
-        b: 1.6 - u * 0.9,
-        jetU: u,
-        jetSeed: idx,
-      });
-    }
-    return arr;
-  }
-
-  function genShield() {
-    // Protective Focus Shield + inner check mark
-    const arr = [];
-    const poly = [[0, -68], [56, -46], [52, 8], [26, 48], [0, 72], [-26, 48], [-52, 8], [-56, -46], [0, -68]];
-    const segs = poly.length - 1;
-    for (let i = 0; i < 168; i++) {
-      const seg = Math.floor((i / 168) * segs);
-      const u = (i / 168) * segs - seg;
-      const p0 = poly[seg];
-      const p1 = poly[Math.min(segs, seg + 1)];
-      arr.push({ x: lerp(p0[0], p1[0], u), y: lerp(p0[1], p1[1], u), z: 32, b: 1.46 });
-    }
-    // Inner checkmark
-    for (let i = 0; i < 28; i++) { const u = i / 27; arr.push({ x: lerp(-24, -4, u), y: lerp(2, 22, u), z: 40, b: 1.6 }); }
-    for (let i = 0; i < 44; i++) { const u = i / 43; arr.push({ x: lerp(-4, 28, u), y: lerp(22, -20, u), z: 40, b: 1.6 }); }
-    return arr;
-  }
-
-  function genButterfly() {
-    // Graceful 3D Flapping Butterfly Wings (chill / weekend mode!)
-    const arr = [];
-    for (let i = 0; i < 208; i++) {
-      const th = (i / 208) * Math.PI * 2;
-      const r = (Math.exp(Math.cos(th)) - 2 * Math.cos(4 * th) - Math.pow(Math.sin(th / 12), 5)) * 21;
-      const x = Math.sin(th) * r;
-      const y = -Math.cos(th) * r;
-      arr.push({ x, y, z: 24, b: 1.38, wingSide: x >= 0 ? 1 : -1 });
-    }
-    // Body spine
-    while (arr.length < N) {
-      const idx = arr.length - 208;
-      const u = idx / 31;
-      arr.push({ x: 0, y: lerp(-38, 38, u), z: 34, b: 1.55 });
     }
     return arr;
   }
@@ -1499,47 +1232,6 @@
     return padToN(arr);
   }
 
-  function genYasuoR() {
-    // Yasuo R — Trăn Trối (Last Breath: 3 blazing criss-crossing anime katana slash arcs + airborne ring!)
-    const arr = [];
-    const slashes = [
-      { x0: -78, y0: -56, x1: 78, y1: 52, bend: -22, id: 1 },
-      { x0: 76, y0: -60, x1: -74, y1: 56, bend: 24, id: 2 },
-      { x0: -82, y0: 12, x1: 82, y1: -18, bend: -28, id: 3 },
-    ];
-    for (let s = 0; s < 3; s++) {
-      const sl = slashes[s];
-      for (let k = 0; k < 56; k++) {
-        const u = k / 55;
-        const arch = Math.sin(u * Math.PI) * sl.bend;
-        const thick = ((k % 3) - 1) * (1 - Math.abs(u - 0.5) * 1.6) * 4.5;
-        arr.push({
-          x: lerp(sl.x0, sl.x1, u) + thick,
-          y: lerp(sl.y0, sl.y1, u) + arch,
-          z: 36 + Math.sin(u * Math.PI) * 18,
-          b: 1.65 - Math.abs(u - 0.5) * 0.5,
-          katanaSlashId: sl.id,
-          katanaU: u,
-          hueOverride: sl.id === 3 ? '251, 191, 36' : '125, 211, 252',
-        });
-      }
-    }
-    // Suspended airborne tornado ring at center
-    for (let i = 0; i < 72; i++) {
-      const a = (i / 72) * Math.PI * 2;
-      const r = i < 42 ? 32 : 66;
-      arr.push({
-        x: Math.cos(a) * r,
-        y: Math.sin(a) * r * 0.45 + (i < 42 ? 26 : 0),
-        z: Math.sin(a) * r * 0.65,
-        b: i < 42 ? 1.48 : 0.72,
-        lolRing: i < 42 ? 2.4 : -1.2,
-        hueOverride: i < 42 ? '240, 253, 255' : '56, 189, 248',
-      });
-    }
-    return padToN(arr);
-  }
-
   function genLeeSinR() {
     // Lee Sin R — Nộ Long Cước (Dragon's Rage: Fiery Dragon Head + Blasting Sonic Kick Rings!)
     const arr = [];
@@ -1646,252 +1338,6 @@
       const a = ((i % 18) / 18) * Math.PI * 2;
       const r = ring === 0 ? 34 : 50;
       arr.push({ x: -34 + ring * 26 + Math.cos(a) * 9, y: Math.sin(a) * r, z: 24, b: 1.35, hueOverride: '253, 224, 71' });
-    }
-    return padToN(arr);
-  }
-
-  function genAhriE() {
-    // Ahri E — Hôn Gió (Glowing Rose-Pink Charm Heart + Swaying Mystic Fox Tails!)
-    const arr = [];
-    // Luminous Charm Heart at center
-    for (let i = 0; i < 108; i++) {
-      const u = (i / 107) * Math.PI * 2;
-      const x = 16 * Math.pow(Math.sin(u), 3) * 2.5;
-      const y = -(13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u)) * 2.4;
-      arr.push({ x, y: y - 4, z: 42, b: 1.62, ahriHeart: true, hueOverride: '244, 114, 182' });
-    }
-    // 6 sweeping mystic spirit fox-tails fanning left & right!
-    for (let tIdx = 0; tIdx < 6; tIdx++) {
-      const side = tIdx < 3 ? -1 : 1;
-      const slot = tIdx % 3;
-      const angOff = (slot - 1) * 0.42;
-      for (let k = 0; k < 22; k++) {
-        const u = k / 21;
-        const r = 30 + u * 62;
-        const a = (side > 0 ? 0 : Math.PI) + angOff + Math.sin(u * Math.PI) * 0.28 * side;
-        arr.push({
-          x: Math.cos(a) * r,
-          y: 12 + Math.sin(a) * r * 0.85 - u * 16,
-          z: 18 - u * 12,
-          b: 1.38 - u * 0.4,
-          ahriTailSide: side,
-          ahriTailU: u,
-          ahriTailSlot: slot,
-          hueOverride: slot === 1 ? '251, 207, 232' : '192, 132, 252',
-        });
-      }
-    }
-    return padToN(arr);
-  }
-
-  function genTeemoR() {
-    // Teemo R — Nấm Độc (Glowing Noxious Mushroom + Rising Toxic Emerald Spores!)
-    const arr = [];
-    // Dome mushroom cap
-    for (let i = 0; i < 82; i++) {
-      const u = i / 81;
-      const a = Math.PI + u * Math.PI;
-      arr.push({ x: Math.cos(a) * 58, y: 4 + Math.sin(a) * 50, z: 34, b: 1.52, hueOverride: '167, 139, 250' });
-    }
-    // Cap bottom rim
-    for (let i = 0; i < 36; i++) {
-      const u = i / 35;
-      arr.push({ x: lerp(-58, 58, u), y: 4 + Math.sin(u * Math.PI) * 8, z: 34, b: 1.45, hueOverride: '167, 139, 250' });
-    }
-    // 3 glowing toxic spots on the mushroom cap
-    const spots = [[-26, -18, 8], [2, -32, 10], [28, -16, 8]];
-    for (let s = 0; s < 3; s++) {
-      for (let k = 0; k < 10; k++) {
-        const a = (k / 10) * Math.PI * 2;
-        arr.push({ x: spots[s][0] + Math.cos(a) * spots[s][2], y: spots[s][1] + Math.sin(a) * spots[s][2], z: 42, b: 1.65, hueOverride: '74, 222, 128' });
-      }
-    }
-    // Plump stem
-    for (let i = 0; i < 44; i++) {
-      const side = i < 16 ? -1 : i < 32 ? 1 : 0;
-      const u = (i % 16) / 15;
-      if (side !== 0) {
-        arr.push({ x: side * lerp(18, 26, u), y: lerp(12, 58, u), z: 30, b: 1.4, hueOverride: '254, 240, 195' });
-      } else {
-        arr.push({ x: lerp(-24, 24, (i - 32) / 11), y: 58, z: 30, b: 1.38, hueOverride: '254, 240, 195' });
-      }
-    }
-    // Rising toxic emerald spore bubbles!
-    for (let i = 0; i < 48; i++) {
-      const lane = i % 4;
-      const u = Math.floor(i / 4) / 11;
-      arr.push({
-        x: (lane - 1.5) * 32,
-        y: -48 - u * 40,
-        z: 26,
-        b: 1.5 - u * 0.65,
-        sporeU: u,
-        sporeLane: lane,
-        hueOverride: '52, 211, 153',
-      });
-    }
-    return padToN(arr);
-  }
-
-  function genJinxR() {
-    // Jinx R — Tên Lửa Cá Mập Siêu Khủng Khiếp (Grinning Shark Rocket + Neon Exhaust!)
-    const arr = [];
-    // Warhead body (tilted 35deg up-right)
-    const cosA = Math.cos(-0.62), sinA = Math.sin(-0.62);
-    const rot = (x, y, z, b, extra = {}) => ({
-      x: x * cosA - y * sinA,
-      y: x * sinA + y * cosA,
-      z, b, ...extra,
-    });
-    for (let i = 0; i < 86; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const u = Math.floor(i / 2) / 42;
-      const rx = lerp(-34, 64, u);
-      const ry = side * Math.sin(Math.pow(1 - u, 0.55) * Math.PI) * 28;
-      arr.push(rot(rx, ry, 34, 1.48, { hueOverride: '56, 189, 248' }));
-    }
-    // Grinning shark mouth zigzag teeth!
-    for (let i = 0; i < 36; i++) {
-      const u = i / 35;
-      const rx = lerp(10, 48, u);
-      const ry = 4 + Math.sin(u * Math.PI * 5) * 9;
-      arr.push(rot(rx, ry, 44, 1.62, { hueOverride: '255, 255, 255' }));
-    }
-    // Glowing Neon-Pink crazy eye
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2;
-      arr.push(rot(26 + Math.cos(a) * 7, -10 + Math.sin(a) * 7, 46, 1.68, { hueOverride: '244, 114, 182' }));
-    }
-    // Twin tail fins
-    for (let i = 0; i < 32; i++) {
-      const side = i < 16 ? -1 : 1;
-      const u = (i % 16) / 15;
-      arr.push(rot(lerp(-18, -46, u), side * lerp(18, 42, u), 30, 1.45, { hueOverride: '244, 114, 182' }));
-    }
-    // Blazing neon pink & cyan exhaust jet!
-    for (let i = 0; i < 68; i++) {
-      const u = i / 67;
-      arr.push({
-        x: -36, y: 24, z: 26,
-        b: 1.62 - u * 0.85,
-        jinxJetU: u,
-        jinxJetSeed: i,
-        hueOverride: i % 2 === 0 ? '244, 114, 182' : '56, 189, 248',
-      });
-    }
-    return padToN(arr);
-  }
-
-  function genDariusR() {
-    // Darius R — Máy Chém Noxus (Double-Bladed Crimson Battle Axe + 5 Blood Hemorrhage Stacks!)
-    const arr = [];
-    // Heavy central axe shaft
-    for (let i = 0; i < 48; i++) {
-      const u = i / 47;
-      arr.push({ x: ((i % 2) - 0.5) * 6, y: lerp(-46, 74, u), z: 32, b: 1.42, dariusAxe: true, hueOverride: '203, 213, 225' });
-    }
-    // Left & Right sweeping crimson crescent battle-axe blades
-    for (let side of [-1, 1]) {
-      for (let k = 0; k < 66; k++) {
-        const u = k / 65;
-        const a = -Math.PI * 0.44 + u * Math.PI * 0.88;
-        const outer = k % 3 !== 0;
-        const rx = side * (outer ? 18 + Math.cos(a) * 54 : 10 + Math.cos(a) * 32);
-        const ry = -6 + Math.sin(a) * (outer ? 48 : 30);
-        arr.push({ x: rx, y: ry, z: 36, b: outer ? 1.62 : 1.32, dariusAxe: true, hueOverride: outer ? '239, 68, 68' : '248, 113, 113' });
-      }
-    }
-    // 5 Glowing Crimson Hemorrhage Blood Stacks floating above the axe!
-    for (let d = 0; d < 5; d++) {
-      const cx = (d - 2) * 26;
-      const cy = -68 + Math.abs(d - 2) * 7;
-      for (let k = 0; k < 12; k++) {
-        const u = (k / 12) * Math.PI * 2;
-        arr.push({
-          x: cx + Math.cos(u) * 5.5,
-          y: cy + Math.sin(u) * 7.5,
-          z: 42,
-          b: 1.65,
-          bloodIdx: d + 1,
-          hueOverride: '239, 68, 68',
-        });
-      }
-    }
-    return padToN(arr);
-  }
-
-  function genThreshQ() {
-    // Thresh Q — Án Tử & Lồng Đèn (Spectral Soul-Green Scythe Hook + Rattling Chain!)
-    const arr = [];
-    // Curved spectral scythe hook on right/top
-    for (let i = 0; i < 96; i++) {
-      const u = i / 95;
-      const a = -Math.PI * 0.85 + u * Math.PI * 1.42;
-      const r = 42 + (i % 2) * 7;
-      arr.push({ x: 18 + Math.cos(a) * r, y: -12 + Math.sin(a) * r, z: 36, b: 1.6, threshHook: true, hueOverride: '52, 211, 153' });
-    }
-    // Razor barb tip
-    for (let i = 0; i < 20; i++) {
-      const u = i / 19;
-      arr.push({ x: lerp(24, 54, u), y: lerp(30, 8, u), z: 40, b: 1.65, threshHook: true, hueOverride: '167, 243, 208' });
-    }
-    // Wavy spectral chain trailing left-bottom
-    for (let i = 0; i < 82; i++) {
-      const u = i / 81;
-      const link = Math.sin(u * Math.PI * 8) * 6;
-      arr.push({
-        x: lerp(-12, -82, u),
-        y: lerp(18, 62, u) + link,
-        z: 28,
-        b: 1.44 - u * 0.35,
-        chainU: u,
-        hueOverride: '16, 185, 129',
-      });
-    }
-    // Floating ghostly soul orbs around the hook
-    for (let i = 0; i < 42; i++) {
-      const s = i % 3;
-      const k = Math.floor(i / 3) / 14;
-      const a = k * Math.PI * 2;
-      const cx = s === 0 ? -42 : s === 1 ? 54 : -18;
-      const cy = s === 0 ? -42 : s === 1 ? -50 : 54;
-      arr.push({ x: cx + Math.cos(a) * 8, y: cy + Math.sin(a) * 8, z: 22, b: 1.48, soulIdx: s + 1, hueOverride: '110, 231, 183' });
-    }
-    return padToN(arr);
-  }
-
-  function genEzrealR() {
-    // Ezreal R — Cung Ánh Sáng (Radiant Golden Crescent Energy Wave!)
-    const arr = [];
-    // Thick sweeping golden crescent banana arc
-    for (let i = 0; i < 164; i++) {
-      const layer = i % 3;
-      const u = Math.floor(i / 3) / 54;
-      const a = -Math.PI * 0.48 + u * Math.PI * 0.96;
-      const r = 64 - layer * 10;
-      const xShift = -16 + layer * 10;
-      arr.push({
-        x: xShift + Math.cos(a) * r,
-        y: Math.sin(a) * (r * 1.15),
-        z: 36 - layer * 5,
-        b: 1.65 - layer * 0.2,
-        ezWave: true,
-        hueOverride: layer === 0 ? '254, 240, 138' : '251, 191, 36',
-      });
-    }
-    // Sparkling arcane speed trails behind the wave
-    for (let i = 0; i < 76; i++) {
-      const lane = i % 5;
-      const u = Math.floor(i / 5) / 15;
-      arr.push({
-        x: lerp(26, -78, u),
-        y: (lane - 2) * 26,
-        z: 24,
-        b: 1.45 - u * 0.85,
-        ezTrailU: u,
-        ezTrailLane: lane,
-        hueOverride: lane % 2 === 0 ? '125, 211, 252' : '253, 224, 71',
-      });
     }
     return padToN(arr);
   }
@@ -2006,74 +1452,6 @@
     return padToN(arr);
   }
 
-  function genLolBaron() {
-    // Baron Nashor — 3-Headed Void Purple Monster Silhouette + 6 Glowing Magenta Eyes!
-    const arr = [];
-    // Central towering Baron body & crest
-    for (let i = 0; i < 96; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const u = Math.floor(i / 2) / 47;
-      const w = 14 + Math.sin(u * Math.PI) * 26 + (u < 0.25 ? 10 : 0);
-      arr.push({ x: side * w, y: lerp(-68, 62, u), z: 34, b: 1.48, baronPart: 0, hueOverride: '168, 85, 247' });
-    }
-    // Left & Right flanking mini-heads
-    for (let side of [-1, 1]) {
-      for (let k = 0; k < 44; k++) {
-        const u = k / 43;
-        const a = (side > 0 ? -0.4 : Math.PI - 0.6) + u * 2.2;
-        const rx = side * (48 + Math.cos(a) * 20);
-        const ry = 6 + Math.sin(a) * 32;
-        arr.push({ x: rx, y: ry, z: 30, b: 1.42, baronPart: side, hueOverride: '192, 132, 252' });
-      }
-    }
-    // 6 Glowing Magenta Void Eyes (2 on main head, 2 on each side head)
-    const eyes = [[-10, -40], [10, -40], [-14, -24], [14, -24], [-54, -8], [54, -8]];
-    for (let e = 0; e < 6; e++) {
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        arr.push({ x: eyes[e][0] + Math.cos(a) * 4, y: eyes[e][1] + Math.sin(a) * 4, z: 46, b: 1.7, hueOverride: '232, 121, 249' });
-      }
-    }
-    // Swirling Void aura ring
-    return padToN(arr, -16);
-  }
-
-  // --- 16 NEW LIVELY EMOTION, CHARACTER & NATURE EXPRESSIONS ---
-  function genKiss() {
-    // Cute Winking Kiss + Drifting Floating Hearts!
-    const arr = [];
-    // Left open cute eye
-    for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; arr.push({ x: -34 + Math.cos(a) * 14, y: -18 + Math.sin(a) * 14, z: 36, b: 1.48 }); }
-    // Right winking arc >
-    for (let i = 0; i < 36; i++) {
-      const u = i / 35;
-      const y = i < 18 ? lerp(-28, -16, u * 2) : lerp(-16, -4, (u - 0.5) * 2);
-      const x = i < 18 ? lerp(46, 22, u * 2) : lerp(22, 46, (u - 0.5) * 2);
-      arr.push({ x, y, z: 38, b: 1.52 });
-    }
-    // Puckered "3" kiss mouth
-    for (let i = 0; i < 42; i++) {
-      const u = i / 41;
-      const top = u < 0.5;
-      const t = top ? u * 2 : (u - 0.5) * 2;
-      const a = -Math.PI * 0.45 + t * Math.PI * 0.9;
-      arr.push({ x: -4 + Math.cos(a) * 14, y: (top ? 16 : 34) + Math.sin(a) * 10, z: 38, b: 1.5 });
-    }
-    // 2 Floating Rose-Pink Hearts blowing out!
-    for (let h = 0; h < 2; h++) {
-      const cx = h === 0 ? 48 : 74;
-      const cy = h === 0 ? 20 : -14;
-      const sc = h === 0 ? 1.15 : 0.82;
-      for (let k = 0; k < 42; k++) {
-        const u = (k / 42) * Math.PI * 2;
-        const hx = 16 * Math.pow(Math.sin(u), 3) * sc;
-        const hy = -(13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u)) * sc;
-        arr.push({ x: cx + hx, y: cy + hy, z: 44, b: 1.62, kissHeart: h + 1, hueOverride: '244, 114, 182' });
-      }
-    }
-    return padToN(arr);
-  }
-
   function genSmirk() {
     // Cheeky Smug "Cà khịa" Face (Cocked Brow + Sly Sideways Grin!)
     const arr = [];
@@ -2081,16 +1459,16 @@
     for (let i = 0; i < 28; i++) { const u = i / 27; arr.push({ x: lerp(-56, -16, u), y: -36 - Math.sin(u * Math.PI) * 14, z: 38, b: 1.52 }); }
     // Right low cool eyebrow
     for (let i = 0; i < 28; i++) { const u = i / 27; arr.push({ x: lerp(16, 56, u), y: lerp(-24, -28, u), z: 38, b: 1.52 }); }
-    // Half-lidded sly eyes glancing right
+    // Half-lidded sly eyes glancing dynamically toward cursor
     for (let side of [-34, 34]) {
       for (let k = 0; k < 34; k++) {
         const u = k / 33;
         const top = k < 17;
-        arr.push({ x: side + lerp(-18, 18, top ? u * 2 : (u - 0.5) * 2), y: top ? -14 : -14 + Math.sin((u - 0.5) * 2 * Math.PI) * 12, z: 38, b: 1.46 });
+        arr.push({ x: side + lerp(-18, 18, top ? u * 2 : (u - 0.5) * 2), y: top ? -14 : -14 + Math.sin((u - 0.5) * 2 * Math.PI) * 12, z: 38, b: 1.46, blinkEyeY: -12 });
       }
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * Math.PI * 2;
-        arr.push({ x: side + 6 + Math.cos(a) * 4, y: -8 + Math.sin(a) * 4, z: 44, b: 1.65 });
+        arr.push({ x: side + 4 + Math.cos(a) * 4.5, y: -9 + Math.sin(a) * 4.5, z: 44, b: 1.68, pupilGaze: 0.62, blinkEyeY: -12 });
       }
     }
     // Iconic crooked upward smirk
@@ -2146,105 +1524,6 @@
     return padToN(arr);
   }
 
-  function genAngel() {
-    // Peaceful Angel Smile + Glowing Spinning Golden 3D Halo!
-    const arr = [];
-    for (let side of [-32, 32]) {
-      for (let k = 0; k < 38; k++) {
-        const u = k / 37;
-        const a = Math.PI * 1.1 + u * Math.PI * 0.8;
-        arr.push({ x: side + Math.cos(a) * 19, y: 2 + Math.sin(a) * 16, z: 36, b: 1.48 });
-      }
-    }
-    for (let i = 0; i < 54; i++) {
-      const u = i / 53;
-      const a = Math.PI * 0.15 + u * Math.PI * 0.7;
-      arr.push({ x: Math.cos(a) * 30, y: 24 + Math.sin(a) * 20, z: 36, b: 1.46 });
-    }
-    // Floating Golden 3D Halo Ring overhead!
-    for (let i = 0; i < 76; i++) {
-      const a = (i / 76) * Math.PI * 2;
-      const r = i < 50 ? 48 : 38;
-      arr.push({ x: Math.cos(a) * r, y: -52 + Math.sin(a) * (r * 0.28), z: 24 + Math.sin(a) * 24, b: 1.66, angelHaloA: a, angelHaloR: r, hueOverride: '253, 224, 71' });
-    }
-    return padToN(arr);
-  }
-
-  function genDevil() {
-    // Mischievous Devil (Curved Crimson Horns + Sly Eyes + Fanged Grin!)
-    const arr = [];
-    // Twin curved devil horns
-    for (let side of [-1, 1]) {
-      for (let k = 0; k < 36; k++) {
-        const u = k / 35;
-        const x = side * (24 + u * 34);
-        const y = -34 - Math.sin(u * Math.PI * 0.75) * 44;
-        arr.push({ x, y, z: 38, b: 1.6, hueOverride: '239, 68, 68' });
-      }
-    }
-    // Slanted mischievous brows & glowing eyes
-    for (let side of [-1, 1]) {
-      for (let k = 0; k < 34; k++) {
-        const u = k / 33;
-        arr.push({ x: side * lerp(14, 48, u), y: lerp(-8, -22, u) + (k % 2) * 8, z: 40, b: 1.56, hueOverride: '248, 113, 113' });
-      }
-    }
-    // Wide wicked grin with twin little fangs
-    for (let i = 0; i < 64; i++) {
-      const u = i / 63;
-      const a = Math.PI * 0.1 + u * Math.PI * 0.8;
-      const fang = Math.abs(u - 0.28) < 0.05 || Math.abs(u - 0.72) < 0.05 ? 10 : 0;
-      arr.push({ x: Math.cos(a) * 38, y: 16 + Math.sin(a) * 26 + fang, z: 38, b: 1.52, hueOverride: '251, 113, 133' });
-    }
-    return padToN(arr);
-  }
-
-  function genStarEyes() {
-    // Starstruck — Two Rotating 4-Point Sparkling Stars for Eyes + Excited Smile!
-    const arr = [];
-    for (let side of [-36, 36]) {
-      for (let k = 0; k < 72; k++) {
-        const ray = k % 4;
-        const u = Math.floor(k / 4) / 17;
-        const a = (ray * Math.PI) / 2;
-        const len = u * 28;
-        arr.push({ x: side + Math.cos(a) * len, y: -14 + Math.sin(a) * len, z: 42, b: 1.65 - u * 0.25, starEyeSide: side, hueOverride: '253, 224, 71' });
-      }
-    }
-    // Excited open laugh smile
-    for (let i = 0; i < 62; i++) {
-      const u = i / 61;
-      const a = Math.PI * 0.08 + u * Math.PI * 0.84;
-      arr.push({ x: Math.cos(a) * 38, y: 20 + Math.sin(a) * 28, z: 38, b: 1.5 });
-    }
-    return padToN(arr);
-  }
-
-  function genMoney() {
-    // Rich "$ _ $" Eyes + Cheeky Grin (Emerald & Gold!)
-    const arr = [];
-    const drawDollar = (cx) => {
-      for (let k = 0; k < 56; k++) {
-        const u = k / 55;
-        const x = cx + Math.sin(u * Math.PI * 2) * 14;
-        const y = lerp(-34, 8, u);
-        arr.push({ x, y, z: 40, b: 1.6, hueOverride: '52, 211, 153' });
-      }
-      for (let k = 0; k < 20; k++) {
-        const u = k / 19;
-        arr.push({ x: cx, y: lerp(-40, 14, u), z: 44, b: 1.65, hueOverride: '251, 191, 36' });
-      }
-    };
-    drawDollar(-36);
-    drawDollar(36);
-    for (let i = 0; i < 54; i++) {
-      const u = i / 53;
-      const a = Math.PI * 0.14 + u * Math.PI * 0.72;
-      arr.push({ x: Math.cos(a) * 34, y: 24 + Math.sin(a) * 22, z: 36, b: 1.48, hueOverride: '253, 224, 71' });
-    }
-    return padToN(arr);
-  }
-
   function genCat() {
     // Adorable Star Cat (:3 mouth + pointy twitching ears + cute whiskers!)
     const arr = [];
@@ -2281,224 +1560,14 @@
       for (let w = 0; w < 3; w++) {
         for (let k = 0; k < 10; k++) {
           const u = k / 9;
-          arr.push({ x: side * lerp(42, 82, u), y: (w - 1) * 14 + 12 + (w - 1) * u * 6, z: 34, b: 1.38 });
+          arr.push({ x: side * lerp(42, 82, u), y: (w - 1) * 14 + 12 + (w - 1) * u * 6, z: 34, b: 1.4, catWhisker: side * (w + 1), catWhiskerU: u });
         }
       }
     }
     return padToN(arr);
   }
 
-  function genGhost() {
-    // Cute Floating Ghost with Undulating Wavy Bottom Hem!
-    const arr = [];
-    // Dome top & sides
-    for (let i = 0; i < 110; i++) {
-      const u = i / 109;
-      if (u < 0.5) {
-        const a = Math.PI + (u * 2) * Math.PI;
-        arr.push({ x: Math.cos(a) * 52, y: -12 + Math.sin(a) * 52, z: 34, b: 1.5 });
-      } else {
-        const side = u < 0.75 ? -52 : 52;
-        const t = ((u - 0.5) % 0.25) / 0.25;
-        arr.push({ x: side, y: lerp(-12, 54, t), z: 34, b: 1.46 });
-      }
-    }
-    // Wavy animated ghost skirt at bottom
-    for (let i = 0; i < 66; i++) {
-      const u = i / 65;
-      arr.push({ x: lerp(-52, 52, u), y: 54 + Math.sin(u * Math.PI * 5) * 10, z: 34, b: 1.52, ghostHemU: u });
-    }
-    // Cute glowing eyes + surprised "o" mouth
-    for (let side of [-18, 18]) {
-      for (let k = 0; k < 22; k++) {
-        const a = (k / 22) * Math.PI * 2;
-        arr.push({ x: side + Math.cos(a) * 9, y: -12 + Math.sin(a) * 12, z: 44, b: 1.65, hueOverride: '125, 211, 252' });
-      }
-    }
-    for (let k = 0; k < 20; k++) {
-      const a = (k / 20) * Math.PI * 2;
-      arr.push({ x: Math.cos(a) * 7, y: 14 + Math.sin(a) * 9, z: 42, b: 1.5 });
-    }
-    return padToN(arr);
-  }
-
-  function genAlien() {
-    // Iconic Starlight Alien (Sleek Head + Huge Tilted Glowing Emerald Eyes!)
-    const arr = [];
-    for (let i = 0; i < 104; i++) {
-      const a = (i / 104) * Math.PI * 2;
-      const rx = Math.cos(a) * (a > 0 && a < Math.PI ? 44 : 58);
-      const ry = Math.sin(a) * (a > 0 && a < Math.PI ? 68 : 54);
-      arr.push({ x: rx, y: ry - 4, z: 32, b: 1.44, hueOverride: '52, 211, 153' });
-    }
-    // Huge slanted glowing alien eyes
-    for (let side of [-1, 1]) {
-      const tilt = side * 0.42;
-      const ca = Math.cos(tilt), sa = Math.sin(tilt);
-      for (let k = 0; k < 48; k++) {
-        const a = (k / 48) * Math.PI * 2;
-        const ex = Math.cos(a) * 20;
-        const ey = Math.sin(a) * 11;
-        arr.push({ x: side * 24 + ex * ca - ey * sa, y: -4 + ex * sa + ey * ca, z: 42, b: 1.66, hueOverride: '167, 243, 208' });
-      }
-    }
-    // Small calm smile
-    for (let i = 0; i < 24; i++) {
-      const u = i / 23;
-      arr.push({ x: lerp(-12, 12, u), y: 36 + Math.sin(u * Math.PI) * 5, z: 38, b: 1.48 });
-    }
-    return padToN(arr);
-  }
-
-  function genFireworks() {
-    // 3 Continuous Animated Multi-Color Starlight Fireworks Bursts!
-    const arr = [];
-    const centers = [[-38, -28, '251, 191, 36'], [40, -18, '244, 114, 182'], [0, 34, '56, 189, 248']];
-    for (let i = 0; i < N; i++) {
-      const cIdx = i % 3;
-      const j = Math.floor(i / 3);
-      const ray = j % 16;
-      const u = Math.floor(j / 16) / 4;
-      const a = (ray / 16) * Math.PI * 2;
-      const c = centers[cIdx];
-      arr.push({
-        x: c[0] + Math.cos(a) * (10 + u * 36),
-        y: c[1] + Math.sin(a) * (10 + u * 36),
-        z: 24 + (1 - u) * 18,
-        b: 1.65 - u * 0.45,
-        fwCenter: cIdx,
-        fwA: a,
-        fwU: u,
-        hueOverride: c[2],
-      });
-    }
-    return arr;
-  }
-
-  function genRainbow() {
-    // Luminous 5-Band Multicolored Star Rainbow Shimmering Arch!
-    const arr = [];
-    const bands = [
-      { r: 78, hue: '248, 113, 113' },
-      { r: 66, hue: '251, 191, 36' },
-      { r: 54, hue: '52, 211, 153' },
-      { r: 42, hue: '56, 189, 248' },
-      { r: 30, hue: '192, 132, 252' },
-    ];
-    for (let i = 0; i < N; i++) {
-      const bIdx = i % 5;
-      const u = Math.floor(i / 5) / 47;
-      const a = Math.PI + u * Math.PI;
-      const bd = bands[bIdx];
-      arr.push({
-        x: Math.cos(a) * bd.r,
-        y: 34 + Math.sin(a) * bd.r,
-        z: 26 + Math.sin(u * Math.PI) * 16,
-        b: 1.52,
-        rbU: u,
-        rbBand: bIdx,
-        hueOverride: bd.hue,
-      });
-    }
-    return arr;
-  }
-
-  function genSnow() {
-    // Intricate 6-Fold Rotating Crystalline Star Snowflake!
-    const arr = [];
-    for (let arm = 0; arm < 6; arm++) {
-      const a = (arm / 6) * Math.PI * 2;
-      // Main crystal spoke
-      for (let k = 0; k < 20; k++) {
-        const u = k / 19;
-        const r = u * 78;
-        arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: 32, b: 1.55 - u * 0.2, snowSpin: true, hueOverride: '186, 230, 253' });
-      }
-      // 2 pairs of V-branches per arm
-      for (const frac of [0.46, 0.72]) {
-        const bx = Math.cos(a) * (frac * 78);
-        const by = Math.sin(a) * (frac * 78);
-        for (const side of [-1, 1]) {
-          const ba = a + side * 0.78;
-          for (let j = 0; j < 4; j++) {
-            const len = ((j + 1) / 4) * (frac < 0.6 ? 24 : 16);
-            arr.push({ x: bx + Math.cos(ba) * len, y: by + Math.sin(ba) * len, z: 34, b: 1.5, snowSpin: true, hueOverride: '224, 242, 254' });
-          }
-        }
-      }
-    }
-    return padToN(arr, 18);
-  }
-
-  function genRain() {
-    // Cozy Fluffy Starlight Cloud + Animated Slanted Blue Raindrops!
-    const arr = [];
-    // Fluffy 3-puff cloud overhead
-    const puffs = [[-36, -24, 24], [0, -38, 32], [38, -24, 24]];
-    for (let pIdx = 0; pIdx < 3; pIdx++) {
-      const pf = puffs[pIdx];
-      for (let k = 0; k < 34; k++) {
-        const a = Math.PI * 0.85 + (k / 33) * Math.PI * 1.3;
-        arr.push({ x: pf[0] + Math.cos(a) * pf[2], y: pf[1] + Math.sin(a) * pf[2], z: 34, b: 1.46, hueOverride: '226, 232, 240' });
-      }
-    }
-    // Flat cloud base
-    for (let i = 0; i < 38; i++) {
-      const u = i / 37;
-      arr.push({ x: lerp(-58, 58, u), y: -8, z: 34, b: 1.44, hueOverride: '203, 213, 225' });
-    }
-    // 100 Animated slanted glowing blue raindrops falling beneath!
-    for (let i = 0; i < 100; i++) {
-      const lane = i % 7;
-      const u = Math.floor(i / 7) / 14;
-      arr.push({
-        x: (lane - 3) * 18 - u * 16,
-        y: 2 + u * 72,
-        z: 30,
-        b: 1.54 - u * 0.45,
-        rainU: u,
-        rainLane: lane,
-        hueOverride: '96, 165, 250',
-      });
-    }
-    return padToN(arr);
-  }
-
-  function genDragon() {
-    // Majestic Undulating 3D Celestial Eastern Dragon Spiraling Alive!
-    const arr = [];
-    for (let i = 0; i < 196; i++) {
-      const u = i / 195; // 0 = fierce head, 1 = sweeping tail tip
-      const thickness = (1 - u * 0.72) * 14;
-      const offset = ((i % 3) - 1) * thickness * 0.48;
-      arr.push({
-        x: lerp(-68, 72, u),
-        y: Math.sin(u * Math.PI * 2.6) * 44 + offset,
-        z: 30 + Math.cos(u * Math.PI * 2.6) * 28,
-        b: 1.62 - u * 0.45,
-        dragonU: u,
-        dragonOff: offset,
-        hueOverride: i % 5 === 0 ? '253, 224, 71' : '52, 211, 153',
-      });
-    }
-    // Golden celestial horns & flowing whiskers at head
-    for (let i = 0; i < 44; i++) {
-      const isWhisker = i >= 20;
-      const side = i % 2 === 0 ? -1 : 1;
-      const u = isWhisker ? (i - 20) / 23 : i / 19;
-      arr.push({
-        x: -68 - u * (isWhisker ? 20 : 12),
-        y: (isWhisker ? 6 : -14) + side * u * (isWhisker ? 26 : 22),
-        z: 42,
-        b: 1.68,
-        dragonHeadAcc: true,
-        hueOverride: '251, 191, 36',
-      });
-    }
-    return padToN(arr);
-  }
-
-  // --- 3 ULTRA-CUTE CURSOR-TRACKING EXPRESSIONS (TOTAL 77!) ---
+  // --- 3 ULTRA-CUTE CURSOR-TRACKING EXPRESSIONS ---
   function genPeekCursor() {
     // Cute Big Curious Eyes that actively track & follow your mouse cursor + gentle blinks!
     const arr = [];
@@ -2610,88 +1679,59 @@
     return padToN(arr);
   }
 
+  // 44 Curated Scenario-Linked Expressions + 4 Internal Forms (Zero Dead Ornaments!)
   const FORMATIONS = {
     sphere: genSphere(),
     jarvis_core: genJarvisCore(),
     quantum_core: genQuantumCore(),
     fireflies: genFireflies(),
-    blackhole: genBlackhole(),
     halo: genHalo(),
+    // --- 16 Living Emotions & Cursor Bond ---
+    peek_cursor: genPeekCursor(),
+    uwu_gaze: genUwuGaze(),
+    shy_peek: genShyPeek(),
+    smile: genSmile(),
+    wink: genWink(),
+    laugh: genLaugh(),
+    smirk: genSmirk(),
+    love: genLove(),
+    cat: genCat(),
+    shock: genShock(),
+    dizzy: genDizzy(),
+    sweat: genSweat(),
+    cry: genCry(),
+    angry: genAngry(),
+    proud: genProud(),
+    // --- 17 Work, AI Brain & Daily Rhythm ---
     thinking: genThinking(),
     overthink: genOverthink(),
     painting: genPainting(),
     calculating: genCalculating(),
     scanning: genScanning(),
-    smile: genSmile(),
-    wink: genWink(),
-    love: genLove(),
-    angry: genAngry(),
-    hand: genHand(),
-    proud: genProud(),
-    idea: genIdea(),
-    crown: genCrown(),
-    bolt: genBolt(),
-    dizzy: genDizzy(),
-    sleepy: genSleepy(),
-    galaxy: genGalaxy(),
-    northstar: genNorthStar(),
-    coffee: genCoffee(),
-    moon: genMoon(),
-    eye: genEye(),
-    compass: genCompass(),
-    question: genQuestion(),
-    music: genMusic(),
+    blackhole: genBlackhole(),
     spark: genSpark(),
+    idea: genIdea(),
+    compass: genCompass(),
+    music: genMusic(),
+    coffee: genCoffee(),
+    sun: genSun(),
+    moon: genMoon(),
+    yawn: genYawn(),
+    sleepy: genSleepy(),
+    hand: genHand(),
     alert: genAlert(),
-    lol: genLol(),
+    // --- 11 Gaming & League of Legends ---
     gaming: genGaming(),
     trophy: genTrophy(),
-    gg: genGg(),
-    cry: genCry(),
-    laugh: genLaugh(),
-    shock: genShock(),
-    blush: genBlush(),
-    nerd: genNerd(),
-    fire: genFire(),
-    rocket: genRocket(),
-    shield: genShield(),
-    butterfly: genButterfly(),
-    sun: genSun(),
+    lol: genLol(),
     yasuo_q: genYasuoQ(),
     yasuo_w: genYasuoW(),
-    yasuo_r: genYasuoR(),
     leesin_r: genLeeSinR(),
     zed_r: genZedR(),
     lux_r: genLuxR(),
-    ahri_e: genAhriE(),
-    teemo_r: genTeemoR(),
-    jinx_r: genJinxR(),
-    darius_r: genDariusR(),
-    thresh_q: genThreshQ(),
-    ezreal_r: genEzrealR(),
     lol_mastery: genLolMastery(),
     lol_ping: genLolPing(),
     lol_penta: genLolPenta(),
-    lol_baron: genLolBaron(),
-    kiss: genKiss(),
-    smirk: genSmirk(),
-    yawn: genYawn(),
-    sweat: genSweat(),
-    angel: genAngel(),
-    devil: genDevil(),
-    star_eyes: genStarEyes(),
-    money: genMoney(),
-    cat: genCat(),
-    ghost: genGhost(),
-    alien: genAlien(),
-    fireworks: genFireworks(),
-    rainbow: genRainbow(),
-    snow: genSnow(),
-    rain: genRain(),
-    dragon: genDragon(),
-    peek_cursor: genPeekCursor(),
-    uwu_gaze: genUwuGaze(),
-    shy_peek: genShyPeek(),
   };
 
   function resolveActiveTargets(shapeKey) {
@@ -2726,20 +1766,19 @@
   }
 
   function getPalette(shape) {
-    if (shape === 'angry' || shape === 'overthink' || shape === 'darius_r' || shape === 'devil') return { halo: '248, 82, 82', core: '255, 240, 240', line: '239, 68, 68' };
-    if (shape === 'blackhole' || shape === 'yasuo_q' || shape === 'yasuo_w' || shape === 'yasuo_r' || shape === 'snow') return { halo: '56, 189, 248', core: '240, 253, 255', line: '125, 211, 252' };
-    if (shape === 'painting' || shape === 'zed_r' || shape === 'lol_baron') return { halo: '192, 132, 252', core: '255, 245, 255', line: '168, 85, 247' };
+    if (shape === 'angry' || shape === 'overthink') return { halo: '248, 82, 82', core: '255, 240, 240', line: '239, 68, 68' };
+    if (shape === 'blackhole' || shape === 'yasuo_q' || shape === 'yasuo_w') return { halo: '56, 189, 248', core: '240, 253, 255', line: '125, 211, 252' };
+    if (shape === 'painting' || shape === 'zed_r') return { halo: '192, 132, 252', core: '255, 245, 255', line: '168, 85, 247' };
     if (shape === 'calculating') return { halo: '56, 189, 248', core: '240, 249, 255', line: '14, 165, 233' };
-    if (shape === 'scanning' || shape === 'thresh_q' || shape === 'alien' || shape === 'money') return { halo: '52, 211, 153', core: '236, 253, 245', line: '16, 185, 129' };
+    if (shape === 'scanning') return { halo: '52, 211, 153', core: '236, 253, 245', line: '16, 185, 129' };
     if (shape === 'alert' || shape === 'lol_ping') return { halo: '250, 204, 21', core: '254, 249, 195', line: '245, 158, 11' };
     if (shape === 'moon' || shape === 'sleepy' || shape === 'yawn') return { halo: '253, 224, 150', core: '255, 251, 235', line: '251, 191, 36' };
-    if (shape === 'idea' || shape === 'crown' || shape === 'trophy' || shape === 'sun' || shape === 'ezreal_r' || shape === 'angel' || shape === 'star_eyes' || shape === 'lux_r') return { halo: '252, 211, 77', core: '255, 252, 230', line: '245, 158, 11' };
+    if (shape === 'idea' || shape === 'trophy' || shape === 'sun' || shape === 'lux_r') return { halo: '252, 211, 77', core: '255, 252, 230', line: '245, 158, 11' };
     if (shape === 'lol' || shape === 'lol_mastery') return { halo: '251, 191, 36', core: '255, 251, 235', line: '56, 189, 248' };
-    if (shape === 'gaming' || shape === 'gg' || shape === 'teemo_r' || shape === 'rainbow' || shape === 'fireworks') return { halo: '167, 139, 250', core: '245, 243, 255', line: '56, 189, 248' };
-    if (shape === 'fire' || shape === 'rocket' || shape === 'leesin_r' || shape === 'lol_penta') return { halo: '251, 146, 60', core: '255, 247, 237', line: '249, 115, 22' };
-    if (shape === 'cry' || shape === 'rain' || shape === 'sweat' || shape === 'ghost') return { halo: '96, 165, 250', core: '239, 246, 255', line: '59, 130, 246' };
-    if (shape === 'shield' || shape === 'butterfly' || shape === 'dragon') return { halo: '52, 211, 153', core: '236, 253, 245', line: '16, 185, 129' };
-    if (shape === 'love' || shape === 'blush' || shape === 'ahri_e' || shape === 'jinx_r' || shape === 'kiss' || shape === 'cat' || shape === 'uwu_gaze' || shape === 'shy_peek') return { halo: '251, 165, 195', core: '255, 245, 248', line: '244, 114, 182' };
+    if (shape === 'gaming') return { halo: '167, 139, 250', core: '245, 243, 255', line: '56, 189, 248' };
+    if (shape === 'leesin_r' || shape === 'lol_penta') return { halo: '251, 146, 60', core: '255, 247, 237', line: '249, 115, 22' };
+    if (shape === 'cry' || shape === 'sweat') return { halo: '96, 165, 250', core: '239, 246, 255', line: '59, 130, 246' };
+    if (shape === 'love' || shape === 'cat' || shape === 'uwu_gaze' || shape === 'shy_peek') return { halo: '251, 165, 195', core: '255, 245, 248', line: '244, 114, 182' };
     if (shape === 'peek_cursor') return { halo: '125, 211, 252', core: '255, 255, 255', line: '186, 230, 253' };
     if (paletteKey === 'gold') return { halo: '251, 207, 120', core: '255, 252, 238', line: '245, 185, 80' };
     if (paletteKey === 'violet') return { halo: '196, 181, 253', core: '250, 248, 255', line: '167, 139, 250' };
@@ -2882,10 +1921,18 @@
     const targets = resolveActiveTargets(currentShape);
     const isHalo = currentShape === 'halo';
     const isCalc = currentShape === 'calculating';
-    const is3dBody = ['sphere', 'galaxy', 'halo', 'calculating', 'blackhole'].includes(currentShape);
+    const is3dBody = ['sphere', 'halo', 'calculating', 'blackhole'].includes(currentShape);
     const isFrontIcon = !is3dBody;
+    const lifeTempo =
+      lifeState.mood === 'sleepy'
+        ? 0.56
+        : lifeState.mood === 'playful' || lifeState.mood === 'affectionate'
+        ? 1.24
+        : lifeState.mood === 'annoyed'
+        ? 1.38
+        : 1.0;
 
-    const isGazeFace = ['peek_cursor', 'uwu_gaze', 'shy_peek', 'cat', 'eye', 'shock'].includes(currentShape);
+    const isGazeFace = ['peek_cursor', 'uwu_gaze', 'shy_peek', 'cat', 'wink', 'shock', 'smirk', 'angry', 'scanning'].includes(currentShape);
     const rotY = isHalo
       ? Math.sin(t * 0.35) * 0.08
       : isCalc
@@ -2893,12 +1940,12 @@
       : currentShape === 'blackhole'
       ? 0
       : isGazeFace
-      ? Math.sin(t * 0.65) * 0.08 + gaze.x * 0.022
+      ? Math.sin(t * 0.65) * 0.07 + gaze.x * 0.022
       : isFrontIcon
-      ? Math.sin(t * 0.85) * 0.14 + gaze.x * 0.012
+      ? Math.sin(t * 0.85) * 0.13 + gaze.x * 0.012
       : currentShape === 'sphere' && (avatarForm === 'jarvis' || avatarForm === 'fireflies')
-      ? Math.sin(t * 0.4) * 0.22 + gaze.x * 0.022
-      : t * (currentShape === 'galaxy' ? 1.05 : 0.42) + gaze.x * 0.025;
+      ? Math.sin(t * 0.4 * lifeTempo) * 0.22 + gaze.x * 0.024
+      : t * (0.42 * lifeTempo) + gaze.x * 0.026;
 
     const rotX = isHalo
       ? Math.cos(t * 0.28) * 0.06
@@ -2907,17 +1954,18 @@
       : currentShape === 'blackhole'
       ? 0.22
       : isGazeFace
-      ? Math.sin(t * 0.5) * 0.05 + gaze.y * 0.018
+      ? Math.sin(t * 0.5) * 0.045 + gaze.y * 0.018
       : isFrontIcon
-      ? Math.sin(t * 0.6) * 0.07 + gaze.y * 0.009
-      : (currentShape === 'galaxy' ? 0.68 : 0.25) + Math.sin(t * 0.3) * 0.14 + gaze.y * 0.02;
+      ? Math.sin(t * 0.6) * 0.065 + gaze.y * 0.009
+      : 0.25 + Math.sin(t * 0.3 * lifeTempo) * 0.14 + gaze.y * 0.02;
 
     const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
     const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
     const voiceBoost = 1 + audioSmooth * 0.34;
+    const breatheAmp = currentShape === 'sleepy' || currentShape === 'moon' ? 0.045 : 0.032;
     const breathe = isHalo
       ? 1 + Math.sin(t * 1.4) * 0.018
-      : orbScale * (1 + Math.sin(t * 1.8) * 0.03) * voiceBoost;
+      : orbScale * (1 + Math.sin(t * 1.8 * lifeTempo) * breatheAmp) * voiceBoost;
 
     ctx.globalCompositeOperation = 'lighter';
     const mistR = isHalo ? 380 : (78 + audioSmooth * 32) * orbScale;
@@ -2991,13 +2039,40 @@
 
       if (currentShape === 'overthink') {
         if (typeof tgt.steamU === 'number') {
-          const rise = (tgt.steamU + t * 0.95) % 1;
-          const lanes = [-32, 0, 32];
-          baseX = lanes[tgt.steamLane] + Math.sin(rise * Math.PI * 3 + t * 6 + tgt.steamLane) * 9;
-          baseY = -44 - rise * 48;
+          baseX += Math.sin(t * 5.2 - tgt.steamU * 6 + tgt.steamLane * 1.7) * 6.5;
+          baseY += Math.cos(t * 6.4 - tgt.steamU * 7 + tgt.steamLane) * 4.5;
         } else if (typeof tgt.stressMouth === 'number') {
           baseY += Math.sin(t * 28 + tgt.stressMouth * 12) * 2.2;
         }
+      }
+
+      if (currentShape === 'smile') {
+        baseY += Math.sin(t * 2.8) * 2.2;
+      }
+
+      if (currentShape === 'love' && tgt.heartBody) {
+        const lub = Math.pow(Math.max(0, Math.sin(t * 4.2)), 8);
+        const dub = 0.55 * Math.pow(Math.max(0, Math.sin(t * 4.2 - 0.52)), 10);
+        const beat = 1 + (lub + dub) * 0.14;
+        baseX *= beat;
+        baseY *= beat;
+      }
+
+      if (currentShape === 'sleepy') {
+        if (tgt.sleepZ) {
+          baseY += Math.sin(t * 1.7 - tgt.sleepZ * 1.2) * 5.5;
+          baseX += Math.cos(t * 1.3 + tgt.sleepZ) * 3.0;
+        } else if (tgt.sleepMouth) {
+          const puff = 1 + Math.sin(t * 1.4) * 0.18;
+          baseX = -3 + (baseX + 3) * puff;
+          baseY = 40 + (baseY - 40) * puff;
+        }
+      }
+
+      if (currentShape === 'angry' && tgt.angryVein) {
+        const throb = 1 + Math.sin(t * 11) * 0.16;
+        baseX = 56 + (baseX - 56) * throb;
+        baseY = -54 + (baseY + 54) * throb;
       }
 
       if (currentShape === 'painting') {
@@ -3053,29 +2128,8 @@
       }
 
       if (currentShape === 'cry' && typeof tgt.tearU === 'number') {
-        const fall = (tgt.tearU + t * 0.72) % 1;
-        baseY = -4 + fall * 74;
-        baseX = tgt.tearSide + Math.sin(fall * Math.PI * 3 + t * 4) * 3.5;
-      }
-
-      if (currentShape === 'fire' && typeof tgt.fireU === 'number') {
-        const rise = (tgt.fireU + t * 0.9) % 1;
-        const env = Math.sin(Math.pow(rise, 0.72) * Math.PI);
-        baseY = lerp(64, -76, rise);
-        baseX += Math.sin(t * 7 + tgt.fireSeed) * (4 + rise * 9) * env;
-      }
-
-      if (currentShape === 'rocket' && typeof tgt.jetU === 'number') {
-        const blast = (tgt.jetU + t * 2.2) % 1;
-        baseY = 34 + blast * 56;
-        baseX = Math.sin(tgt.jetSeed * 2.4 + t * 10) * blast * 20;
-      }
-
-      if (currentShape === 'butterfly' && tgt.wingSide) {
-        const flap = Math.sin(t * 5.2) * 0.58;
-        const absX = Math.abs(baseX);
-        baseX = tgt.wingSide * absX * Math.cos(flap);
-        baseZ += absX * Math.sin(flap) * 0.75;
+        baseY += Math.sin(t * 5.4 - tgt.tearU * 7.5) * 4.5;
+        baseX += Math.cos(t * 3.6 - tgt.tearU * 5) * 2.4;
       }
 
       if (currentShape === 'laugh') {
@@ -3088,7 +2142,7 @@
         baseY *= pulse;
       }
 
-      // --- 32 NEW LIVELY & LEAGUE OF LEGENDS PER-FRAME ANIMATIONS (Crisp Zero-Smear Physics!) ---
+      // --- CURATED LIVING & LEAGUE OF LEGENDS PER-FRAME ANIMATIONS (Crisp Zero-Smear Physics!) ---
       if (currentShape === 'yasuo_q') {
         if (typeof tgt.yasuoCycloneU === 'number') {
           const u = tgt.yasuoCycloneU;
@@ -3113,19 +2167,6 @@
           const bounce = Math.sin(t * 4.5 + tgt.wallDeflectIdx * 2.1);
           baseZ = 54 + Math.abs(bounce) * 24;
           baseY += bounce * 10;
-        }
-      }
-
-      if (currentShape === 'yasuo_r') {
-        if (tgt.katanaSlashId) {
-          const pulse = 1 + Math.sin(t * 6 - tgt.katanaSlashId * 2.1) * 0.09;
-          baseX *= pulse;
-          baseY *= pulse;
-        } else if (tgt.lolRing) {
-          const ang = t * tgt.lolRing;
-          const nx = baseX * Math.cos(ang) - baseZ * Math.sin(ang);
-          const nz = baseX * Math.sin(ang) + baseZ * Math.cos(ang);
-          baseX = nx; baseZ = nz;
         }
       }
 
@@ -3161,63 +2202,6 @@
         }
       }
 
-      if (currentShape === 'ahri_e') {
-        if (tgt.ahriHeart) {
-          const beat = 1 + Math.sin(t * 5.2) * 0.12;
-          baseX *= beat; baseY *= beat;
-        } else if (tgt.ahriTailSide) {
-          baseY += Math.sin(t * 3.8 + tgt.ahriTailU * 4 + tgt.ahriTailSlot) * 10 * tgt.ahriTailU;
-        }
-      }
-
-      if (currentShape === 'teemo_r') {
-        if (typeof tgt.sporeU === 'number') {
-          baseY += Math.sin(t * 4.5 + tgt.sporeLane * 1.6 + tgt.sporeU * 5) * 6;
-          baseX += Math.cos(t * 3.2 + tgt.sporeLane * 1.4 + tgt.sporeU * 4) * 6;
-        } else {
-          baseY += Math.sin(t * 4.2) * 3.5;
-        }
-      }
-
-      if (currentShape === 'jinx_r' && typeof tgt.jinxJetU === 'number') {
-        const u = tgt.jinxJetU;
-        const jitter = Math.sin(t * 14 + tgt.jinxJetSeed) * (4 + u * 9);
-        baseX = -32 - u * 44 + jitter;
-        baseY = 22 + u * 32 + Math.cos(t * 12 + tgt.jinxJetSeed) * (4 + u * 7);
-      }
-
-      if (currentShape === 'darius_r') {
-        if (tgt.dariusAxe) {
-          const chop = Math.sin(t * 3.4) * 0.24;
-          const nx = baseX * Math.cos(chop) - baseY * Math.sin(chop);
-          const ny = baseX * Math.sin(chop) + baseY * Math.cos(chop);
-          baseX = nx; baseY = ny;
-        } else if (tgt.bloodIdx) {
-          baseY += Math.sin(t * 5 + tgt.bloodIdx * 0.9) * 4.5;
-        }
-      }
-
-      if (currentShape === 'thresh_q') {
-        if (tgt.threshHook) {
-          const sw = Math.sin(t * 3.6) * 0.16;
-          const nx = baseX * Math.cos(sw) - baseY * Math.sin(sw);
-          const ny = baseX * Math.sin(sw) + baseY * Math.cos(sw);
-          baseX = nx; baseY = ny;
-        } else if (typeof tgt.chainU === 'number') {
-          baseY += Math.sin(t * 7 - tgt.chainU * 8) * 5;
-        } else if (tgt.soulIdx) {
-          baseY += Math.sin(t * 3.2 + tgt.soulIdx * 2) * 8;
-        }
-      }
-
-      if (currentShape === 'ezreal_r') {
-        if (tgt.ezWave) {
-          baseX += Math.sin(t * 4.2) * 7;
-        } else if (typeof tgt.ezTrailU === 'number') {
-          baseX += Math.sin(t * 8 - tgt.ezTrailU * 6 + tgt.ezTrailLane) * 6;
-        }
-      }
-
       if (currentShape === 'lol_mastery') {
         if (tgt.masteryGem) {
           const p = 1 + Math.sin(t * 6) * 0.16;
@@ -3247,17 +2231,6 @@
         baseY = Math.sin(orbitA) * 78 + Math.sin(tgt.pentaSubA) * 7;
       }
 
-      if (currentShape === 'lol_baron' && typeof tgt.baronPart === 'number') {
-        baseX += Math.sin(t * 2.8 + tgt.baronPart) * 4;
-        baseY += Math.cos(t * 3.2 + tgt.baronPart) * 4;
-      }
-
-      if (currentShape === 'kiss' && tgt.kissHeart) {
-        const float = Math.sin(t * 3.8 + tgt.kissHeart * 1.8) * 0.5 + 0.5;
-        baseX += float * 10;
-        baseY -= float * 14;
-      }
-
       if (currentShape === 'yawn' && tgt.yawnMouth) {
         const open = 0.62 + (Math.sin(t * 2.4) * 0.5 + 0.5) * 0.55;
         baseY = 26 + (baseY - 26) * open;
@@ -3268,65 +2241,9 @@
         baseY += (Math.sin(t * 3.4) * 0.5 + 0.5) * 18;
       }
 
-      if (currentShape === 'angel' && typeof tgt.angelHaloA === 'number') {
-        const a = tgt.angelHaloA + t * 2.2;
-        baseX = Math.cos(a) * tgt.angelHaloR;
-        baseY = -52 + Math.sin(a) * (tgt.angelHaloR * 0.26) + Math.sin(t * 3) * 3;
-        baseZ = 24 + Math.sin(a) * 24;
-      }
-
-      if (currentShape === 'star_eyes' && tgt.starEyeSide) {
-        const ang = t * 2.6 * (tgt.starEyeSide < 0 ? 1 : -1);
-        const ox = baseX - tgt.starEyeSide;
-        const oy = baseY + 14;
-        baseX = tgt.starEyeSide + ox * Math.cos(ang) - oy * Math.sin(ang);
-        baseY = -14 + ox * Math.sin(ang) + oy * Math.cos(ang);
-      }
-
-      if (currentShape === 'cat' && tgt.catEarSide) {
-        baseY += Math.sin(t * 5.2 + tgt.catEarSide) * 2.8;
-      }
-
-      if (currentShape === 'ghost') {
-        baseY += Math.sin(t * 3.1) * 7;
-        if (typeof tgt.ghostHemU === 'number') {
-          baseY += Math.sin(tgt.ghostHemU * Math.PI * 5 + t * 6) * 4;
-        }
-      }
-
-      if (currentShape === 'fireworks' && typeof tgt.fwCenter === 'number') {
-        const cPos = [[-38, -28], [40, -18], [0, 34]][tgt.fwCenter];
-        const bloom = 0.48 + (Math.sin(t * 3.8 + tgt.fwCenter * 2.1) * 0.5 + 0.5) * 0.65;
-        const r = (10 + tgt.fwU * 38) * bloom;
-        baseX = cPos[0] + Math.cos(tgt.fwA) * r;
-        baseY = cPos[1] + Math.sin(tgt.fwA) * r + bloom * 5;
-      }
-
-      if (currentShape === 'rainbow' && typeof tgt.rbU === 'number') {
-        baseY += Math.sin(t * 3.4 - tgt.rbU * 5 + tgt.rbBand * 0.4) * 3.5;
-      }
-
-      if (currentShape === 'snow' && tgt.snowSpin) {
-        const ang = t * 0.85;
-        const nx = baseX * Math.cos(ang) - baseY * Math.sin(ang);
-        const ny = baseX * Math.sin(ang) + baseY * Math.cos(ang);
-        baseX = nx; baseY = ny;
-      }
-
-      if (currentShape === 'rain' && typeof tgt.rainU === 'number') {
-        const sway = Math.sin(t * 5.2 - tgt.rainU * 6 + tgt.rainLane * 1.1) * 4;
-        baseY += sway;
-        baseX -= sway * 0.25;
-      }
-
-      if (currentShape === 'dragon') {
-        if (typeof tgt.dragonU === 'number') {
-          const phase = tgt.dragonU * Math.PI * 2.6 - t * 4.2;
-          baseY = Math.sin(phase) * 44 + tgt.dragonOff;
-          baseZ = 30 + Math.cos(phase) * 28;
-        } else if (tgt.dragonHeadAcc) {
-          baseY += Math.sin(-t * 4.2) * 38;
-        }
+      if (currentShape === 'cat') {
+        if (tgt.catEarSide) baseY += Math.sin(t * 5.2 + tgt.catEarSide) * 2.8;
+        else if (tgt.catWhisker) baseY += Math.sin(t * 4.2 + tgt.catWhisker) * 3.2 * (tgt.catWhiskerU || 0);
       }
 
       // Live Cute Eye-Pupil Cursor Tracking + Soft Periodic Eye Blink!
@@ -3421,8 +2338,7 @@
     const hubs = drawList.filter((d) => d.idx % 13 === 0);
     const maxAlpha = [
       'wink', 'smile', 'angry', 'overthink', 'thinking', 'hand', 'proud', 'dizzy', 'sleepy',
-      'cry', 'laugh', 'shock', 'blush', 'nerd', 'kiss', 'smirk', 'yawn', 'sweat', 'angel',
-      'devil', 'star_eyes', 'money', 'cat', 'ghost', 'alien', 'lol_ping', 'teemo_r', 'rain',
+      'cry', 'laugh', 'shock', 'smirk', 'yawn', 'sweat', 'cat', 'lol_ping',
       'peek_cursor', 'uwu_gaze', 'shy_peek',
     ].includes(currentShape)
       ? 0.08
@@ -3636,17 +2552,44 @@
   });
 
   // =========================================================================
-  // POINTER, MAGNETIC RIPPLE & THROW-INERTIA PHYSICS
+  // POINTER, PETTING (VUỐT VE), STARTLE & THROW-INERTIA PHYSICS
   // =========================================================================
   stage.addEventListener('mousemove', (e) => {
     wakeEco();
     const r = stage.getBoundingClientRect();
-    pointer.x = ((e.clientX - r.left) / r.width) * W;
-    pointer.y = ((e.clientY - r.top) / r.height) * H;
+    const px = ((e.clientX - r.left) / r.width) * W;
+    const py = ((e.clientY - r.top) / r.height) * H;
+    pointer.x = px;
+    pointer.y = py;
     pointer.active = !mediaMode;
+
+    if (!dragging && !mediaMode) {
+      const now = Date.now();
+      const distCenter = Math.hypot(px - CX, py - CY);
+      if (petLastPt.ts > 0 && now - petLastPt.ts < 280) {
+        const step = Math.hypot(px - petLastPt.x, py - petLastPt.y);
+        if (step > 44 && distCenter < 96 && now - lastStartleNotify > 6500) {
+          lastStartleNotify = now;
+          petTravel = 0;
+          if (window.pateeez.orbStartled) window.pateeez.orbStartled();
+        } else if (distCenter < 118 && step >= 1.5 && step <= 26) {
+          petTravel += step;
+          if (petTravel >= 245 && now - lastPetNotify > 4800) {
+            lastPetNotify = now;
+            petTravel = 0;
+            scatterBurst = 0.35;
+            if (window.pateeez.orbPetted) window.pateeez.orbPetted();
+          }
+        }
+      } else {
+        petTravel *= 0.4;
+      }
+      petLastPt = { x: px, y: py, ts: now };
+    }
   });
   stage.addEventListener('mouseleave', () => {
     pointer.active = false;
+    petTravel = 0;
   });
 
   stage.addEventListener('mousedown', (e) => {
@@ -3715,18 +2658,35 @@
   window.pateeez.onOrbState((data) => {
     wakeEco();
     if (mediaMode) return;
-    const alias = { idle: 'sphere', happy: 'smile', acting: 'northstar', watching: 'music', sleep: 'moon', stopped: 'alert' };
+    const alias = {
+      idle: 'sphere', happy: 'smile', acting: 'spark', watching: 'music', sleep: 'moon', stopped: 'alert',
+      bolt: 'spark', crown: 'trophy', eye: 'peek_cursor', question: 'lol_ping', gg: 'trophy',
+      blush: 'uwu_gaze', nerd: 'calculating', fire: 'spark', rocket: 'spark', shield: 'proud',
+      butterfly: 'smile', galaxy: 'sphere', northstar: 'spark', star_eyes: 'uwu_gaze',
+      kiss: 'love', angel: 'smile', devil: 'smirk', money: 'proud', ghost: 'shy_peek',
+      alien: 'peek_cursor', fireworks: 'trophy', rainbow: 'smile', snow: 'sphere', rain: 'coffee',
+      dragon: 'leesin_r', yasuo_r: 'yasuo_q', ahri_e: 'love', teemo_r: 'lol_ping',
+      jinx_r: 'lol_penta', darius_r: 'zed_r', thresh_q: 'zed_r', ezreal_r: 'lux_r', lol_baron: 'lol',
+    };
     const next = FORMATIONS[data.shape] ? data.shape : alias[data.shape] || 'sphere';
     if (next === 'overthink' && currentShape !== 'overthink') playSfx('overthink');
     currentShape = next;
     if (data.burst) scatterBurst = 0.95;
     clearTimeout(revertTimer);
-    if (data.durationMs && data.durationMs > 0 && next !== 'moon') {
+    if (data.durationMs && data.durationMs > 0 && next !== 'moon' && next !== 'sleepy') {
       revertTimer = setTimeout(() => {
         if (!mediaMode) currentShape = 'sphere';
       }, data.durationMs);
     }
   });
+
+  if (window.pateeez.onOrbLife) {
+    window.pateeez.onOrbLife((data) => {
+      if (data && typeof data === 'object') {
+        lifeState = { ...lifeState, ...data };
+      }
+    });
+  }
 
   if (window.pateeez.onOrbMedia) {
     window.pateeez.onOrbMedia((data) => {

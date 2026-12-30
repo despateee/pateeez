@@ -137,28 +137,20 @@ const TITLE_GAME_PATTERNS = [
 
 const LOL_LOBBY_SHAPES = [
   'lol', 'yasuo_q', 'lol_mastery', 'yasuo_w', 'zed_r', 'lux_r',
-  'yasuo_r', 'leesin_r', 'ahri_e', 'teemo_r', 'jinx_r', 'darius_r',
-  'thresh_q', 'ezreal_r', 'lol_ping', 'lol_penta', 'lol_baron',
+  'leesin_r', 'lol_ping', 'lol_penta',
 ];
 
-// Map any LoL champion name to its iconic animated Star Constellation skill!
+// Map any LoL champion name to its iconic animated Star Constellation skill (curated 9 LoL formations)!
 function mapLolChampionToShape(championName = '', seed = 0) {
   const c = String(championName || '').toLowerCase().replace(/[^a-z]/g, '');
   if (!c) return LOL_LOBBY_SHAPES[Math.abs(seed) % LOL_LOBBY_SHAPES.length];
   if (c.includes('yasuo') || c.includes('yone')) {
-    const yas = ['yasuo_q', 'yasuo_w', 'yasuo_r', 'lol_mastery'];
+    const yas = ['yasuo_q', 'yasuo_w', 'lol_mastery'];
     return yas[Math.abs(seed) % yas.length];
   }
-  if (c.includes('leesin') || c.includes('aurelion') || c.includes('shyvana') || c.includes('smolder')) return 'leesin_r';
-  if (c.includes('zed') || c.includes('akali') || c.includes('talon') || c.includes('kennen') || c.includes('shen')) return 'zed_r';
-  if (c.includes('lux') || c.includes('velkoz') || c.includes('xerath') || c.includes('viktor') || c.includes('seraphine')) return 'lux_r';
-  if (c.includes('ahri') || c.includes('evelynn') || c.includes('rakan') || c.includes('syndra')) return 'ahri_e';
-  if (c.includes('teemo') || c.includes('shaco') || c.includes('twitch') || c.includes('singed') || c.includes('cassiopeia')) return 'teemo_r';
-  if (c.includes('jinx') || c.includes('tristana') || c.includes('ziggs') || c.includes('corki') || c.includes('rumble')) return 'jinx_r';
-  if (c.includes('darius') || c.includes('draven') || c.includes('olaf') || c.includes('sion') || c.includes('garen') || c.includes('aatrox') || c.includes('mordekaiser')) return 'darius_r';
-  if (c.includes('thresh') || c.includes('pyke') || c.includes('blitzcrank') || c.includes('nautilus') || c.includes('viego') || c.includes('hecarim')) return 'thresh_q';
-  if (c.includes('ezreal') || c.includes('ashe') || c.includes('varus') || c.includes('caitlyn') || c.includes('vayne') || c.includes('kaisa') || c.includes('jhin')) return 'ezreal_r';
-  if (c.includes('chogath') || c.includes('khazix') || c.includes('kassadin') || c.includes('belveth') || c.includes('malzahar')) return 'lol_baron';
+  if (c.includes('leesin') || c.includes('aurelion') || c.includes('shyvana') || c.includes('smolder') || c.includes('darius') || c.includes('garen') || c.includes('aatrox') || c.includes('vi') || c.includes('jarvan')) return 'leesin_r';
+  if (c.includes('zed') || c.includes('akali') || c.includes('talon') || c.includes('kennen') || c.includes('shen') || c.includes('pyke') || c.includes('thresh') || c.includes('viego') || c.includes('khazix')) return 'zed_r';
+  if (c.includes('lux') || c.includes('velkoz') || c.includes('xerath') || c.includes('viktor') || c.includes('seraphine') || c.includes('ahri') || c.includes('ezreal') || c.includes('jinx') || c.includes('caitlyn') || c.includes('ashe') || c.includes('kaisa')) return 'lux_r';
   return seed % 2 === 0 ? 'lol' : 'lol_mastery';
 }
 

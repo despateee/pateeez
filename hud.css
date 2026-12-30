@@ -754,7 +754,18 @@ html, body {
 
 .pronoun-grid-6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
 .persona-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
-.shape-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; max-height: 162px; overflow-y: auto; padding-right: 2px; }
+.shape-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; max-height: 150px; overflow-y: auto; padding-right: 2px; }
+.scenario-hint {
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--glass-sub);
+  border: 1px solid var(--border-soft);
+  font-size: 10.2px;
+  line-height: 1.38;
+  color: var(--ink-muted);
+  text-shadow: var(--ink-shadow);
+  min-height: 26px;
+}
 
 .clean-switch-list { display: flex; flex-direction: column; gap: 4px; }
 .clean-switch-item {

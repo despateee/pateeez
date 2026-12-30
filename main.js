@@ -50,6 +50,7 @@ const {
   WATCHED_GAME_PROCS,
   LOL_LOBBY_SHAPES,
 } = require('./game_coach');
+const { LifeEngine } = require('./life_engine');
 
 // Prevent multiple instances
 const gotLock = app.requestSingleInstanceLock();
@@ -132,6 +133,7 @@ let actionRouter = null;
 let memoryVault = null;
 let skillsVault = null;
 let gameCoach = null;
+let life = null;
 
 let isInGame = false;
 let activeGameSession = null;
@@ -326,7 +328,11 @@ function playRestHandTug(msg) {
   const targetX = clamp(Math.round(pt.x + dx), wa.x + 120, wa.x + wa.width - 120);
   const targetY = clamp(Math.round(pt.y + dy), wa.y + 120, wa.y + wa.height - 120);
 
-  sendOrbState('hand', { durationMs: 0, burst: true });
+  if (life) {
+    life.playSequence([{ shape: 'hand', hold: true, burst: true, stage: 'busy', holdPriority: 5 }], { priority: 5, tag: 'rest_tug' });
+  } else {
+    sendOrbState('hand', { durationMs: 0, burst: true });
+  }
   orbTarget.x = pt.x;
   orbTarget.y = pt.y;
   isThrown = false;
@@ -362,7 +368,17 @@ function playRestHandTug(msg) {
     setTimeout(() => {
       tugLockUntil = 0;
       const endMood = msg.state || 'angry';
-      sendOrbState(endMood, { durationMs: 11000, burst: true });
+      if (life) {
+        life.playSequence(
+          [
+            { shape: endMood, ms: 5500, burst: true, stage: 'awake' },
+            { shape: 'coffee', ms: 4000, stage: 'awake' },
+          ],
+          { priority: 5, tag: 'rest_tug_done' }
+        );
+      } else {
+        sendOrbState(endMood, { durationMs: 11000, burst: true });
+      }
       showWhisperToast({
         text: msg.text,
         state: endMood,
@@ -633,11 +649,12 @@ async function triggerMagicSelection() {
 
   if (!selected) {
     const id = getIdentity(proactive ? proactive.loadProfile() : {});
+    if (life) life.playSequence([{ shape: 'peek_cursor', ms: 3200, burst: true }], { priority: 4, tag: 'altq_empty' });
     showWhisperToast({
       text: isEn
         ? 'Highlight any text in Chrome, PDF, Word, or IDE first, then press **Alt+Q** for **0.3s instant translation**!'
         : 'Hãy bôi đen một đoạn chữ trên bất kỳ ứng dụng nào rồi nhấn **Alt+Q** để **dịch tức thì 0.3 giây** nhé!',
-      state: 'question',
+      state: 'peek_cursor',
       badge: `${id.botUpper} · ALT+Q`,
       isAnswer: false,
       proactiveFlag: false,
@@ -655,7 +672,8 @@ async function triggerMagicSelection() {
   orbTarget.x = near.x;
   orbTarget.y = near.y;
   fastFlyUntil = Date.now() + 1400;
-  sendOrbState('spark', { durationMs: 4200, burst: true });
+  if (life) life.onFastTranslate();
+  else sendOrbState('spark', { durationMs: 4200, burst: true });
   sendOrbSfx('summon');
 
   // Tier 1: Zero-Click 0.3s GTX Instant Translation right beside cursor!
@@ -1056,14 +1074,16 @@ async function askGeminiBrain(
   if (!autoLook && !validAttachments.length && !voiceInput && !mSkill) {
     const quick = getQuickGreetingReply(promptBody, prof);
     if (quick) {
-      sendOrbState(quick.state || 'wink', { durationMs: 5500, burst: true });
+      if (life) life.onAiComplete(quick.state || 'wink', { ok: true });
+      else sendOrbState(quick.state || 'wink', { durationMs: 5500, burst: true });
       return { ok: true, state: quick.state || 'wink', reply: quick.text, previewDataUrl: null };
     }
   }
 
   let screenObj = null;
   if (autoLook) {
-    sendOrbState('scanning', { durationMs: 0, burst: true });
+    if (life) life.onAiStart('vision');
+    else sendOrbState('scanning', { durationMs: 0, burst: true });
     sendHudStatus(isEn ? 'Observing your active screen...' : 'Đang quan sát màn hình hiện tại...');
     const isCadApp = ['AutoCAD', 'SketchUp', 'Rhino', 'Revit', 'Blender'].includes(cachedForegroundApp);
     screenObj = isCadApp ? await captureScreenJpeg(1536, 864, false) : await captureScreenJpeg();
@@ -1105,23 +1125,10 @@ async function askGeminiBrain(
     ? ''
     : buildPersonaSystemPrompt(prof, memNotes, { bubbleReply, activeApp, gameContext: cachedGameContext, voiceInput, extraVaultDocs, sessionContext });
 
-  let phaseTimer = null;
-  if (autoLook) {
-    sendOrbState('scanning', { durationMs: 0, burst: true });
-  } else if (isImageRequest) {
-    sendOrbState('thinking', { durationMs: 0, burst: true });
-    phaseTimer = setTimeout(() => {
-      if (isBusyThinking && !orbMediaOpen) {
-        sendOrbState('painting', { durationMs: 0, burst: true });
-      }
-    }, 2600);
+  if (life) {
+    life.onAiStart(autoLook ? 'vision' : isImageRequest ? 'image' : isCalcRequest ? 'calc' : 'chat');
   } else {
-    sendOrbState(isCalcRequest ? 'calculating' : 'thinking', { durationMs: 0, burst: true });
-    phaseTimer = setTimeout(() => {
-      if (isBusyThinking && !orbMediaOpen) {
-        sendOrbState('overthink', { durationMs: 0, burst: true });
-      }
-    }, 6500);
+    sendOrbState(autoLook ? 'scanning' : isCalcRequest ? 'calculating' : 'thinking', { durationMs: 0, burst: true });
   }
 
   const allAttach = [...validAttachments];
@@ -1129,105 +1136,103 @@ async function askGeminiBrain(
 
   let reply = '';
   let generatedImages = [];
-  try {
-    if (mode === 'ollama') {
-      sendHudStatus(isEn ? `${id.botName} is thinking locally (Offline)...` : `${id.botName} đang xử lý Offline qua Local AI...`);
-      reply = await askLocalOllamaStream({
-        baseUrl: cfg.ollamaUrl || 'http://127.0.0.1:11434',
-        modelId: cfg.ollamaModel || '',
+  if (mode === 'ollama') {
+    sendHudStatus(isEn ? `${id.botName} is thinking locally (Offline)...` : `${id.botName} đang xử lý Offline qua Local AI...`);
+    reply = await askLocalOllamaStream({
+      baseUrl: cfg.ollamaUrl || 'http://127.0.0.1:11434',
+      modelId: cfg.ollamaModel || '',
+      systemPrefix: personaPrefix,
+      userText: promptBody,
+      screenObj,
+      attachments: validAttachments,
+      onPartial,
+    });
+  } else if (mode === 'api') {
+    const prov = cfg.apiProvider || 'gemini';
+    sendHudStatus(isEn ? `${id.botName} is streaming via ${prov.toUpperCase()}...` : `${id.botName} đang phản hồi qua ${prov.toUpperCase()} API...`);
+    if (prov === 'gemini') {
+      const key = String(cfg.geminiApiKey || '').trim();
+      if (!key) throw new Error(isEn ? 'Missing Gemini API Key in Settings.' : 'Bạn chưa nhập Gemini API Key trong Cài đặt.');
+      reply = await askGeminiApiStream(key, personaPrefix, promptBody, screenObj, validAttachments, cfg.apiModel || 'gemini-2.5-flash', onPartial);
+    } else {
+      const key = String(cfg.openaiApiKey || cfg.geminiApiKey || '').trim();
+      if (!key && !cfg.apiBaseUrl) {
+        throw new Error(isEn ? `Missing API Key for ${prov}.` : `Bạn chưa nhập API Key cho ${prov}.`);
+      }
+      const endpoint = resolveOpenAiEndpoint(prov, cfg.apiBaseUrl);
+      const defModel = prov === 'deepseek' ? 'deepseek-chat' : prov === 'openrouter' ? 'openai/gpt-4o-mini' : 'gpt-4o-mini';
+      reply = await askOpenAiCompatStream({
+        endpoint,
+        apiKey: key,
+        modelId: cfg.apiModel || defModel,
         systemPrefix: personaPrefix,
         userText: promptBody,
         screenObj,
         attachments: validAttachments,
         onPartial,
       });
-    } else if (mode === 'api') {
-      const prov = cfg.apiProvider || 'gemini';
-      sendHudStatus(isEn ? `${id.botName} is streaming via ${prov.toUpperCase()}...` : `${id.botName} đang phản hồi qua ${prov.toUpperCase()} API...`);
-      if (prov === 'gemini') {
-        const key = String(cfg.geminiApiKey || '').trim();
-        if (!key) throw new Error(isEn ? 'Missing Gemini API Key in Settings.' : 'Bạn chưa nhập Gemini API Key trong Cài đặt.');
-        reply = await askGeminiApiStream(key, personaPrefix, promptBody, screenObj, validAttachments, cfg.apiModel || 'gemini-2.5-flash', onPartial);
-      } else {
-        const key = String(cfg.openaiApiKey || cfg.geminiApiKey || '').trim();
-        if (!key && !cfg.apiBaseUrl) {
-          throw new Error(isEn ? `Missing API Key for ${prov}.` : `Bạn chưa nhập API Key cho ${prov}.`);
-        }
-        const endpoint = resolveOpenAiEndpoint(prov, cfg.apiBaseUrl);
-        const defModel = prov === 'deepseek' ? 'deepseek-chat' : prov === 'openrouter' ? 'openai/gpt-4o-mini' : 'gpt-4o-mini';
-        reply = await askOpenAiCompatStream({
-          endpoint,
-          apiKey: key,
-          modelId: cfg.apiModel || defModel,
-          systemPrefix: personaPrefix,
-          userText: promptBody,
-          screenObj,
-          attachments: validAttachments,
-          onPartial,
-        });
-      }
-    } else {
-      if (!geminiBrowser) {
-        sendOrbState('alert', { durationMs: 2800 });
+    }
+  } else {
+    if (!geminiBrowser) {
+      if (life) life.onAiComplete('alert', { ok: false });
+      else sendOrbState('alert', { durationMs: 2800 });
+      return {
+        ok: false,
+        state: 'alert',
+        reply: isEn ? 'Gemini Web core is starting, try again in 2 seconds.' : 'Lõi Gemini Web đang khởi động, thử lại sau 2 giây nhé.',
+      };
+    }
+    sendHudStatus(
+      voiceInput
+        ? isEn ? `${id.botName} is listening to your voice clip...` : `${id.botName} đang nghe đoạn ghi âm của ${id.userCall}...`
+        : allAttach.length
+        ? isEn ? 'Sending attachment to your Gemini...' : 'Đang gửi tệp sang Gemini của bạn...'
+        : isImageRequest
+        ? isEn ? `${id.botName} is sketching & generating your image...` : `${id.botName} đang phác thảo & vẽ hình ảnh cho ${id.userCall}...`
+        : isEn ? `${id.botName} is asking your Gemini...` : `${id.botName} đang hỏi Gemini của bạn...`
+    );
+    const res = await geminiBrowser.sendAndWait(`${personaPrefix}${promptBody}`, {
+      attachments: allAttach,
+      expectImage: isImageRequest,
+      onStatus: (s) => sendHudStatus(s),
+      onPartial: typeof onPartial === 'function' ? onPartial : undefined,
+      timeoutMs: 180000,
+    });
+    if (!res.ok) {
+      if (life) life.onAiComplete('alert', { ok: false });
+      else sendOrbState('alert', { durationMs: 3200 });
+      if (res.needLogin) {
         return {
           ok: false,
+          needLogin: true,
           state: 'alert',
-          reply: isEn ? 'Gemini Web core is starting, try again in 2 seconds.' : 'Lõi Gemini Web đang khởi động, thử lại sau 2 giây nhé.',
+          reply: isEn
+            ? 'Please sign in once to Google Gemini in the browser window that just opened (or switch to Local Ollama / API Key in Settings)!'
+            : 'Bạn chưa đăng nhập tài khoản Google trên Gemini. Đã mở sẵn cửa sổ trình duyệt — hãy đăng nhập 1 lần rồi quay lại nhắn tin nhé!',
         };
       }
-      sendHudStatus(
-        voiceInput
-          ? isEn ? `${id.botName} is listening to your voice clip...` : `${id.botName} đang nghe đoạn ghi âm của ${id.userCall}...`
-          : allAttach.length
-          ? isEn ? 'Sending attachment to your Gemini...' : 'Đang gửi tệp sang Gemini của bạn...'
-          : isImageRequest
-          ? isEn ? `${id.botName} is sketching & generating your image...` : `${id.botName} đang phác thảo & vẽ hình ảnh cho ${id.userCall}...`
-          : isEn ? `${id.botName} is asking your Gemini...` : `${id.botName} đang hỏi Gemini của bạn...`
-      );
-      const res = await geminiBrowser.sendAndWait(`${personaPrefix}${promptBody}`, {
+      return {
+        ok: false,
+        state: 'alert',
+        reply: res.error || (isEn ? 'Gemini Web did not respond, please try again.' : 'Gemini Web chưa phản hồi, thử gửi lại nhé.'),
+      };
+    }
+    reply = String(res.reply || '').trim();
+    generatedImages = Array.isArray(res.images) ? res.images : [];
+    if (!generatedImages.length && /mô hình ngôn ngữ.*nằm ngoài mục đích|as a language model/i.test(reply)) {
+      await geminiBrowser.newChat({ onlyIfRunning: true }).catch(() => {});
+      const retry = await geminiBrowser.sendAndWait(`${personaPrefix}${promptBody}`, {
         attachments: allAttach,
         expectImage: isImageRequest,
         onStatus: (s) => sendHudStatus(s),
         onPartial: typeof onPartial === 'function' ? onPartial : undefined,
-        timeoutMs: 180000,
+        timeoutMs: 120000,
       });
-      if (!res.ok) {
-        sendOrbState('alert', { durationMs: 3200 });
-        if (res.needLogin) {
-          return {
-            ok: false,
-            needLogin: true,
-            state: 'alert',
-            reply: isEn
-              ? 'Please sign in once to Google Gemini in the browser window that just opened (or switch to Local Ollama / API Key in Settings)!'
-              : 'Bạn chưa đăng nhập tài khoản Google trên Gemini. Đã mở sẵn cửa sổ trình duyệt — hãy đăng nhập 1 lần rồi quay lại nhắn tin nhé!',
-          };
-        }
-        return {
-          ok: false,
-          state: 'alert',
-          reply: res.error || (isEn ? 'Gemini Web did not respond, please try again.' : 'Gemini Web chưa phản hồi, thử gửi lại nhé.'),
-        };
-      }
-      reply = String(res.reply || '').trim();
-      generatedImages = Array.isArray(res.images) ? res.images : [];
-      if (!generatedImages.length && /mô hình ngôn ngữ.*nằm ngoài mục đích|as a language model/i.test(reply)) {
-        await geminiBrowser.newChat({ onlyIfRunning: true }).catch(() => {});
-        const retry = await geminiBrowser.sendAndWait(`${personaPrefix}${promptBody}`, {
-          attachments: allAttach,
-          expectImage: isImageRequest,
-          onStatus: (s) => sendHudStatus(s),
-          onPartial: typeof onPartial === 'function' ? onPartial : undefined,
-          timeoutMs: 120000,
-        });
-        if (retry.ok) {
-          if (retry.reply) reply = String(retry.reply).trim();
-          if (Array.isArray(retry.images) && retry.images.length) generatedImages = retry.images;
-        }
+      if (retry.ok) {
+        if (retry.reply) reply = String(retry.reply).trim();
+        if (Array.isArray(retry.images) && retry.images.length) generatedImages = retry.images;
       }
     }
-  } finally {
-    if (phaseTimer) clearTimeout(phaseTimer);
   }
 
   if (actionRouter && reply) {
@@ -1260,42 +1265,30 @@ async function askGeminiBrain(
   let endState = autoLook || validAttachments.length ? 'spark' : pMeta.defaultMood || 'smile';
   const lowQ = promptBody.toLowerCase();
   const lowA = reply.toLowerCase();
-  if (/(yasuo|hasagi|bão kiếm|lốc xoáy|da sua)/.test(lowQ)) endState = /(tường gió|wind wall)/.test(lowQ) ? 'yasuo_w' : /(trăn trối|last breath|\br\b)/.test(lowQ) ? 'yasuo_r' : 'yasuo_q';
+  if (/(yasuo|hasagi|bão kiếm|lốc xoáy|da sua)/.test(lowQ)) endState = /(tường gió|wind wall)/.test(lowQ) ? 'yasuo_w' : 'yasuo_q';
   else if (/(lee sin|nộ long cước|insec)/.test(lowQ)) endState = 'leesin_r';
   else if (/(zed|dấu ấn tử thần|shuriken)/.test(lowQ)) endState = 'zed_r';
   else if (/(lux|cầu vồng tối thượng|final spark)/.test(lowQ)) endState = 'lux_r';
-  else if (/(ahri|hôn gió|hồ ly)/.test(lowQ)) endState = 'ahri_e';
-  else if (/(teemo|nấm độc)/.test(lowQ)) endState = 'teemo_r';
-  else if (/(jinx|tên lửa cá mập)/.test(lowQ)) endState = 'jinx_r';
-  else if (/(darius|máy chém noxus)/.test(lowQ)) endState = 'darius_r';
-  else if (/(thresh|án tử|lồng đèn)/.test(lowQ)) endState = 'thresh_q';
-  else if (/(ezreal|cung ánh sáng)/.test(lowQ)) endState = 'ezreal_r';
   else if (/(pentakill|penta)/.test(lowQ)) endState = 'lol_penta';
   else if (/(thông thạo|mastery)/.test(lowQ)) endState = 'lol_mastery';
   else if (/(ping \?|chấm hỏi|mất tích|feed|0\/10)/.test(lowQ)) endState = 'lol_ping';
-  else if (/(baron|nashor)/.test(lowQ)) endState = 'lol_baron';
   else if (/(liên minh|lmht|lol|league of legends|summoner)/.test(lowQ)) endState = 'lol';
   else if (/(tức|bực|cáu|giận|điên|ức chế|angry|mad|annoyed|wtf)/.test(lowQ)) endState = 'angry';
-  else if (/(hôn|bắn tim|kiss|muah)/.test(lowQ)) endState = 'kiss';
   else if (/(cảm ơn|yêu|thích quá|dễ thương|thank|thanks|love|cute)/.test(lowQ)) endState = 'love';
   else if (/(mèo|cat|meow)/.test(lowQ)) endState = 'cat';
-  else if (/(rồng|dragon)/.test(lowQ)) endState = 'dragon';
-  else if (/(pháo hoa|chúc mừng|firework|congrats)/.test(lowQ)) endState = 'fireworks';
-  else if (/(cầu vồng|rainbow)/.test(lowQ)) endState = 'rainbow';
-  else if (/(tiền|giàu|lương|money|rich|\$)/.test(lowQ)) endState = 'money';
-  else if (/(tuyệt|đỉnh|ngon quá|xịn|giỏi|awesome|great|amazing|nice)/.test(lowQ)) endState = 'star_eyes';
+  else if (/(tuyệt|đỉnh|ngon quá|xịn|giỏi|awesome|great|amazing|nice)/.test(lowQ)) endState = 'proud';
   else if (/(ý tưởng|gợi ý|đề xuất|phương án|concept|thiết kế|idea|brainstorm|suggest)/.test(lowQ)) endState = 'idea';
   else if (/(haha|hehe|hihi|lmao|mắc cười|buồn cười)/.test(lowQ)) endState = 'laugh';
   else if (/(cà khịa|khịa|smirk|đùa|vui|ok bro)/.test(lowQ)) endState = 'smirk';
   else if (/(buồn|khóc|chán quá|sad|cry)/.test(lowQ)) endState = 'cry';
   else if (/(sốc|trời ơi|vãi|shock|omg|what)/.test(lowQ)) endState = 'shock';
-  else if (/(autocad|sketchup|rhino|bản vẽ|mặt bằng|kiến trúc|floorplan|cad)/.test(lowQ)) endState = 'compass';
-  else if (/(nhanh|tốc độ|tăng tốc|fast|speed)/.test(lowQ)) endState = 'bolt';
-  else if (/(chốt|xong rồi|hoàn tất|done|shipped)/.test(lowQ)) endState = 'crown';
+  else if (/(autocad|sketchup|rhino|bản vẽ|mặt bằng|mặt cắt|kiến trúc|floorplan|cad)/.test(lowQ)) endState = 'compass';
+  else if (/(chốt|xong rồi|hoàn tất|done|shipped)/.test(lowQ)) endState = 'trophy';
   else if (/(lỗi|cảnh báo|nguy hiểm|không thể|thất bại|error|warning|failed)/.test(lowA)) endState = 'alert';
   else if (/(nhạc|video|youtube|nghe|music|song)/.test(lowQ)) endState = 'music';
 
-  sendOrbState(endState, { durationMs: 5500, burst: true });
+  if (life) life.onAiComplete(endState, { ok: true });
+  else sendOrbState(endState, { durationMs: 5500, burst: true });
   return {
     ok: true,
     state: endState,
@@ -1342,7 +1335,8 @@ async function executeCommand(rawText, opts = {}) {
     mem.updated = new Date().toISOString();
     writeJsonSafe(MEMORY_PATH, mem);
     if (proactive) persistLearnedNotes([note]);
-    sendOrbState('love', { durationMs: 3200, burst: true });
+    if (life) life.playSequence([{ shape: 'love', ms: 3200, burst: true }, { shape: 'smile', ms: 1600 }], { priority: 4, tag: 'mem_saved' });
+    else sendOrbState('love', { durationMs: 3200, burst: true });
     return {
       ok: true,
       state: 'love',
@@ -1359,84 +1353,62 @@ async function executeCommand(rawText, opts = {}) {
   if (!attachments.length && !opts.withScreen && actionRouter) {
     const act = await actionRouter.tryHandle(text);
     if (act && act.handled) {
-      sendOrbState(act.state || 'bolt', { durationMs: 4200, burst: true });
-      return { ok: act.ok !== false, state: act.state || 'bolt', reply: act.reply };
+      if (life) life.onAiComplete(act.state || 'spark', { ok: act.ok !== false });
+      else sendOrbState(act.state || 'spark', { durationMs: 4200, burst: true });
+      return { ok: act.ok !== false, state: act.state || 'spark', reply: act.reply };
     }
   }
 
   const shapeAliases = {
     'quả cầu': 'sphere', sphere: 'sphere',
+    'ngó chuột': 'peek_cursor', 'nhìn chuột': 'peek_cursor', peek: 'peek_cursor',
+    'mắt long lanh': 'uwu_gaze', uwu: 'uwu_gaze', 'long lanh': 'uwu_gaze',
+    'lén nhìn': 'shy_peek', 'nhìn lén': 'shy_peek', shy: 'shy_peek',
     'cười': 'smile', 'mỉm cười': 'smile', smile: 'smile',
     'nháy mắt': 'wink', wink: 'wink',
+    'cười lớn': 'laugh', laugh: 'laugh', xd: 'laugh',
+    'cà khịa': 'smirk', smirk: 'smirk',
     'trái tim': 'love', tim: 'love', love: 'love',
-    'tức giận': 'angry', giận: 'angry', angry: 'angry',
-    'bàn tay': 'hand', hand: 'hand',
-    'cổng hút': 'blackhole', 'hố đen': 'blackhole', blackhole: 'blackhole',
-    ngầu: 'proud', 'kính râm': 'proud', proud: 'proud',
-    'ý tưởng': 'idea', 'bóng đèn': 'idea', idea: 'idea',
-    'vương miện': 'crown', crown: 'crown',
-    'tia sét': 'bolt', sét: 'bolt', bolt: 'bolt',
+    'mèo': 'cat', cat: 'cat',
+    'sốc': 'shock', 'giật mình': 'shock', shock: 'shock',
     'chóng mặt': 'dizzy', dizzy: 'dizzy',
-    'buồn ngủ': 'sleepy', 'ngáp ngủ': 'sleepy', sleepy: 'sleepy',
-    'thiên hà': 'galaxy', galaxy: 'galaxy',
-    'bắc đẩu': 'northstar', northstar: 'northstar',
-    'cà phê': 'coffee', coffee: 'coffee',
-    trăng: 'moon', moon: 'moon',
-    mắt: 'eye', 'con mắt': 'eye', eye: 'eye',
-    compa: 'compass', compass: 'compass',
-    hỏi: 'question', question: 'question',
-    'sóng âm': 'music', nhạc: 'music', music: 'music',
-    'tân tinh': 'spark', spark: 'spark',
-    'cảnh báo': 'alert', alert: 'alert',
+    'hú hồn': 'sweat', 'mồ hôi': 'sweat', sweat: 'sweat',
+    'khóc': 'cry', 'buồn': 'cry', cry: 'cry',
+    'tức giận': 'angry', giận: 'angry', angry: 'angry',
+    ngầu: 'proud', 'kính râm': 'proud', proud: 'proud',
     'suy nghĩ': 'thinking', thinking: 'thinking',
     'khó nghĩ': 'overthink', 'nóng não': 'overthink', overthink: 'overthink',
     'đang vẽ': 'painting', vẽ: 'painting', painting: 'painting',
     'tính toán': 'calculating', tính: 'calculating', calculating: 'calculating',
     quét: 'scanning', scanning: 'scanning',
-    'liên minh': 'lol', 'lmht': 'lol', lol: 'lol', league: 'lol',
-    yasuo: 'yasuo_q', hasagi: 'yasuo_q', 'bão kiếm': 'yasuo_q', 'lốc': 'yasuo_q', 'yasuo q': 'yasuo_q',
-    'tường gió': 'yasuo_w', 'wind wall': 'yasuo_w', 'yasuo w': 'yasuo_w',
-    'trăn trối': 'yasuo_r', 'last breath': 'yasuo_r', 'yasuo r': 'yasuo_r',
+    'cổng hút': 'blackhole', 'hút tệp': 'blackhole', blackhole: 'blackhole',
+    'tia sáng': 'spark', spark: 'spark',
+    'ý tưởng': 'idea', idea: 'idea',
+    'kiến trúc': 'compass', compa: 'compass', compass: 'compass',
+    'sóng âm': 'music', nhạc: 'music', music: 'music',
+    'cà phê': 'coffee', coffee: 'coffee',
+    'mặt trời': 'sun', 'buổi sáng': 'sun', sun: 'sun',
+    trăng: 'moon', 'buổi tối': 'moon', moon: 'moon',
+    'ngáp': 'yawn', yawn: 'yawn',
+    'buồn ngủ': 'sleepy', 'ngủ gật': 'sleepy', sleepy: 'sleepy',
+    'bàn tay': 'hand', 'kéo chuột': 'hand', hand: 'hand',
+    'cảnh báo': 'alert', alert: 'alert',
+    'chơi game': 'gaming', game: 'gaming', gaming: 'gaming',
+    'cúp': 'trophy', trophy: 'trophy',
+    'liên minh': 'lol', lmht: 'lol', lol: 'lol', league: 'lol',
+    yasuo: 'yasuo_q', hasagi: 'yasuo_q', 'bão kiếm': 'yasuo_q', lốc: 'yasuo_q',
+    'tường gió': 'yasuo_w', 'wind wall': 'yasuo_w',
     'lee sin': 'leesin_r', 'nộ long cước': 'leesin_r', insec: 'leesin_r',
     zed: 'zed_r', 'dấu ấn tử thần': 'zed_r', shuriken: 'zed_r',
     lux: 'lux_r', 'cầu vồng tối thượng': 'lux_r', 'final spark': 'lux_r',
-    ahri: 'ahri_e', 'hôn gió': 'ahri_e',
-    teemo: 'teemo_r', 'nấm teemo': 'teemo_r', 'nấm độc': 'teemo_r',
-    jinx: 'jinx_r', 'tên lửa jinx': 'jinx_r',
-    darius: 'darius_r', 'máy chém': 'darius_r', 'máy chém noxus': 'darius_r',
-    thresh: 'thresh_q', 'án tử': 'thresh_q',
-    ezreal: 'ezreal_r', 'cung ánh sáng': 'ezreal_r',
     'thông thạo': 'lol_mastery', 'thông thạo 7': 'lol_mastery', mastery: 'lol_mastery',
-    'ping ?': 'lol_ping', 'ping chấm hỏi': 'lol_ping', 'chấm hỏi lol': 'lol_ping',
+    'ping ?': 'lol_ping', 'ping chấm hỏi': 'lol_ping',
     pentakill: 'lol_penta', penta: 'lol_penta',
-    baron: 'lol_baron', 'baron nashor': 'lol_baron',
-    'chơi game': 'gaming', game: 'gaming', gaming: 'gaming',
-    'cúp': 'trophy', trophy: 'trophy', gg: 'gg',
-    'khóc': 'cry', cry: 'cry', 'cười lớn': 'laugh', laugh: 'laugh', xd: 'laugh',
-    'sốc': 'shock', 'ngạc nhiên': 'shock', shock: 'shock',
-    'ngại': 'blush', blush: 'blush', 'mọt sách': 'nerd', nerd: 'nerd',
-    'bắn tim': 'kiss', kiss: 'kiss', 'cà khịa': 'smirk', smirk: 'smirk',
-    'ngáp': 'yawn', yawn: 'yawn', 'hú hồn': 'sweat', 'mồ hôi': 'sweat', sweat: 'sweat',
-    'thiên thần': 'angel', angel: 'angel', 'ác quỷ': 'devil', devil: 'devil',
-    'mắt sao': 'star_eyes', starstruck: 'star_eyes',
-    'đại gia': 'money', money: 'money', 'mèo': 'cat', cat: 'cat',
-    'bóng ma': 'ghost', ma: 'ghost', ghost: 'ghost',
-    'ngoài hành tinh': 'alien', alien: 'alien',
-    'pháo hoa': 'fireworks', fireworks: 'fireworks',
-    'cầu vồng': 'rainbow', rainbow: 'rainbow',
-    'tuyết': 'snow', 'bông tuyết': 'snow', snow: 'snow',
-    'mưa': 'rain', rain: 'rain', 'rồng': 'dragon', 'rồng thần': 'dragon', dragon: 'dragon',
-    'lửa': 'fire', 'cháy': 'fire', fire: 'fire',
-    'tên lửa': 'rocket', rocket: 'rocket', 'khiên': 'shield', shield: 'shield',
-    'bướm': 'butterfly', 'cánh bướm': 'butterfly', butterfly: 'butterfly',
-    'mặt trời': 'sun', 'ban mai': 'sun', sun: 'sun',
-    'ngó chuột': 'peek_cursor', 'nhìn chuột': 'peek_cursor', peek: 'peek_cursor',
-    'mắt long lanh': 'uwu_gaze', uwu: 'uwu_gaze', 'long lanh': 'uwu_gaze',
-    'lén nhìn': 'shy_peek', 'nhìn lén': 'shy_peek', shy: 'shy_peek',
   };
   if (!attachments.length && shapeAliases[lower]) {
     const st = shapeAliases[lower];
-    sendOrbState(st, { durationMs: 0, burst: true });
+    if (life) life.setManualShape(st, { burst: true });
+    else sendOrbState(st, { durationMs: 0, burst: true });
     return {
       ok: true,
       state: st,
@@ -1466,7 +1438,17 @@ async function executeCommand(rawText, opts = {}) {
 
   if (!attachments.length && (lower === 'ngủ đi' || lower === 'sleep')) {
     isSleeping = true;
-    sendOrbState('sleepy', { durationMs: 0 });
+    if (life) {
+      life.playSequence(
+        [
+          { shape: 'yawn', ms: 1800, burst: true, stage: 'drowsy' },
+          { shape: 'sleepy', hold: true, stage: 'sleeping', holdPriority: 3 },
+        ],
+        { priority: 4, tag: 'manual_sleep' }
+      );
+    } else {
+      sendOrbState('sleepy', { durationMs: 0 });
+    }
     return {
       ok: true,
       state: 'sleepy',
@@ -1607,6 +1589,7 @@ function openOrbMedia(images) {
   orbVel.y = 0;
   isThrown = false;
   orbMediaOpen = true;
+  if (life) life.cancelSequence();
   speechHoldUntil = Date.now() + 600000;
   hideWhisperToast(false);
 
@@ -1643,7 +1626,8 @@ function closeOrbMedia() {
     },
     false
   );
-  sendOrbState('sphere', { durationMs: 0 });
+  if (life) life.setManualShape('sphere', { burst: false, priority: 5 });
+  else sendOrbState('sphere', { durationMs: 0 });
 }
 
 function getSafeCorners() {
@@ -2062,7 +2046,8 @@ function createWindows() {
   orbWin.webContents.on('did-finish-load', () => {
     hardenWindowsNative([orbWin, toastWin, hudWin]);
     orbWin.webContents.send('orb:config', { ...cfg, lang: getCurrentLang() });
-    sendOrbState('smile', { durationMs: 2800, burst: true });
+    if (life) life.onStartup();
+    else sendOrbState('smile', { durationMs: 2800, burst: true });
     reassertTopmostWindows();
   });
 
@@ -2159,7 +2144,9 @@ function createWindows() {
       else if (orbPos.y > wa.y + wa.height - pad) { orbPos.y = wa.y + wa.height - pad; orbVel.y = -Math.abs(orbVel.y) * 0.78; bounced = true; }
       if (bounced) {
         sendOrbSfx('bounce');
-        sendOrbState(currentShape, { burst: true, durationMs: 1800 });
+        const impactSpeed = Math.hypot(orbVel.x, orbVel.y);
+        if (life) life.onWallBounce(impactSpeed);
+        else sendOrbState(currentShape, { burst: true, durationMs: 1800 });
       }
       orbVel.x *= 0.935;
       orbVel.y *= 0.935;
@@ -2181,24 +2168,21 @@ function createWindows() {
 
     const holdingForSpeech = isToastVisible || orbMediaOpen || now < speechHoldUntil;
 
-    // Adorable curious cursor-tracking glance when mouse glides gently near the resting orb!
+    // Curious living glance when mouse glides gently near the resting orb!
     if (
-      currentShape === 'sphere' &&
+      life &&
       !isDragging &&
       !isHudOpen &&
       !holdingForSpeech &&
       !isSleeping &&
       !isInGame &&
       !isZenActive &&
-      distToOrb >= 115 &&
+      distToOrb >= 110 &&
       distToOrb <= 285 &&
-      cursorSpeed >= 3 &&
-      cursorSpeed <= 28 &&
-      now - lastCuteGlanceAt > 30000
+      cursorSpeed >= 2.5 &&
+      cursorSpeed <= 28
     ) {
-      lastCuteGlanceAt = now;
-      const gazePool = ['peek_cursor', 'uwu_gaze', 'shy_peek', 'cat'];
-      sendOrbState(gazePool[Math.floor(Math.random() * gazePool.length)], { durationMs: 5600, burst: false });
+      life.onCursorApproach(now);
     }
 
     if (
@@ -2324,9 +2308,10 @@ function refreshTrayIdentity() {
         label: isEn ? 'Start 25m Focus Pomodoro' : 'Bật Pomodoro 25 phút',
         click: () => {
           if (timerManager) timerManager.start(25 * 60, isEn ? 'Focus Pomodoro' : 'Pomodoro Tập Trung');
+          if (life) life.playSequence([{ shape: 'spark', ms: 3200, burst: true }], { priority: 4, tag: 'pomo_start' });
           showWhisperToast({
             text: isEn ? '🍅 25-minute Pomodoro star ring started!' : '🍅 Đã bật vòng sao Pomodoro 25 phút!',
-            state: 'bolt',
+            state: 'spark',
             badge: id.botUpper,
             durationMs: 4200,
           });
@@ -2386,7 +2371,8 @@ function summonToCursor() {
   orbTarget.x = near.x;
   orbTarget.y = near.y;
   fastFlyUntil = Date.now() + 1400;
-  sendOrbState('wink', { durationMs: 2200, burst: true });
+  if (life) life.playSequence([{ shape: 'wink', ms: 2200, burst: true }], { priority: 4, tag: 'summon' });
+  else sendOrbState('wink', { durationMs: 2200, burst: true });
   sendOrbSfx('summon');
   openHud();
 }
@@ -2419,10 +2405,12 @@ ipcMain.on('orb:drag', (_e, data) => {
     const rawVy = Number(data.vy);
     const vx = Number.isFinite(rawVx) ? clamp(rawVx, -38, 38) : 0;
     const vy = Number.isFinite(rawVy) ? clamp(rawVy, -38, 38) : 0;
-    if (Math.hypot(vx, vy) > 3.2) {
+    const speed = Math.hypot(vx, vy);
+    if (speed > 3.2) {
       isThrown = true;
       orbVel.x = vx;
       orbVel.y = vy;
+      if (life) life.onThrowLaunched(speed);
     } else {
       nextRoamAt = Date.now() + 26000;
     }
@@ -2446,6 +2434,7 @@ ipcMain.handle('orb:files-dropped', async (_e, payload) => {
   cleanupTmpMedia(14);
 
   if (!paths.length && !droppedText) return { ok: false };
+  if (life) life.onFileDropped();
 
   openHud();
   setTimeout(() => {
@@ -2650,16 +2639,39 @@ ipcMain.handle('hud:show-images-in-orb', (_e, images) => {
   return { ok };
 });
 
+ipcMain.on('orb:petted', () => {
+  if (!life || isHudOpen || isInGame || isBusyThinking || orbMediaOpen) return;
+  isSleeping = false;
+  life.onPetted();
+});
+
+ipcMain.on('orb:startled', () => {
+  if (!life || isHudOpen || isInGame || isBusyThinking || orbMediaOpen) return;
+  isSleeping = false;
+  life.onStartled();
+});
+
 ipcMain.on('orb:shaken', () => {
-  sendOrbState('dizzy', { durationMs: 4600, burst: true });
+  isSleeping = false;
+  const res = life ? life.onShaken() : { angry: false, shape: 'dizzy' };
   if (!isHudOpen) {
     const id = getIdentity(proactive ? proactive.loadProfile() : {});
     const isEn = id.lang === 'en';
+    const text = res.angry
+      ? isEn
+        ? `Hey ${id.userCall}, twice in a row?! I'm dodging over here until you calm down!`
+        : `Ê ${id.userCall}, lắc liền 2 phát luôn à?! ${id.selfCap} dỗi bay qua góc kia trốn đấy!`
+      : proactive
+      ? proactive.getShakenLine()
+      : isEn
+      ? 'Easy there, getting dizzy!'
+      : 'Lắc nhẹ tay thôi, chóng mặt rồi đấy!';
     showWhisperToast({
-      text: proactive ? proactive.getShakenLine() : (isEn ? 'Easy there, getting dizzy!' : 'Lắc nhẹ tay thôi, chóng mặt rồi đấy!'),
-      state: 'dizzy',
-      badge: `${id.botUpper} · ${isEn ? 'DIZZY' : 'CHÓNG MẶT'}`,
+      text,
+      state: res.shape || 'dizzy',
+      badge: `${id.botUpper} · ${res.angry ? (isEn ? 'GRUMPY' : 'DỖI RỒI') : isEn ? 'DIZZY' : 'CHÓNG MẶT'}`,
       proactiveFlag: false,
+      compact: true,
       durationMs: 4800,
       approachCursor: false,
     });
@@ -2674,7 +2686,8 @@ ipcMain.on('toast:dismiss', () => {
 ipcMain.on('toast:snooze', (_e, mins) => {
   if (proactive) proactive.snooze(Number(mins) || 60);
   hideWhisperToast(true);
-  sendOrbState('sphere', { durationMs: 0 });
+  if (life) life.setManualShape('sphere', { burst: false, priority: 5 });
+  else sendOrbState('sphere', { durationMs: 0 });
 });
 
 ipcMain.on('toast:open-hud', () => openHud());
@@ -2714,7 +2727,10 @@ ipcMain.handle('hud:fast-translate', async (_e, payload) => {
 });
 
 ipcMain.on('hud:close', () => closeHud());
-ipcMain.on('hud:set-shape', (_e, shape) => sendOrbState(shape, { durationMs: 0, burst: true }));
+ipcMain.on('hud:set-shape', (_e, shape) => {
+  if (life) life.setManualShape(shape, { burst: true });
+  else sendOrbState(shape, { durationMs: 0, burst: true });
+});
 ipcMain.on('hud:snooze', (_e, mins) => {
   if (proactive) proactive.snooze(Number(mins) || 60);
 });
@@ -3019,7 +3035,8 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
     }
     return res;
   } catch (err) {
-    sendOrbState('alert', { durationMs: 2800 });
+    if (life) life.onAiComplete('alert', { ok: false });
+    else sendOrbState('alert', { durationMs: 2800 });
     if (bubbleReply) {
       showWhisperToast({
         text: err.message || 'Error',
@@ -3178,17 +3195,13 @@ async function runPostMatchEvaluation({
     });
 
     const lolMeta = activeGameSession?.lolStats || null;
-    let mood = 'gg';
-    if (lolMeta?.multikillMax >= 5) mood = 'lol_penta';
-    else if (finalOutcome === 'win') {
-      mood = /league of legends/i.test(gameName)
-        ? (lolMeta?.champion ? mapLolChampionToShape(lolMeta.champion, Date.now()) : 'lol_mastery')
-        : 'trophy';
-    } else if (finalOutcome === 'loss') {
-      mood = /league of legends/i.test(gameName) && (lolMeta?.deaths || 0) >= 8 ? 'lol_ping' : 'cry';
-    } else if (/league of legends/i.test(gameName)) {
-      mood = lolMeta?.champion ? mapLolChampionToShape(lolMeta.champion, 0) : 'lol_mastery';
-    }
+    const champShape = lolMeta?.champion ? mapLolChampionToShape(lolMeta.champion, Date.now()) : 'lol_mastery';
+    let mood = 'gaming';
+    if (lolMeta?.multikillMax >= 3 && finalOutcome !== 'loss') mood = 'lol_penta';
+    else if (finalOutcome === 'win') mood = /league of legends/i.test(gameName) ? champShape : 'trophy';
+    else if (finalOutcome === 'loss') mood = /league of legends/i.test(gameName) && (lolMeta?.deaths || 0) >= 6 ? 'lol_ping' : 'cry';
+    else if (/league of legends/i.test(gameName)) mood = champShape;
+
     const badgeTag =
       finalOutcome === 'win'
         ? isEn ? '🏆 VICTORY REVIEW' : '🏆 CHÚC MỪNG CHIẾN THẮNG'
@@ -3196,7 +3209,8 @@ async function runPostMatchEvaluation({
         ? isEn ? '⚔️ POST-MATCH DEBRIEF' : '⚔️ ĐÁNH GIÁ & CỔ VŨ'
         : isEn ? '🎮 MATCH COACH' : '🎮 ĐÁNH GIÁ TRẬN ĐẤU';
 
-    sendOrbState(mood, { durationMs: 11000, burst: true });
+    if (life) life.onPostMatch({ gameName, outcome: finalOutcome, lolStats: lolMeta, champShape });
+    else sendOrbState(mood, { durationMs: 11000, burst: true });
     sendOrbSfx(finalOutcome === 'win' ? 'bloom' : 'summon');
     showWhisperToast({
       text: reply,
@@ -3429,13 +3443,19 @@ async function handleGameMonitorTick(fg) {
   // --- CASE 3: LIVE CHAMPION SKILL ANIMATIONS WHEN ALT-TABBED OR IN LEAGUE CLIENT / LAUNCHER! ---
   const lolShapeSet = new Set(LOL_LOBBY_SHAPES);
   if (!isInGame && !isHudOpen && !isBusyThinking && !orbMediaOpen) {
-    // 3a. Alt-Tabbed mid-match in League of Legends -> perform YOUR EXACT CHAMPION'S SKILL (Yasuo Q/W/R, Zed R, Lux R...)!
+    // 3a. Alt-Tabbed mid-match in League of Legends -> perform YOUR EXACT CHAMPION'S SKILL!
     if (cachedRunningGames.lolInGame && activeGameSession?.lolStats) {
-      const champShape = mapLolChampionToShape(activeGameSession.lolStats.champion, lolCycleIdx);
+      const champShape =
+        (activeGameSession.lolStats.deaths || 0) >= 6 && (activeGameSession.lolStats.kills || 0) <= 2
+          ? 'lol_ping'
+          : mapLolChampionToShape(activeGameSession.lolStats.champion, lolCycleIdx);
       if (currentShape !== champShape || now - lastLolCycleAt > 12000) {
         lastLolCycleAt = now;
         lolCycleIdx += 1;
-        sendOrbState(mapLolChampionToShape(activeGameSession.lolStats.champion, lolCycleIdx), { durationMs: 0, burst: true });
+        const nextShape =
+          champShape === 'lol_ping' ? 'lol_ping' : mapLolChampionToShape(activeGameSession.lolStats.champion, lolCycleIdx);
+        if (life) life.setManualShape(nextShape, { burst: true, priority: 4 });
+        else sendOrbState(nextShape, { durationMs: 0, burst: true });
       }
       if (proactive && now - lastLolAltTabGreetAt > 8 * 60000 && now - lastMatchCelebratedAt > 25000) {
         lastLolAltTabGreetAt = now;
@@ -3454,13 +3474,14 @@ async function handleGameMonitorTick(fg) {
       return;
     }
 
-    // 3b. League of Legends Client open (Lobby / Champ Select) -> cycle lively LoL skill expressions every 14s!
+    // 3b. League of Legends Client open (Lobby / Champ Select) -> cycle curated LoL skill expressions every 14s!
     if (gInfo.isLolClient || cachedRunningGames.lolClientRunning) {
       if (!lolShapeSet.has(currentShape) || now - lastLolCycleAt > 14000) {
         lastLolCycleAt = now;
         const nextLolShape = LOL_LOBBY_SHAPES[lolCycleIdx % LOL_LOBBY_SHAPES.length];
         lolCycleIdx += 1;
-        sendOrbState(nextLolShape, { durationMs: 0, burst: true });
+        if (life) life.setManualShape(nextLolShape, { burst: true, priority: 4 });
+        else sendOrbState(nextLolShape, { durationMs: 0, burst: true });
       }
       if (proactive && now - lastLolGreetAt > 10 * 60000 && now - lastMatchCelebratedAt > 25000) {
         lastLolGreetAt = now;
@@ -3483,7 +3504,8 @@ async function handleGameMonitorTick(fg) {
     if (gInfo.isGameLauncher || cachedRunningGames.activeGameName || cachedRunningGames.activeLauncher) {
       const gLabel = gInfo.gameName || cachedRunningGames.activeGameName || cachedRunningGames.activeLauncher;
       if (currentShape !== 'gaming') {
-        sendOrbState('gaming', { durationMs: 0, burst: true });
+        if (life) life.setManualShape('gaming', { burst: true, priority: 4 });
+        else sendOrbState('gaming', { durationMs: 0, burst: true });
       }
       if (proactive && now - lastLauncherGreetAt > 15 * 60000 && now - lastMatchCelebratedAt > 25000) {
         lastLauncherGreetAt = now;
@@ -3504,7 +3526,8 @@ async function handleGameMonitorTick(fg) {
 
     // Return to idle sphere once all games & launchers are closed
     if (lolShapeSet.has(currentShape) || currentShape === 'gaming') {
-      sendOrbState('sphere', { durationMs: 0 });
+      if (life) life.setManualShape('sphere', { burst: false, priority: 4 });
+      else sendOrbState('sphere', { durationMs: 0 });
     }
   }
 }
@@ -3825,6 +3848,24 @@ app.whenReady().then(async () => {
 
   aiNews = new AiNewsEngine(NEWS_CACHE_PATH);
   gameCoach = new GameCoachManager({ historyPath: GAME_HISTORY_PATH });
+  life = new LifeEngine({
+    onShape: (shape, opts) => {
+      isSleeping = shape === 'sleepy' || shape === 'moon';
+      sendOrbState(shape, opts);
+    },
+    onLifeUpdate: (snap) => {
+      if (orbWin && !orbWin.isDestroyed()) {
+        orbWin.webContents.send('orb:life', snap);
+      }
+    },
+    onSfx: (kind) => sendOrbSfx(kind),
+    onDodgeAway: () => {
+      if (!isDragging && !isHudOpen && !orbMediaOpen) {
+        pickNextRoamTarget(screen.getCursorScreenPoint());
+        fastFlyUntil = Date.now() + 1400;
+      }
+    },
+  });
   proactive = new ProactiveEngine({
     profilePath: PROFILE_PATH,
     defaultLocale: app.getLocale ? app.getLocale() : 'vi',
@@ -3838,7 +3879,8 @@ app.whenReady().then(async () => {
         playRestHandTug(msg);
         return;
       }
-      sendOrbState(msg.state || 'coffee', { durationMs: 8500, burst: true });
+      if (life) life.onProactive(msg.kind, msg.state);
+      else sendOrbState(msg.state || 'coffee', { durationMs: 8500, burst: true });
       if (!isHudOpen || ['bar', 'bar_ctx'].includes(currentHudMode)) {
         showWhisperToast({
           text: msg.text,
@@ -3882,7 +3924,7 @@ app.whenReady().then(async () => {
       playRestHandTug({
         kind: 'timer_done',
         badge: `${id.botUpper} · ${isEn ? 'TIME UP' : 'HẾT GIỜ HẸN'}`,
-        state: 'crown',
+        state: 'trophy',
         text: isEn
           ? `⏰ Time's up, ${id.userCall}! **${doneTimer.label}**!`
           : `⏰ Hết giờ rồi ${id.userCall} ơi! Đã đến lúc: **${doneTimer.label}**!`,
@@ -3950,52 +3992,22 @@ app.whenReady().then(async () => {
     }
   }, 2000);
 
-  // Ambient Auto-Mood & Periodic Cute Cursor-Gaze Loop
-  let wasAway = false;
-  let lastAmbientAt = 0;
-  let nextAmbientDelayMs = 42000;
-  setInterval(async () => {
+  // Living Organism Heartbeat Loop (4-stage AFK Sleep Cycle + Contextual Work Rhythm!)
+  setInterval(() => {
     const cfgNow = loadConfig();
-    if (cfgNow.autoMood === false || isHudOpen || isDragging || isToastVisible || isZenActive || isInGame) return;
+    if (!life || cfgNow.autoMood === false || isHudOpen || isDragging || isToastVisible || isZenActive || isInGame || isBusyThinking || orbMediaOpen) return;
     const now = Date.now();
     const idleMs = proactive ? now - proactive.lastActivityMs : 0;
-
-    if (idleMs > 6 * 60000) {
-      if (!wasAway) {
-        wasAway = true;
-        isSleeping = true;
-        sendOrbState('sleepy', { durationMs: 0 });
-      }
-      return;
-    }
-    if (wasAway) {
-      wasAway = false;
-      isSleeping = false;
-      sendOrbState('uwu_gaze', { durationMs: 5000, burst: true });
-      lastAmbientAt = now;
-      return;
-    }
-    if (currentShape === 'sphere' && now - lastAmbientAt > nextAmbientDelayMs) {
-      lastAmbientAt = now;
-      nextAmbientDelayMs = 36000 + Math.floor(Math.random() * 24000);
-      // 60% of periodic idle moods are adorable cursor-tracking eye expressions watching your mouse!
-      if (Math.random() < 0.6) {
-        const cuteGaze = ['peek_cursor', 'uwu_gaze', 'shy_peek', 'cat', 'blush', 'wink'];
-        sendOrbState(cuteGaze[Math.floor(Math.random() * cuteGaze.length)], { durationMs: 6500 });
-        return;
-      }
-      const appHint = cachedForegroundApp;
-      if (['AutoCAD', 'SketchUp', 'Rhino', 'Revit'].includes(appHint)) {
-        const cadMoods = ['compass', 'idea', 'nerd', 'spark', 'peek_cursor'];
-        sendOrbState(cadMoods[Math.floor(Math.random() * cadMoods.length)], { durationMs: 5200 });
-      } else if (['Chrome', 'Edge', 'Cốc Cốc'].includes(appHint)) {
-        const webMoods = ['uwu_gaze', 'shy_peek', 'wink', 'smirk', 'cat', 'star_eyes'];
-        sendOrbState(webMoods[Math.floor(Math.random() * webMoods.length)], { durationMs: 5200 });
-      } else {
-        const casual = ['smile', 'wink', 'smirk', 'cat', 'butterfly', 'star_eyes', 'angel', 'ghost', 'rainbow', 'dragon', 'kiss', 'idea', 'proud'];
-        sendOrbState(casual[Math.floor(Math.random() * casual.length)], { durationMs: 5200 });
-      }
-    }
+    const activeMin = proactive ? (now - proactive.activeSinceMs) / 60000 : 0;
+    const persona = proactive?.profile?.persona || 'bua';
+    life.onHeartbeatTick({
+      idleMs,
+      activeMin,
+      appHint: cachedForegroundApp,
+      persona,
+      hour: new Date().getHours(),
+      now,
+    });
   }, 10000);
 });
 

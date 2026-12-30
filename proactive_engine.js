@@ -27,7 +27,7 @@ const PERSONA_META = {
   jarvis: { label: 'JARVIS', labelEn: 'JARVIS', defaultMood: 'proud' },
   chill: { label: 'Chill dịu', labelEn: 'Cozy Chill', defaultMood: 'love' },
   tsundere: { label: 'Cộc nhưng thương', labelEn: 'Tsundere', defaultMood: 'angry' },
-  thangthan: { label: 'Thẳng ruột ngựa', labelEn: 'Brutally Honest', defaultMood: 'bolt' },
+  thangthan: { label: 'Thẳng ruột ngựa', labelEn: 'Brutally Honest', defaultMood: 'proud' },
   genz: { label: 'Tăng động', labelEn: 'Hype Beast', defaultMood: 'spark' },
 };
 
@@ -193,8 +193,8 @@ function getQuickGreetingReply(rawText, profile = {}) {
         { state: 'wink', text: `Don't think I was waiting around for you, ${userCall}! Go on, what's the task?` },
       ],
       thangthan: [
-        { state: 'bolt', text: `Online. Skip the small talk, ${userCall} — what are we solving?` },
-        { state: 'eye', text: `${botName} ready. Drop the exact problem or file here, ${userCall}.` },
+        { state: 'spark', text: `Online. Skip the small talk, ${userCall} — what are we solving?` },
+        { state: 'peek_cursor', text: `${botName} ready. Drop the exact problem or file here, ${userCall}.` },
       ],
       genz: [
         { state: 'spark', text: `Yooo ${userCall}!! ${botName} locked in at 200% energy — what are we shipping today?!` },
@@ -228,8 +228,8 @@ function getQuickGreetingReply(rawText, profile = {}) {
       { state: 'proud', text: `Nghe rồi nghe rồi ${userCall}! Lần sau gọi thì nói luôn việc cần làm đi nhé... mà thôi, cứ nói đi ${selfRef} xử cho.` },
     ],
     thangthan: [
-      { state: 'bolt', text: `Có mặt. Vào thẳng vấn đề đi ${userCall}, cần ${selfRef} giải quyết việc gì?` },
-      { state: 'eye', text: `${userCallCap} gọi là ${selfRef} nghe. Nói ngắn gọn mục tiêu hoặc câu hỏi luôn đi cho đỡ tốn thời gian.` },
+      { state: 'spark', text: `Có mặt. Vào thẳng vấn đề đi ${userCall}, cần ${selfRef} giải quyết việc gì?` },
+      { state: 'peek_cursor', text: `${userCallCap} gọi là ${selfRef} nghe. Nói ngắn gọn mục tiêu hoặc câu hỏi luôn đi cho đỡ tốn thời gian.` },
       { state: 'proud', text: `${botName} đang sẵn sàng. Quăng thẳng đề bài qua đây ${userCall}.` },
     ],
     genz: [
@@ -538,7 +538,7 @@ class ProactiveEngine {
         jarvis: { state: 'proud', text: `**${botName}** protocol synchronized. Ready to assist you with maximum precision and speed, ${userCall}.` },
         chill: { state: 'love', text: `Hi ${userCall}, I'm **${botName}**. Whenever work feels heavy or you need a quick hand, I'm floating right beside you.` },
         tsundere: { state: 'angry', text: `Hmph, so I'm **${botName}** and I'm calling you "${userCall}" now! Don't overwork me... though if you ask nicely, I'll handle anything.` },
-        thangthan: { state: 'bolt', text: `All set, ${userCall}. I'm **${botName}** — zero fluff, straight answers, fast execution. Drop your task whenever ready.` },
+        thangthan: { state: 'proud', text: `All set, ${userCall}. I'm **${botName}** — zero fluff, straight answers, fast execution. Drop your task whenever ready.` },
         genz: { state: 'spark', text: `Let's gooo ${userCall}!! **${botName}** is live at 200% energy — which deadline are we demolishing first?!` },
       };
       return en[p] || en.bua;
@@ -561,7 +561,7 @@ class ProactiveEngine {
         text: `Hừ, chốt tên **${botName}** với gọi là "${userCall}" rồi đấy nhé! Đừng có suốt ngày sai vặt ${selfRef} quá đáng... à mà cần gì thì cứ hỏi đi, ${selfRef} giúp cho.`,
       },
       thangthan: {
-        state: 'bolt',
+        state: 'proud',
         text: `${userCallCap} chốt xong rồi chứ? ${selfCap} là **${botName}**. Nói thẳng làm thật, không thảo mai vòng vo — có việc gì cứ ném thẳng vào đây.`,
       },
       genz: {
@@ -639,12 +639,12 @@ class ProactiveEngine {
     if (lang === 'en') {
       const enPools = {
         bua: [
-          { id: 'eb1', badge: `${botUpper} · POSTURE`, state: 'wink', fallback: `Yo ${userCall}, un-shrimp your spine right now before your back files for divorce!` },
+          { id: 'eb1', badge: `${botUpper} · POSTURE`, state: 'smirk', fallback: `Yo ${userCall}, un-shrimp your spine right now before your back files for divorce!` },
           { id: 'eb2', badge: `${botUpper} · HYDRATE`, state: 'coffee', fallback: `Looking sharp ${userCall}, except you haven't sipped water in ages. Grab a drink!` },
-          { id: 'eb3', badge: `${botUpper} · CTRL+S`, state: 'bolt', fallback: `Hit Ctrl+S right now, ${userCall}! Don't let a random crash turn today into a tragedy.` },
+          { id: 'eb3', badge: `${botUpper} · CTRL+S`, state: 'sweat', fallback: `Hit Ctrl+S right now, ${userCall}! Don't let a random crash turn today into a tragedy.` },
           { id: 'eb4', badge: `${botUpper} · VIBE CHECK`, state: 'proud', fallback: `Just checking if you're shipping or doomscrolling, ${userCall}. Solid pace — keep rolling!` },
           { id: 'eb5', badge: `${botUpper} · WRIST CARE`, state: 'hand', fallback: `Roll your wrists for 10 seconds, ${userCall} — mouse hand deserves a pit stop too!` },
-          { id: 'eb6', badge: `${botUpper} · BLINK CHECK`, state: 'eye', fallback: `Blink 5 slow times, ${userCall}! Your eyes aren't laser projectors, give 'em a break.` },
+          { id: 'eb6', badge: `${botUpper} · BLINK CHECK`, state: 'peek_cursor', fallback: `Blink 5 slow times, ${userCall}! Your eyes aren't laser projectors, give 'em a break.` },
           { id: 'eb7', badge: `${botUpper} · MOOD`, state: 'laugh', fallback: `Fun fact: stepping back 30 seconds solves 80% of stubborn bugs and design blocks, ${userCall}.` },
           { id: 'eb8', badge: `${botUpper} · MUSIC`, state: 'music', fallback: `Too quiet in here, ${userCall}? Queue a lo-fi track so your brain stays in flow!` },
         ],
@@ -652,29 +652,29 @@ class ProactiveEngine {
           { id: 'ej1', badge: `${botUpper} · JARVIS`, state: 'proud', fallback: `Work cadence looks sharp, ${userCall}. Press Alt+Space whenever you need rapid analysis or translation.` },
           { id: 'ej2', badge: `${botUpper} · BACKUP`, state: 'compass', fallback: `Routine reminder to press Ctrl+S and safeguard your active progress, ${userCall}.` },
           { id: 'ej3', badge: `${botUpper} · ERGONOMICS`, state: 'coffee', fallback: `A quick sip of water and a 15-second wrist relax will keep your cognitive throughput high, ${userCall}.` },
-          { id: 'ej4', badge: `${botUpper} · FOCUS`, state: 'shield', fallback: `Focus telemetry steady, ${userCall}. Shall we clear any pending micro-tasks?` },
-          { id: 'ej5', badge: `${botUpper} · VISION`, state: 'eye', fallback: `Recommend glancing 20 feet away for 15 seconds to reset visual accommodation, ${userCall}.` },
+          { id: 'ej4', badge: `${botUpper} · FOCUS`, state: 'calculating', fallback: `Focus telemetry steady, ${userCall}. Shall we clear any pending micro-tasks?` },
+          { id: 'ej5', badge: `${botUpper} · VISION`, state: 'scanning', fallback: `Recommend glancing 20 feet away for 15 seconds to reset visual accommodation, ${userCall}.` },
         ],
         chill: [
-          { id: 'ec1', badge: `${botUpper} · BREATHE`, state: 'butterfly', fallback: `Take one slow breath and drop your shoulders, ${userCall}. You're making steady progress.` },
+          { id: 'ec1', badge: `${botUpper} · BREATHE`, state: 'smile', fallback: `Take one slow breath and drop your shoulders, ${userCall}. You're making steady progress.` },
           { id: 'ec2', badge: `${botUpper} · CARE`, state: 'coffee', fallback: `Have a sip of warm tea or water, ${userCall}. Clear mind, smooth ideas.` },
-          { id: 'ec3', badge: `${botUpper} · CHEER`, state: 'blush', fallback: `You're doing better than you think today, ${userCall}. One calm step at a time.` },
-          { id: 'ec4', badge: `${botUpper} · REST`, state: 'smile', fallback: `Unclench your jaw and relax your fingers for 10 seconds, ${userCall}.` },
+          { id: 'ec3', badge: `${botUpper} · CHEER`, state: 'uwu_gaze', fallback: `You're doing better than you think today, ${userCall}. One calm step at a time.` },
+          { id: 'ec4', badge: `${botUpper} · REST`, state: 'cat', fallback: `Unclench your jaw and relax your fingers for 10 seconds, ${userCall}.` },
         ],
         tsundere: [
-          { id: 'et1', badge: `${botUpper} · HMPH`, state: 'blush', fallback: `Not that I'm worried about you, ${userCall}, your slouching just looks terrible — sit up straight!` },
+          { id: 'et1', badge: `${botUpper} · HMPH`, state: 'shy_peek', fallback: `Not that I'm worried about you, ${userCall}, your slouching just looks terrible — sit up straight!` },
           { id: 'et2', badge: `${botUpper} · SAVE IT`, state: 'angry', fallback: `Press Ctrl+S right now, ${userCall}! Don't come crying to me if you lose unsaved work!` },
           { id: 'et3', badge: `${botUpper} · WATER`, state: 'wink', fallback: `Drink some water already, ${userCall}! Don't make me remind you twice... hmph!` },
           { id: 'et4', badge: `${botUpper} · GOOD JOB`, state: 'proud', fallback: `Hmph, you're actually making solid progress today, ${userCall}. Don't let it go to your head!` },
         ],
         thangthan: [
-          { id: 'es1', badge: `${botUpper} · FOCUS`, state: 'nerd', fallback: `Quick check, ${userCall}: are you working on the highest-leverage task right now, or side-questing?` },
-          { id: 'es2', badge: `${botUpper} · SAVE`, state: 'bolt', fallback: `Hit Ctrl+S now, ${userCall}. Unsaved work is a preventable risk.` },
-          { id: 'es3', badge: `${botUpper} · POSTURE`, state: 'shield', fallback: `Straighten your back and drink water, ${userCall}. Fatigue causes avoidable mistakes.` },
+          { id: 'es1', badge: `${botUpper} · FOCUS`, state: 'calculating', fallback: `Quick check, ${userCall}: are you working on the highest-leverage task right now, or side-questing?` },
+          { id: 'es2', badge: `${botUpper} · SAVE`, state: 'sweat', fallback: `Hit Ctrl+S now, ${userCall}. Unsaved work is a preventable risk.` },
+          { id: 'es3', badge: `${botUpper} · POSTURE`, state: 'proud', fallback: `Straighten your back and drink water, ${userCall}. Fatigue causes avoidable mistakes.` },
         ],
         genz: [
-          { id: 'eg1', badge: `${botUpper} · LOCKED IN`, state: 'fire', fallback: `Your focus aura today is unreal, ${userCall}!! Sip some water and keep cooking!` },
-          { id: 'eg2', badge: `${botUpper} · SAVE CHECK`, state: 'rocket', fallback: `Quick Ctrl+S check, ${userCall}! Protect those gains!` },
+          { id: 'eg1', badge: `${botUpper} · LOCKED IN`, state: 'spark', fallback: `Your focus aura today is unreal, ${userCall}!! Sip some water and keep cooking!` },
+          { id: 'eg2', badge: `${botUpper} · SAVE CHECK`, state: 'sweat', fallback: `Quick Ctrl+S check, ${userCall}! Protect those gains!` },
           { id: 'eg3', badge: `${botUpper} · HYPE`, state: 'laugh', fallback: `Look at you crushing it, ${userCall}! Need a quick brainstorm? Hit Alt+Space!` },
         ],
       };
@@ -683,14 +683,14 @@ class ProactiveEngine {
         baseEn.unshift({
           id: `e_app_${appHint}`,
           badge: `${botUpper} · ${appHint.toUpperCase()}`,
-          state: ['AutoCAD', 'SketchUp', 'Rhino', 'Revit', 'Blender'].includes(appHint) ? 'compass' : appHint === 'VS Code' ? 'nerd' : 'eye',
+          state: ['AutoCAD', 'SketchUp', 'Rhino', 'Revit', 'Blender'].includes(appHint) ? 'compass' : appHint === 'VS Code' ? 'calculating' : 'peek_cursor',
           fallback: appStayMin >= 25
             ? `${appStayMin} min deep in ${appHint}, ${userCall}! Save your file and stretch your wrists for 15s.`
             : `Deep in ${appHint}, ${userCall}? Hit Alt+S anytime to snip a region for me to inspect!`,
         });
       }
       if (isWeekend) {
-        baseEn.push({ id: 'e_wknd', badge: `${botUpper} · WEEKEND`, state: 'butterfly', fallback: `Weekend check-in, ${userCall}! Hope you're balancing passion projects with real rest.` });
+        baseEn.push({ id: 'e_wknd', badge: `${botUpper} · WEEKEND`, state: 'cat', fallback: `Weekend check-in, ${userCall}! Hope you're balancing passion projects with real rest.` });
       }
       if (hr >= 14 && hr <= 16) {
         baseEn.push({ id: 'e_aft', badge: `${botUpper} · AFTERNOON`, state: 'coffee', fallback: `Afternoon slump window, ${userCall} — cold water or a 60s stretch works better than doomscrolling!` });
@@ -701,56 +701,53 @@ class ProactiveEngine {
     // Rich context-aware Vietnamese banter pools tailored per persona + live app + time-of-day + habits!
     const personaPools = {
       bua: [
-        { id: 'b1', badge: `${botUpper} · CỘT SỐNG`, state: 'laugh', fallback: `Ê ${userCall}, ngồi cong lưng như con tôm luộc thêm 5 phút nữa là cột sống đòi ly hôn đấy. Thẳng lưng lên coi!` },
+        { id: 'b1', badge: `${botUpper} · CỘT SỐNG`, state: 'smirk', fallback: `Ê ${userCall}, ngồi cong lưng như con tôm luộc thêm 5 phút nữa là cột sống đòi ly hôn đấy. Thẳng lưng lên coi!` },
         { id: 'b2', badge: `${botUpper} · KHÔ MỒM`, state: 'coffee', fallback: `Trông vẫn phong độ đó ${userCall}, mỗi tội lười uống nước. Làm ngụm nước đi không ${selfRef} mách bác sĩ.` },
         { id: 'b3', badge: `${botUpper} · GIẢI NGHIỆP`, state: 'proud', fallback: `Nhìn mặt ${userCall} căng như dây đàn thế? Nghỉ mắt 15 giây ngắm ${selfRef} đeo kính râm giải nghiệp chút đi.` },
-        { id: 'b4', badge: `${botUpper} · CTRL+S`, state: 'bolt', fallback: `Bấm Ctrl+S ngay đi ${userCall}! Đừng để máy nó dỗi tắt phụt phát lại ngồi nhìn trần nhà suy ngẫm cuộc đời.` },
-        { id: 'b5', badge: `${botUpper} · SOI KÈO`, state: 'wink', fallback: `${selfCap} vừa lượn qua check xem ${userCall} đang làm việc thật hay mở tab chơi lén. Ổn áp đấy, tiếp tục phát huy!` },
+        { id: 'b4', badge: `${botUpper} · CTRL+S`, state: 'sweat', fallback: `Bấm Ctrl+S ngay đi ${userCall}! Đừng để máy nó dỗi tắt phụt phát lại ngồi nhìn trần nhà suy ngẫm cuộc đời.` },
+        { id: 'b5', badge: `${botUpper} · SOI KÈO`, state: 'peek_cursor', fallback: `${selfCap} vừa ngó qua check xem ${userCall} đang làm việc thật hay mở tab chơi lén. Ổn áp đấy, tiếp tục phát huy!` },
         { id: 'b6', badge: `${botUpper} · LÊN NHẠC`, state: 'music', fallback: `Yên ắng quá thấy hơi rờn rợn không ${userCall}? Mở miếng nhạc nhẹ cho não đỡ đóng mạng nhện đi.` },
         { id: 'b7', badge: `${botUpper} · CỔ TAY`, state: 'hand', fallback: `Xoay nhẹ hai cổ tay 10 giây đi ${userCall}, cầm chuột từ nãy tới giờ tay nó sắp biểu tình rồi kìa!` },
         { id: 'b8', badge: `${botUpper} · CHỚP MẮT`, state: 'shock', fallback: `Nãy giờ ${userCall} có chớp mắt không đấy?! Nhắm chặt mắt 3 giây rồi nhìn ra cửa sổ cái cho đỡ cay mắt coi.` },
-        { id: 'b9', badge: `${botUpper} · TỐC ĐỘ`, state: 'rocket', fallback: `Hôm nay nhịp làm việc của ${userCall} cháy đấy! Chốt xong đầu việc này tự thưởng ly gì mát mát nha.` },
-        { id: 'b10', badge: `${botUpper} · TÂM SỰ`, state: 'smirk', fallback: `Đang bí ý tưởng hay kẹt đoạn nào cứ quăng sang ${selfRef}, hai cái đầu vẫn hơn một cái đầu đang thiếu ngủ nha ${userCall}!` },
-        { id: 'b11', badge: `${botUpper} · MÈO CON`, state: 'cat', fallback: `Meow~ hóa thành mèo sao qua thăm ${userCall} xíu cho đỡ căng thẳng nè, làm việc vui vẻ nha!` },
-        { id: 'b12', badge: `${botUpper} · ĐẠI GIA`, state: 'money', fallback: `Cày chăm thế này cuối tháng tiền về đầy túi nha ${userCall}! Lúc đó đừng quên nâng cấp cho ${selfRef} nha.` },
-        { id: 'b13', badge: `${botUpper} · HÚ HỒN`, state: 'sweat', fallback: `Vừa nãy tưởng ${userCall} quên lưu file làm ${selfRef} đổ mồ hôi hột luôn đó! Check nhẹ Ctrl+S phát nha.` },
-        { id: 'b14', badge: `${botUpper} · RỒNG THẦN`, state: 'dragon', fallback: `Triệu hồi rồng thần ban buff tập trung cực đại cho ${userCall} — giải quyết gọn kèo này trong một nốt nhạc!` },
+        { id: 'b9', badge: `${botUpper} · TỐC ĐỘ`, state: 'spark', fallback: `Hôm nay nhịp làm việc của ${userCall} cháy đấy! Chốt xong đầu việc này tự thưởng ly gì mát mát nha.` },
+        { id: 'b10', badge: `${botUpper} · TÂM SỰ`, state: 'wink', fallback: `Đang bí ý tưởng hay kẹt đoạn nào cứ quăng sang ${selfRef}, hai cái đầu vẫn hơn một cái đầu đang thiếu ngủ nha ${userCall}!` },
+        { id: 'b11', badge: `${botUpper} · MÈO CON`, state: 'cat', fallback: `Meow~ hóa thành mèo sao qua dụi đầu thăm ${userCall} xíu cho đỡ căng thẳng nè, làm việc vui vẻ nha!` },
+        { id: 'b12', badge: `${botUpper} · HÚ HỒN`, state: 'laugh', fallback: `Vừa nãy tưởng ${userCall} quên lưu file làm ${selfRef} giật mình luôn đó! Check nhẹ Ctrl+S phát cho chắc kèo nha.` },
       ],
       chill: [
-        { id: 'c1', badge: `${botUpper} · NHỊP THỞ`, state: 'butterfly', fallback: `Hít một hơi thật sâu rồi thả lỏng hai vai nhé ${userCall}. Mọi việc rồi sẽ đâu vào đấy thôi.` },
+        { id: 'c1', badge: `${botUpper} · NHỊP THỞ`, state: 'smile', fallback: `Hít một hơi thật sâu rồi thả lỏng hai vai nhé ${userCall}. Mọi việc rồi sẽ đâu vào đấy thôi.` },
         { id: 'c2', badge: `${botUpper} · CHĂM SÓC`, state: 'coffee', fallback: `Uống một ngụm nước ấm hoặc trà nhẹ đi ${userCall}, cơ thể dễ chịu thì ý tưởng cũng tự nhiên chảy mượt hơn.` },
-        { id: 'c3', badge: `${botUpper} · ĐỘNG VIÊN`, state: 'angel', fallback: `${userCallCap} đang làm tốt hơn mình nghĩ rất nhiều đấy. Cứ đi từng bước chậm mà chắc nhé, ${selfRef} luôn ở đây.` },
-        { id: 'c4', badge: `${botUpper} · NGHỈ MẮT`, state: 'rain', fallback: `Chớp mắt chậm vài cái rồi nhìn ra xa một chút nhé ${userCall}, thả lỏng như nghe tiếng mưa rơi êm dịu vậy.` },
-        { id: 'c5', badge: `${botUpper} · THƯ GIÃN`, state: 'rainbow', fallback: `Sau cơn căng thẳng lúc nào cũng có cầu vồng nè ${userCall}, mở chút nhạc chill nhẹ cho đầu óc thoáng nhé.` },
-        { id: 'c6', badge: `${botUpper} · LƯU FILE`, state: 'cat', fallback: `Meow~ nhắc nhỏ nhẹ nè ${userCall}: bấm Ctrl+S một cái cho yên tâm nhé.` },
+        { id: 'c3', badge: `${botUpper} · ĐỘNG VIÊN`, state: 'love', fallback: `${userCallCap} đang làm tốt hơn mình nghĩ rất nhiều đấy. Cứ đi từng bước chậm mà chắc nhé, ${selfRef} luôn ở đây.` },
+        { id: 'c4', badge: `${botUpper} · NGHỈ MẮT`, state: 'uwu_gaze', fallback: `Chớp mắt chậm vài cái rồi nhìn ra xa một chút nhé ${userCall}, thả lỏng đôi mắt êm dịu lại nào.` },
+        { id: 'c5', badge: `${botUpper} · LƯU FILE`, state: 'cat', fallback: `Meow~ nhắc nhỏ nhẹ nè ${userCall}: bấm Ctrl+S một cái cho yên tâm nhé.` },
       ],
       tsundere: [
-        { id: 't1', badge: `${botUpper} · HỪM`, state: 'blush', fallback: `Không phải ${selfRef} lo cho ${userCall} đâu nhé, chỉ là ngồi gù lưng trông chán lắm — ngồi thẳng lên đi!` },
+        { id: 't1', badge: `${botUpper} · HỪM`, state: 'shy_peek', fallback: `Không phải ${selfRef} lo cho ${userCall} đâu nhé, chỉ là ngồi gù lưng trông chán lắm — ngồi thẳng lên đi!` },
         { id: 't2', badge: `${botUpper} · NHẮC ĐẤY`, state: 'angry', fallback: `Nhớ bấm Ctrl+S đi ${userCall}! Lát mất file đừng quay sang than thở với ${selfRef}, ${selfRef} không làm lại hộ đâu... à mà có khi vẫn giúp.` },
         { id: 't3', badge: `${botUpper} · UỐNG NƯỚC`, state: 'coffee', fallback: `Uống nước vào đi ${userCall}! Đừng bắt ${selfRef} phải bay tận đây nhắc mấy chuyện cơ bản này nữa... hừ.` },
         { id: 't4', badge: `${botUpper} · KHEN NHẸ`, state: 'wink', fallback: `Hừm, hôm nay thấy ${userCall} tập trung ra phết đấy. Cũng gọi là tạm được... tiếp tục phát huy đi!` },
         { id: 't5', badge: `${botUpper} · THẢ LỎNG`, state: 'hand', fallback: `Xoay cổ vai gáy đi ${userCall}! Làm cố quá lát đau vai lại kêu trời, phiền lắm đấy!` },
       ],
       thangthan: [
-        { id: 's1', badge: `${botUpper} · CTRL+S`, state: 'bolt', fallback: `Nhắc thẳng một câu thôi ${userCall}: bấm Ctrl+S ngay bây giờ đi, mất file thì không ai cứu được đâu.` },
-        { id: 's2', badge: `${botUpper} · HIỆU SUẤT`, state: 'nerd', fallback: `Tư thế ngồi đang gù rồi đó ${userCall}. Chỉnh lưng thẳng + uống ngụm nước nếu muốn giữ đầu óc tỉnh táo thêm 2 tiếng nữa.` },
-        { id: 's3', badge: `${botUpper} · TẬP TRUNG`, state: 'shield', fallback: `Đang làm đúng việc quan trọng nhất chưa ${userCall}, hay lại bị phân tâm sang mấy thứ lặt vặt rồi?` },
-        { id: 's4', badge: `${botUpper} · NHỊP NGHỈ`, state: 'eye', fallback: `Làm quá đà không giúp nhanh hơn đâu ${userCall}. Dừng 30 giây nhìn ra xa để não đỡ đơ.` },
-        { id: 's5', badge: `${botUpper} · TỐI ƯU`, state: 'rocket', fallback: `Đoạn nào lặp đi lặp lại mất thời gian thì ném sang ${selfRef} xử lý hoặc tự động hóa bớt đi ${userCall}.` },
+        { id: 's1', badge: `${botUpper} · CTRL+S`, state: 'sweat', fallback: `Nhắc thẳng một câu thôi ${userCall}: bấm Ctrl+S ngay bây giờ đi, mất file thì không ai cứu được đâu.` },
+        { id: 's2', badge: `${botUpper} · HIỆU SUẤT`, state: 'calculating', fallback: `Tư thế ngồi đang gù rồi đó ${userCall}. Chỉnh lưng thẳng + uống ngụm nước nếu muốn giữ đầu óc tỉnh táo thêm 2 tiếng nữa.` },
+        { id: 's3', badge: `${botUpper} · TẬP TRUNG`, state: 'proud', fallback: `Đang làm đúng việc quan trọng nhất chưa ${userCall}, hay lại bị phân tâm sang mấy thứ lặt vặt rồi?` },
+        { id: 's4', badge: `${botUpper} · NHỊP NGHỈ`, state: 'yawn', fallback: `Làm quá đà không giúp nhanh hơn đâu ${userCall}. Dừng 30 giây nhìn ra xa để não đỡ đơ.` },
+        { id: 's5', badge: `${botUpper} · TỐI ƯU`, state: 'idea', fallback: `Đoạn nào lặp đi lặp lại mất thời gian thì ném sang ${selfRef} xử lý hoặc tự động hóa bớt đi ${userCall}.` },
       ],
       genz: [
-        { id: 'g1', badge: `${botUpper} · CHÁY QUÁ`, state: 'fire', fallback: `Ê ${userCall} ơiii, vibe làm việc hôm nay đỉnh nóc kịch trần luôn á! Nhớ làm ngụm nước giữ phong độ nha!` },
-        { id: 'g2', badge: `${botUpper} · CHỐT CTRL+S`, state: 'rocket', fallback: `Ctrl+S liền tay đi ${userCall} ơi, đừng để mất công sức là tiếc đứt ruột luôn đó!` },
+        { id: 'g1', badge: `${botUpper} · CHÁY QUÁ`, state: 'spark', fallback: `Ê ${userCall} ơiii, vibe làm việc hôm nay đỉnh nóc kịch trần luôn á! Nhớ làm ngụm nước giữ phong độ nha!` },
+        { id: 'g2', badge: `${botUpper} · CHỐT CTRL+S`, state: 'sweat', fallback: `Ctrl+S liền tay đi ${userCall} ơi, đừng để mất công sức là tiếc đứt ruột luôn đó!` },
         { id: 'g3', badge: `${botUpper} · HỎI LIỀN`, state: 'idea', fallback: `Đang bí chỗ nào cứ nhấn Alt+Space gọi ${botName} liền nha ${userCall}, ${selfRef} sẵn sàng brainstorm cháy máy cùng ${userCall}!` },
         { id: 'g4', badge: `${botUpper} · NẠP MANA`, state: 'laugh', fallback: `Vươn vai phát cho giãn xương cốt nào ${userCall} ơiii, ngồi lâu hóa thạch luôn bây giờ!` },
-        { id: 'g5', badge: `${botUpper} · CỔ VŨ`, state: 'spark', fallback: `Slay quá ${userCall} ơi! Cứ giữ tốc độ này là hôm nay về đích sớm đi chill luôn!` },
+        { id: 'g5', badge: `${botUpper} · CỔ VŨ`, state: 'proud', fallback: `Slay quá ${userCall} ơi! Cứ giữ tốc độ này là hôm nay về đích sớm đi chill luôn!` },
       ],
       jarvis: [
         { id: 'j1', badge: `${botUpper} · JARVIS`, state: 'proud', fallback: `Nhịp làm việc hiện tại của ${userCall} rất sắc nét. Cần ${selfRef} đảm nhận phần tra cứu hay phân tích nào không?` },
-        { id: 'j2', badge: `${botUpper} · BẢO TOÀN`, state: 'shield', fallback: `Đề xuất ${userCall} thực hiện Ctrl+S định kỳ nhằm bảo toàn tuyệt đối tiến độ công việc.` },
+        { id: 'j2', badge: `${botUpper} · BẢO TOÀN`, state: 'sweat', fallback: `Đề xuất ${userCall} thực hiện Ctrl+S định kỳ nhằm bảo toàn tuyệt đối tiến độ công việc.` },
         { id: 'j3', badge: `${botUpper} · HIỆU SUẤT`, state: 'coffee', fallback: `Gợi ý tối ưu: một ngụm nước mát và thả lỏng cổ tay 15 giây sẽ duy trì hiệu suất tập trung cao nhất cho ${userCall}.` },
-        { id: 'j4', badge: `${botUpper} · THỊ LỰC`, state: 'eye', fallback: `Khuyến nghị ${userCall} đưa mắt nhìn xa 6 mét trong 20 giây để giảm mỏi cơ điều tiết.` },
-        { id: 'j5', badge: `${botUpper} · PHÂN TÍCH`, state: 'nerd', fallback: `Hệ thống đang sẵn sàng ở chế độ phản hồi nhanh. Chỉ cần Alt+S để khoanh vùng bất kỳ dữ liệu nào cần thẩm tra.` },
+        { id: 'j4', badge: `${botUpper} · THỊ LỰC`, state: 'scanning', fallback: `Khuyến nghị ${userCall} đưa mắt nhìn xa 6 mét trong 20 giây để giảm mỏi cơ điều tiết.` },
+        { id: 'j5', badge: `${botUpper} · PHÂN TÍCH`, state: 'calculating', fallback: `Hệ thống đang sẵn sàng ở chế độ phản hồi nhanh. Chỉ cần Alt+S để khoanh vùng bất kỳ dữ liệu nào cần thẩm tra.` },
       ],
     };
 
@@ -760,16 +757,16 @@ class ProactiveEngine {
     if (['AutoCAD', 'SketchUp', 'Rhino', 'Revit', 'Blender'].includes(appHint)) {
       pool.unshift(
         { id: 'ctx_cad1', badge: `${botUpper} · ${appHint.toUpperCase()}`, state: 'compass', fallback: `Cày ${appHint} cháy máy thế ${userCall}, nhớ Ctrl+S liên tục kẻo Crash đứng sau lưng cười khẩy kìa!` },
-        { id: 'ctx_cad2', badge: `${botUpper} · TỶ LỆ 3D/2D`, state: 'nerd', fallback: `Dùng ${appHint}${appStayMin >= 15 ? ` được ${appStayMin} phút rồi` : ''} đó ${userCall} — zoom tổng thể check lại tỷ lệ & thả lỏng cổ tay chút nha!` }
+        { id: 'ctx_cad2', badge: `${botUpper} · TỶ LỆ 3D/2D`, state: 'compass', fallback: `Dùng ${appHint}${appStayMin >= 15 ? ` được ${appStayMin} phút rồi` : ''} đó ${userCall} — zoom tổng thể check lại tỷ lệ & thả lỏng cổ tay chút nha!` }
       );
     } else if (appHint === 'VS Code') {
       pool.unshift(
-        { id: 'ctx_code1', badge: `${botUpper} · DEV MODE`, state: 'nerd', fallback: `Code trên VS Code miệt mài thế ${userCall}! Đang dí bug thì đứng dậy uống ngụm nước 30 giây, hay tự "ngộ" ra cách fix lắm đấy.` },
-        { id: 'ctx_code2', badge: `${botUpper} · GIT CHECK`, state: 'rocket', fallback: `Đừng quên commit các thay đổi ổn rồi nha ${userCall} — cần review nhanh cứ Alt+Q đoạn code sang ${selfRef}!` }
+        { id: 'ctx_code1', badge: `${botUpper} · DEV MODE`, state: 'calculating', fallback: `Code trên VS Code miệt mài thế ${userCall}! Đang dí bug thì đứng dậy uống ngụm nước 30 giây, hay tự "ngộ" ra cách fix lắm đấy.` },
+        { id: 'ctx_code2', badge: `${botUpper} · GIT CHECK`, state: 'spark', fallback: `Đừng quên commit các thay đổi ổn rồi nha ${userCall} — cần review nhanh cứ Alt+Q đoạn code sang ${selfRef}!` }
       );
     } else if (['Chrome', 'Edge', 'Cốc Cốc'].includes(appHint)) {
       pool.unshift(
-        { id: 'ctx_web1', badge: `${botUpper} · SOI TAB`, state: 'eye', fallback: `Mở lắm tab ${appHint} thế ${userCall}, thanh RAM nó sắp viết đơn xin nghỉ việc rồi kìa!` },
+        { id: 'ctx_web1', badge: `${botUpper} · SOI TAB`, state: 'peek_cursor', fallback: `Mở lắm tab ${appHint} thế ${userCall}, thanh RAM nó sắp viết đơn xin nghỉ việc rồi kìa!` },
         { id: 'ctx_web2', badge: `${botUpper} · DỊCH 0.3S`, state: 'spark', fallback: `Đọc tài liệu tiếng Anh trên ${appHint} hả ${userCall}? Bôi đen rồi Alt+Q cái là ${selfRef} dịch 0.3 giây luôn nhé!` }
       );
     } else if (['Zalo', 'Discord', 'Slack'].includes(appHint)) {
@@ -787,7 +784,7 @@ class ProactiveEngine {
       pool.push({
         id: 'ctx_wknd',
         badge: `${botUpper} · CUỐI TUẦN`,
-        state: 'butterfly',
+        state: 'cat',
         fallback: appHint && ['AutoCAD', 'SketchUp', 'VS Code', 'Excel', 'Word'].includes(appHint)
           ? `Cuối tuần mà ${userCall} vẫn chăm chỉ cày ${appHint} luôn à? Đỉnh thật sự, nhưng nhớ dành thời gian xả hơi nữa nha!`
           : `Cuối tuần rồi chill thôi ${userCall} ơi! Hôm nay định chơi game, xem phim hay đi cà phê đâu đó không?`,
@@ -852,16 +849,16 @@ class ProactiveEngine {
     if (isEn) {
       const scEn = {
         morning: { badge: `${botUpper} · GOOD MORNING`, state: 'sun', fallback: `Good morning, ${userCall}! Fresh day, fresh energy — grab your coffee and let's crush today's goals!` },
-        midmorning: { badge: `${botUpper} · MID-MORNING`, state: 'rocket', fallback: `Solid morning momentum, ${userCall}! Quick sip of water and keep that flow rolling.` },
+        midmorning: { badge: `${botUpper} · MID-MORNING`, state: 'spark', fallback: `Solid morning momentum, ${userCall}! Quick sip of water and keep that flow rolling.` },
         lunch: { badge: `${botUpper} · LUNCH TIME`, state: 'coffee', fallback: `It's lunch time, ${userCall}! Step away from the screen and refuel properly.` },
         afternoon: { badge: `${botUpper} · GOOD AFTERNOON`, state: 'coffee', fallback: `Good afternoon, ${userCall}! Beat the midday dip with a stretch and fresh water.` },
-        evening: { badge: `${botUpper} · WRAP UP (${eveH}:00)`, state: 'butterfly', fallback: `It's ${eveH}:00, ${userCall}! Save your work cleanly and clock out — you earned your evening.` },
-        overtime: { badge: `${botUpper} · OVERTIME CHECK`, state: 'fire', fallback: `Still grinding past work hours, ${userCall}? Wrap the final piece, save, and don't burn out!` },
+        evening: { badge: `${botUpper} · WRAP UP (${eveH}:00)`, state: 'smile', fallback: `It's ${eveH}:00, ${userCall}! Save your work cleanly and clock out — you earned your evening.` },
+        overtime: { badge: `${botUpper} · OVERTIME CHECK`, state: 'sweat', fallback: `Still grinding past work hours, ${userCall}? Wrap the final piece, save, and don't burn out!` },
         night: { badge: `${botUpper} · GOOD EVENING`, state: 'moon', fallback: `Good evening, ${userCall}! Chilling tonight or knocking out a quick side project?` },
         late_night: { badge: `${botUpper} · PAST ${lateH}:00`, state: 'sleepy', fallback: `It's past ${lateH}:00, ${userCall}. Save your files and get real sleep so tomorrow runs sharp!` },
         move_2h: { badge: `${botUpper} · ${moveLabel.toUpperCase()} BREAK`, state: 'coffee', fallback: `${moveLabel} straight at your desk, ${userCall}! Stand up, stretch for 2 minutes, and hydrate.` },
-        eye_50m: { badge: `${botUpper} · ${eyeM}M EYE BREAK`, state: 'eye', fallback: `${eyeM} minutes of screen focus, ${userCall}. Look 20 feet away for 20 seconds to reset your eyes!` },
-        comeback_afk: { badge: `${botUpper} · WELCOME BACK`, state: 'wink', fallback: `Welcome back, ${userCall} (away ${afkMin}m)! Ready to pick up right where we left off?` },
+        eye_50m: { badge: `${botUpper} · ${eyeM}M EYE BREAK`, state: 'yawn', fallback: `${eyeM} minutes of screen focus, ${userCall}. Look 20 feet away for 20 seconds to reset your eyes!` },
+        comeback_afk: { badge: `${botUpper} · WELCOME BACK`, state: 'uwu_gaze', fallback: `Welcome back, ${userCall} (away ${afkMin}m)! Ready to pick up right where we left off?` },
       };
       const chosen = scEn[kind] || scEn.move_2h;
       this.lastProactiveMs = Date.now();
@@ -885,7 +882,7 @@ class ProactiveEngine {
       },
       midmorning: {
         badge: `${botUpper} · GIỮA SÁNG`,
-        state: 'rocket',
+        state: 'spark',
         fallback: pickByPersona({
           bua: `Giữa sáng rồi ${userCall} ơi, nhịp tay bắt đầu vào guồng chưa? Nhớ làm ngụm nước giữ đà tới trưa nha!`,
           jarvis: `Kiểm tra tiến độ giữa sáng: duy trì nhịp độ ổn định và bổ sung nước nhé ${userCall}.`,
@@ -921,7 +918,7 @@ class ProactiveEngine {
       },
       evening: {
         badge: `${botUpper} · TAN LÀM ${eveH}H`,
-        state: 'butterfly',
+        state: 'smile',
         fallback: pickByPersona({
           bua: `${eveH}h rồi ${userCall} ơi, lưu file rồi chuồn về tận hưởng cuộc sống thôi, cày lắm máy nó cũng muốn đình công!`,
           jarvis: `Đã đến ${eveH} giờ tan làm. Đề xuất ${userCall} sao lưu toàn bộ dữ liệu và khép lại ca làm việc hiệu quả hôm nay.`,
@@ -933,7 +930,7 @@ class ProactiveEngine {
       },
       overtime: {
         badge: `${botUpper} · QUÁ GIỜ LÀM`,
-        state: 'fire',
+        state: 'sweat',
         fallback: pickByPersona({
           bua: `Ê ${userCall}, quá giờ tan làm lâu rồi mà vẫn cày hăng thế? Chốt nốt khúc này rồi nghỉ sớm kẻo hết pin nha!`,
           jarvis: `Ghi nhận ${userCall} đang làm thêm giờ sau ${eveH}h. Khuyến nghị chốt mốc dừng hợp lý để tránh quá tải.`,
@@ -969,7 +966,7 @@ class ProactiveEngine {
       },
       eye_50m: {
         badge: `${botUpper} · NGHỈ MẮT ${eyeM}P`,
-        state: 'eye',
+        state: 'yawn',
         fallback: pickByPersona({
           bua: `Tròn ${eyeM} phút dán mắt vào màn hình rồi ${userCall}. Nhìn ra xa 20 giây đi không mai thành gấu trúc chính hiệu!`,
           jarvis: `Chu kỳ ${eyeM} phút đã hoàn tất. Đề xuất ${userCall} nhìn ra điểm xa 20 giây để giảm mỏi điều tiết mắt.`,
@@ -993,7 +990,7 @@ class ProactiveEngine {
       },
       comeback_afk: {
         badge: `${botUpper} · CHÀO MỪNG TRỞ LẠI`,
-        state: 'wink',
+        state: 'uwu_gaze',
         fallback: pickByPersona({
           bua: `Đi đâu ${afkMin} phút mới về thế ${userCall}? Nạp xong năng lượng rồi thì mình chiến tiếp thôi!`,
           jarvis: `Chào mừng ${userCall} trở lại sau ${afkMin} phút nghỉ. Mọi tiến trình đều ổn định.`,

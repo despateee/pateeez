@@ -716,7 +716,7 @@ class WindowsActionRouter {
       return {
         handled: true,
         ok: true,
-        state: 'bolt',
+        state: 'spark',
         reply: isEn
           ? `🍅 **Pomodoro ${humanDuration(sec, 'en')}** started! Live countdown ring is glowing around me — deep focus mode on, ${id.userCall}!`
           : `🍅 Đã bật **Pomodoro ${humanDuration(sec, 'vi')}**! Vòng sao đếm ngược đã sáng quanh người ${id.selfRef} — tập trung chiến hết tốc lực nha ${id.userCall}!`,
@@ -815,7 +815,7 @@ class WindowsActionRouter {
     if (mSearch) {
       const q = mSearch[1].trim();
       this.shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(q)}`);
-      return { handled: true, ok: true, state: 'bolt', reply: isEn ? `🌐 Opened Google Search: **${q}**` : `🌐 Đã mở Google tìm kiếm: **${q}**` };
+      return { handled: true, ok: true, state: 'spark', reply: isEn ? `🌐 Opened Google Search: **${q}**` : `🌐 Đã mở Google tìm kiếm: **${q}**` };
     }
     const mYt = text.match(/^(?:tìm\s+youtube|mở\s+nhạc|nghe\s+nhạc|youtube)\s+(.+)$/i);
     if (mYt) {
@@ -858,7 +858,7 @@ class WindowsActionRouter {
         return {
           handled: true,
           ok: true,
-          state: 'question',
+          state: 'thinking',
           reply: isEn
             ? `🔍 No files matching **"${mFind[1].trim()}"** found in Desktop, Downloads, Documents, or Pictures.`
             : `🔍 Chưa thấy tệp nào khớp với **"${mFind[1].trim()}"** trong Desktop, Downloads, Documents hay Pictures.`,
@@ -908,7 +908,7 @@ class WindowsActionRouter {
         return {
           handled: true,
           ok: true,
-          state: 'bolt',
+          state: 'spark',
           reply: isEn ? `📂 Opened **${target}** folder!` : `📂 Đã mở thư mục **${target}** cho ${id.userCall}!`,
         };
       }
@@ -933,7 +933,7 @@ class WindowsActionRouter {
         return {
           handled: true,
           ok: true,
-          state: 'bolt',
+          state: 'spark',
           reply: isEn ? `🌐 Opened **${target}** in your browser!` : `🌐 Đã mở **${target}** trên trình duyệt!`,
         };
       }
@@ -963,7 +963,7 @@ class WindowsActionRouter {
         return {
           handled: true,
           ok: true,
-          state: 'bolt',
+          state: 'spark',
           reply: isEn ? `🚀 Launched **${target}**!` : `🚀 Đã bật **${target}** ngay lập tức!`,
         };
       }
@@ -1005,7 +1005,7 @@ class WindowsActionRouter {
         return {
           handled: true,
           ok: true,
-          state: 'bolt',
+          state: 'spark',
           reply: isEn ? `🚀 Launched **${best.display}**!` : `🚀 Đã khởi động **${best.display}** cho ${id.userCall}!`,
         };
       }

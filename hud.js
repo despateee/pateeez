@@ -1767,7 +1767,8 @@
     return div;
   }
 
-  // --- 74 Expressions Grid with Clean Category Filter (All / League / Moods) ---
+  // --- 44 Scenario-Linked Living Expressions Grid with 4-Tab Filter & Live Trigger Bar ---
+  const shapeScenarioHint = document.getElementById('shape-scenario-hint');
   let shapeCatFilter = 'all';
   document.querySelectorAll('.shape-cat-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1777,18 +1778,28 @@
     });
   });
 
+  function updateScenarioHint(sh) {
+    if (!shapeScenarioHint || !sh) return;
+    shapeScenarioHint.textContent = `${tr('scenarioPrefix')}${sh.trigger || sh.label}`;
+  }
+
   function renderShapeGrid() {
     if (!settingsShapeGrid) return;
     settingsShapeGrid.innerHTML = '';
     const allList = (I18N && I18N.SHAPES_I18N[currentLang]) || [];
     const list = shapeCatFilter === 'all' ? allList : allList.filter((sh) => sh.cat === shapeCatFilter);
+    const activeObj = allList.find((x) => x.id === activeShape) || list[0];
+    if (activeObj) updateScenarioHint(activeObj);
     for (const sh of list) {
       const b = document.createElement('button');
       b.className = `chip-btn${activeShape === sh.id ? ' active' : ''}`;
       b.textContent = sh.label;
+      b.title = sh.trigger || sh.label;
       b.dataset.shape = sh.id;
+      b.addEventListener('mouseenter', () => updateScenarioHint(sh));
       b.addEventListener('click', () => {
         activeShape = sh.id;
+        updateScenarioHint(sh);
         window.pateeez.setShape(sh.id);
         updateActiveShapeBtns();
       });
