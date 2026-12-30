@@ -12,13 +12,13 @@ contextBridge.exposeInMainWorld('pateeez', {
     return (file && file.path) || '';
   },
 
-  // Orb window APIs
-  orbClick: () => ipcRenderer.send('orb:click'),
+  // Orb window APIs (Multi-Bot aware via optional botId)
+  orbClick: (botId = 'pateeez-prime') => ipcRenderer.send('orb:click', botId),
   orbDrag: (data) => ipcRenderer.send('orb:drag', data),
-  orbShaken: () => ipcRenderer.send('orb:shaken'),
-  orbPetted: () => ipcRenderer.send('orb:petted'),
-  orbStartled: () => ipcRenderer.send('orb:startled'),
-  orbCursorAnnoyed: () => ipcRenderer.send('orb:cursor-annoyed'),
+  orbShaken: (botId = 'pateeez-prime') => ipcRenderer.send('orb:shaken', botId),
+  orbPetted: (botId = 'pateeez-prime') => ipcRenderer.send('orb:petted', botId),
+  orbStartled: (botId = 'pateeez-prime') => ipcRenderer.send('orb:startled', botId),
+  orbCursorAnnoyed: (botId = 'pateeez-prime') => ipcRenderer.send('orb:cursor-annoyed', botId),
   orbFilesDropped: (payload) => ipcRenderer.invoke('orb:files-dropped', payload),
   orbMediaClose: () => ipcRenderer.send('orb:media-close'),
   orbMediaOpen: (filePath) => ipcRenderer.send('orb:media-open', filePath),
@@ -35,6 +35,21 @@ contextBridge.exposeInMainWorld('pateeez', {
   onOrbSurface: (cb) => ipcRenderer.on('orb:surface', (_e, data) => cb(data)),
   onOrbDock: (cb) => ipcRenderer.on('orb:dock', (_e, data) => cb(data)),
   onOrbPause: (cb) => ipcRenderer.on('orb:pause', (_e, data) => cb(data)),
+
+  // Starlight Data Stream Overlay APIs (0% CPU when idle)
+  streamIdle: () => ipcRenderer.send('stream:idle'),
+  onStreamFire: (cb) => ipcRenderer.on('stream:fire', (_e, data) => cb(data)),
+
+  // PATEEEZ Squad (Multi-Companion Roster, Per-Bot Brains, Physics & Debate)
+  getSquad: () => ipcRenderer.invoke('squad:get'),
+  setActiveBot: (botId) => ipcRenderer.invoke('squad:set-active', botId),
+  saveSquadBot: (bot) => ipcRenderer.invoke('squad:save-bot', bot),
+  toggleSquadBot: (id, enabled) => ipcRenderer.invoke('squad:toggle-bot', { id, enabled }),
+  deleteSquadBot: (id) => ipcRenderer.invoke('squad:delete-bot', id),
+  setSquadOptions: (opts) => ipcRenderer.invoke('squad:set-options', opts),
+  squadLoginWeb: (provider) => ipcRenderer.invoke('squad:login-web', provider),
+  squadDemoAction: (action) => ipcRenderer.invoke('squad:demo', action),
+  onHudSquadUpdated: (cb) => ipcRenderer.on('hud:squad-updated', (_e, data) => cb(data)),
 
   // Region Snipping Overlay APIs (Alt+S)
   snipDone: (data) => ipcRenderer.send('snip:done', data),
@@ -86,7 +101,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   geminiLogout: () => ipcRenderer.invoke('hud:gemini-logout'),
   pinLogin: (pinned) => ipcRenderer.send('hud:pin-login', pinned),
   geminiNew: () => ipcRenderer.invoke('hud:gemini-new'),
-  listModels: (force) => ipcRenderer.invoke('hud:list-models', Boolean(force)),
+  listModels: (arg) => ipcRenderer.invoke('hud:list-models', arg),
   selectModel: (payload) => ipcRenderer.invoke('hud:select-model', payload),
   listOllamaModels: (url) => ipcRenderer.invoke('hud:ollama-list', url),
   updateHotkeys: (hotkeys) => ipcRenderer.invoke('hud:update-hotkeys', hotkeys),
@@ -97,7 +112,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   runSmartVisionNow: () => ipcRenderer.invoke('hud:smart-vision-now'),
   toggleSmartVision: () => ipcRenderer.invoke('hud:toggle-smart-vision'),
   reviewMatch: (payload) => ipcRenderer.invoke('hud:review-match', payload),
-  getStatus: () => ipcRenderer.invoke('hud:get-status'),
+  getStatus: (botId) => ipcRenderer.invoke('hud:get-status', botId),
   saveConfig: (partial) => ipcRenderer.invoke('hud:save-config', partial),
   saveProfile: (updates) => ipcRenderer.invoke('hud:save-profile', updates),
   setAutoLaunch: (enabled) => ipcRenderer.invoke('hud:set-autolaunch', enabled),

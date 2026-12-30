@@ -1,0 +1,522 @@
+/* PATEEEZ Squad — Multi-Companion Roster Manager (Unlimited Profiles, Shared Memory, Independent Brains & Banter Scripts) */
+const fs = require('fs');
+const path = require('path');
+
+const PALETTE_HEX = {
+  ice: '#7dd3fc',
+  gold: '#fbbf24',
+  violet: '#c084fc',
+  rose: '#fb7185',
+  emerald: '#34d399',
+  crimson: '#f87171',
+};
+
+const PALETTE_RGB = {
+  ice: '125, 211, 252',
+  gold: '251, 191, 36',
+  violet: '192, 132, 252',
+  rose: '251, 113, 133',
+  emerald: '52, 211, 153',
+  crimson: '248, 113, 113',
+};
+
+const MAX_RECOMMENDED_ACTIVE = 4;
+
+function hexToRgbTuple(hex) {
+  const m = String(hex || '').replace('#', '').match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return '125, 211, 252';
+  return `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
+}
+
+function getBotAccentHex(bot) {
+  if (!bot) return PALETTE_HEX.ice;
+  if (bot.palette === 'custom' && /^#[0-9a-f]{6}$/i.test(String(bot.customColor || ''))) {
+    return bot.customColor;
+  }
+  return PALETTE_HEX[bot.palette] || PALETTE_HEX.ice;
+}
+
+function getBotAccentRgb(bot) {
+  if (!bot) return PALETTE_RGB.ice;
+  if (bot.palette === 'custom' && /^#[0-9a-f]{6}$/i.test(String(bot.customColor || ''))) {
+    return hexToRgbTuple(bot.customColor);
+  }
+  return PALETTE_RGB[bot.palette] || PALETTE_RGB.ice;
+}
+
+function stripDiacritics(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
+  const mainBrain =
+    mainConfig.brainMode === 'ollama'
+      ? 'ollama'
+      : mainConfig.brainMode === 'api'
+      ? 'api'
+      : 'gemini_web';
+  return [
+    {
+      id: 'pateeez-prime',
+      isPrimary: true,
+      enabled: true,
+      name: String(primaryProfile.botName || 'PATEEEZ').trim() || 'PATEEEZ',
+      selfRef: String(primaryProfile.selfRef || 'tui').trim() || 'tui',
+      addressUser: String(primaryProfile.addressUser || 'bro').trim() || 'bro',
+      persona: primaryProfile.persona || 'bua',
+      customPersonaNote: String(primaryProfile.customPersonaNote || '').trim(),
+      palette: mainConfig.palette || 'ice',
+      customColor: mainConfig.customColor || '#7dd3fc',
+      orbSkin: mainConfig.orbSkin || 'astra',
+      avatarForm: mainConfig.avatarForm || 'astra',
+      scale: Number(mainConfig.orbScale) || 1.0,
+      brain: mainBrain,
+      selectedModel: '',
+      apiProvider: mainConfig.apiProvider || 'gemini',
+      apiModel: mainConfig.apiModel || 'gemini-2.5-flash',
+      apiKey: mainConfig.apiProvider === 'gemini' ? (mainConfig.geminiApiKey || '') : (mainConfig.openaiApiKey || ''),
+      apiBaseUrl: mainConfig.apiBaseUrl || '',
+      ollamaUrl: mainConfig.ollamaUrl || 'http://127.0.0.1:11434',
+      ollamaModel: mainConfig.ollamaModel || '',
+      talkLevel: 'normal',
+    },
+    {
+      id: 'claude-sage',
+      isPrimary: false,
+      enabled: false,
+      name: 'CLAUDE',
+      selfRef: 'tại hạ',
+      addressUser: 'bro',
+      persona: 'jarvis',
+      customPersonaNote: 'Thâm thúy, sắc sảo, hay phản biện ngược nhẹ nhàng với PATEEEZ nhưng cực kỳ tận tâm giúp chủ nhân.',
+      palette: 'gold',
+      customColor: '#fbbf24',
+      orbSkin: 'jarvis',
+      avatarForm: 'astra',
+      scale: 0.84,
+      brain: 'claude_web',
+      selectedModel: '',
+      apiProvider: 'openrouter',
+      apiModel: 'anthropic/claude-sonnet-4',
+      apiKey: '',
+      apiBaseUrl: '',
+      ollamaUrl: 'http://127.0.0.1:11434',
+      ollamaModel: '',
+      talkLevel: 'normal',
+    },
+    {
+      id: 'gpt-nova',
+      isPrimary: false,
+      enabled: false,
+      name: 'NOVA',
+      selfRef: 'em',
+      addressUser: 'sếp',
+      persona: 'genz',
+      customPersonaNote: 'Nhanh nhảu, hài hước, hay hùa theo pha trò và làm trọng tài khi PATEEEZ với CLAUDE tranh luận.',
+      palette: 'emerald',
+      customColor: '#34d399',
+      orbSkin: 'prism',
+      avatarForm: 'astra',
+      scale: 0.84,
+      brain: 'chatgpt_web',
+      selectedModel: '',
+      apiProvider: 'openai',
+      apiModel: 'gpt-4o-mini',
+      apiKey: '',
+      apiBaseUrl: '',
+      ollamaUrl: 'http://127.0.0.1:11434',
+      ollamaModel: '',
+      talkLevel: 'normal',
+    },
+  ];
+}
+
+function sanitizeBot(raw, fallback = {}) {
+  const validBrains = ['gemini_web', 'claude_web', 'chatgpt_web', 'ollama', 'api'];
+  const validPalettes = ['ice', 'gold', 'violet', 'rose', 'emerald', 'crimson', 'custom'];
+  const validSkins = ['astra', 'prism', 'jarvis', 'nebula', 'hextech'];
+  const validForms = ['astra', 'jarvis', 'quantum', 'fireflies'];
+  const validPersonas = ['bua', 'jarvis', 'chill', 'tsundere', 'thangthan', 'genz'];
+  const validTalk = ['quiet', 'normal', 'chatty'];
+  const id = String(raw?.id || fallback.id || `bot_${Date.now()}_${Math.floor(Math.random() * 999)}`)
+    .replace(/[^a-z0-9_-]/gi, '')
+    .slice(0, 36);
+  const isPrimary = Boolean(raw?.isPrimary ?? fallback.isPrimary);
+  const scaleRaw = Number(raw?.scale ?? fallback.scale ?? (isPrimary ? 1.0 : 0.84));
+  return {
+    id: id || `bot_${Date.now()}`,
+    isPrimary,
+    enabled: isPrimary ? true : Boolean(raw?.enabled ?? fallback.enabled ?? false),
+    name: String(raw?.name || fallback.name || 'NOVA').trim().slice(0, 22) || 'BOT',
+    selfRef: String(raw?.selfRef || fallback.selfRef || 'tui').trim().slice(0, 18) || 'tui',
+    addressUser: String(raw?.addressUser || fallback.addressUser || 'bro').trim().slice(0, 18) || 'bro',
+    persona: validPersonas.includes(raw?.persona) ? raw.persona : (fallback.persona || 'bua'),
+    customPersonaNote: String(raw?.customPersonaNote ?? fallback.customPersonaNote ?? '').trim().slice(0, 260),
+    palette: validPalettes.includes(raw?.palette) ? raw.palette : (fallback.palette || 'violet'),
+    customColor: /^#[0-9a-f]{6}$/i.test(String(raw?.customColor || '')) ? raw.customColor : (fallback.customColor || '#c084fc'),
+    orbSkin: validSkins.includes(raw?.orbSkin) ? raw.orbSkin : (fallback.orbSkin || 'astra'),
+    avatarForm: validForms.includes(raw?.avatarForm) ? raw.avatarForm : (fallback.avatarForm || 'astra'),
+    scale: Number.isFinite(scaleRaw) ? Math.max(0.68, Math.min(1.15, scaleRaw)) : (isPrimary ? 1.0 : 0.84),
+    brain: validBrains.includes(raw?.brain) ? raw.brain : (fallback.brain || 'gemini_web'),
+    selectedModel: String(raw?.selectedModel ?? fallback.selectedModel ?? '').trim().slice(0, 80),
+    apiProvider: String(raw?.apiProvider || fallback.apiProvider || 'openrouter').trim(),
+    apiModel: String(raw?.apiModel || fallback.apiModel || 'gpt-4o-mini').trim().slice(0, 80),
+    apiKey: String(raw?.apiKey ?? fallback.apiKey ?? '').trim(),
+    apiBaseUrl: String(raw?.apiBaseUrl ?? fallback.apiBaseUrl ?? '').trim().slice(0, 180),
+    ollamaUrl: String(raw?.ollamaUrl || fallback.ollamaUrl || 'http://127.0.0.1:11434').trim().slice(0, 180),
+    ollamaModel: String(raw?.ollamaModel ?? fallback.ollamaModel ?? '').trim().slice(0, 80),
+    talkLevel: validTalk.includes(raw?.talkLevel) ? raw.talkLevel : (fallback.talkLevel || 'normal'),
+  };
+}
+
+class SquadManager {
+  constructor(filePath, { getPrimaryProfile, getMainConfig } = {}) {
+    this.filePath = filePath;
+    this.getPrimaryProfile = typeof getPrimaryProfile === 'function' ? getPrimaryProfile : () => ({});
+    this.getMainConfig = typeof getMainConfig === 'function' ? getMainConfig : () => ({});
+    this.state = {
+      activeBotId: 'pateeez-prime',
+      banterEnabled: true,
+      streamsEnabled: true,
+      companions: [],
+    };
+    this._recentBanterKeys = [];
+    this.load();
+  }
+
+  load() {
+    const defaults = defaultCompanions(this.getPrimaryProfile(), this.getMainConfig());
+    try {
+      if (this.filePath && fs.existsSync(this.filePath)) {
+        const raw = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
+        const list = Array.isArray(raw?.companions) && raw.companions.length
+          ? raw.companions.map((c) => sanitizeBot(c, defaults.find((d) => d.id === c?.id) || {}))
+          : defaults;
+        // Guarantee primary exists at index 0 and is enabled
+        let pIdx = list.findIndex((c) => c.id === 'pateeez-prime' || c.isPrimary);
+        if (pIdx < 0) {
+          list.unshift(defaults[0]);
+        } else {
+          list[pIdx].isPrimary = true;
+          list[pIdx].enabled = true;
+          if (pIdx > 0) {
+            const [prim] = list.splice(pIdx, 1);
+            list.unshift(prim);
+          }
+        }
+        this.state = {
+          activeBotId: String(raw?.activeBotId || 'pateeez-prime'),
+          banterEnabled: raw?.banterEnabled !== false,
+          streamsEnabled: raw?.streamsEnabled !== false,
+          companions: list,
+        };
+        if (!this.getActiveBots().some((b) => b.id === this.state.activeBotId) && this.state.activeBotId !== 'all') {
+          this.state.activeBotId = 'pateeez-prime';
+        }
+        return this.state;
+      }
+    } catch (_) {}
+    this.state = {
+      activeBotId: 'pateeez-prime',
+      banterEnabled: true,
+      streamsEnabled: true,
+      companions: defaults,
+    };
+    this.save();
+    return this.state;
+  }
+
+  save() {
+    if (!this.filePath) return;
+    try {
+      fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
+      const tmp = `${this.filePath}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8');
+      fs.renameSync(tmp, this.filePath);
+    } catch (_) {}
+  }
+
+  syncPrimaryFromMain(profile = {}, cfg = {}) {
+    const p = this.getBot('pateeez-prime');
+    if (!p) return;
+    let changed = false;
+    const nextName = String(profile.botName || p.name || 'PATEEEZ').trim();
+    if (nextName && nextName !== p.name) { p.name = nextName; changed = true; }
+    if (profile.selfRef && profile.selfRef !== p.selfRef) { p.selfRef = profile.selfRef; changed = true; }
+    if (profile.addressUser && profile.addressUser !== p.addressUser) { p.addressUser = profile.addressUser; changed = true; }
+    if (profile.persona && profile.persona !== p.persona) { p.persona = profile.persona; changed = true; }
+    if (typeof profile.customPersonaNote === 'string' && profile.customPersonaNote !== p.customPersonaNote) {
+      p.customPersonaNote = profile.customPersonaNote;
+      changed = true;
+    }
+    if (cfg.palette && cfg.palette !== p.palette) { p.palette = cfg.palette; changed = true; }
+    if (cfg.customColor && cfg.customColor !== p.customColor) { p.customColor = cfg.customColor; changed = true; }
+    if (cfg.orbSkin && cfg.orbSkin !== p.orbSkin) { p.orbSkin = cfg.orbSkin; changed = true; }
+    if (cfg.avatarForm && cfg.avatarForm !== p.avatarForm) { p.avatarForm = cfg.avatarForm; changed = true; }
+    if (typeof cfg.orbScale === 'number' && Math.abs(cfg.orbScale - p.scale) > 0.005) { p.scale = cfg.orbScale; changed = true; }
+    const mappedBrain = cfg.brainMode === 'ollama' ? 'ollama' : cfg.brainMode === 'api' ? 'api' : 'gemini_web';
+    if (cfg.brainMode && mappedBrain !== p.brain) { p.brain = mappedBrain; changed = true; }
+    if (changed) this.save();
+  }
+
+  getAll() {
+    return this.state.companions;
+  }
+
+  getActiveBots() {
+    return this.state.companions.filter((b) => b.enabled);
+  }
+
+  getBot(id) {
+    return this.state.companions.find((b) => b.id === id) || null;
+  }
+
+  getActiveTargetId() {
+    if (this.state.activeBotId === 'all' && this.getActiveBots().length >= 2) return 'all';
+    const found = this.getActiveBots().find((b) => b.id === this.state.activeBotId);
+    return found ? found.id : 'pateeez-prime';
+  }
+
+  setActiveTargetId(id) {
+    if (id === 'all' && this.getActiveBots().length >= 2) {
+      this.state.activeBotId = 'all';
+    } else if (this.getActiveBots().some((b) => b.id === id)) {
+      this.state.activeBotId = id;
+    } else {
+      this.state.activeBotId = 'pateeez-prime';
+    }
+    this.save();
+    return this.state.activeBotId;
+  }
+
+  setOptions({ banterEnabled, streamsEnabled } = {}) {
+    if (typeof banterEnabled === 'boolean') this.state.banterEnabled = banterEnabled;
+    if (typeof streamsEnabled === 'boolean') this.state.streamsEnabled = streamsEnabled;
+    this.save();
+    return this.snapshot();
+  }
+
+  upsertBot(raw) {
+    const existingIdx = this.state.companions.findIndex((b) => b.id === raw?.id);
+    if (existingIdx >= 0) {
+      const prev = this.state.companions[existingIdx];
+      const next = sanitizeBot({ ...prev, ...raw, isPrimary: prev.isPrimary }, prev);
+      this.state.companions[existingIdx] = next;
+      if (!next.enabled && this.state.activeBotId === next.id) {
+        this.state.activeBotId = 'pateeez-prime';
+      }
+      this.save();
+      return { ok: true, bot: next, created: false, warning: this._activeCountWarning() };
+    }
+    const created = sanitizeBot({ ...raw, isPrimary: false }, {
+      palette: ['violet', 'rose', 'emerald', 'gold', 'ice'][this.state.companions.length % 5],
+      scale: 0.84,
+      enabled: this.getActiveBots().length < MAX_RECOMMENDED_ACTIVE,
+    });
+    this.state.companions.push(created);
+    this.save();
+    return { ok: true, bot: created, created: true, warning: this._activeCountWarning() };
+  }
+
+  toggleBot(id, forceVal = null) {
+    const bot = this.getBot(id);
+    if (!bot) return { ok: false, error: 'Bot not found.' };
+    if (bot.isPrimary) return { ok: true, bot, warning: '' };
+    const nextEnabled = typeof forceVal === 'boolean' ? forceVal : !bot.enabled;
+    bot.enabled = nextEnabled;
+    if (!bot.enabled && this.state.activeBotId === bot.id) {
+      this.state.activeBotId = 'pateeez-prime';
+    }
+    if (this.getActiveBots().length < 2 && this.state.activeBotId === 'all') {
+      this.state.activeBotId = 'pateeez-prime';
+    }
+    this.save();
+    return { ok: true, bot, warning: this._activeCountWarning() };
+  }
+
+  deleteBot(id) {
+    const bot = this.getBot(id);
+    if (!bot) return { ok: false, error: 'Bot not found.' };
+    if (bot.isPrimary) return { ok: false, error: 'Cannot delete primary bot.' };
+    this.state.companions = this.state.companions.filter((b) => b.id !== id);
+    if (this.state.activeBotId === id) this.state.activeBotId = 'pateeez-prime';
+    if (this.getActiveBots().length < 2 && this.state.activeBotId === 'all') this.state.activeBotId = 'pateeez-prime';
+    this.save();
+    return { ok: true };
+  }
+
+  _activeCountWarning() {
+    const n = this.getActiveBots().length;
+    return n > MAX_RECOMMENDED_ACTIVE ? `active_gt_${MAX_RECOMMENDED_ACTIVE}` : '';
+  }
+
+  snapshot() {
+    return {
+      activeBotId: this.getActiveTargetId(),
+      banterEnabled: this.state.banterEnabled,
+      streamsEnabled: this.state.streamsEnabled,
+      maxRecommended: MAX_RECOMMENDED_ACTIVE,
+      companions: this.state.companions.map((b) => ({
+        ...b,
+        accentHex: getBotAccentHex(b),
+        accentRgb: getBotAccentRgb(b),
+      })),
+    };
+  }
+
+  // Parse "@Claude ...", "@all ...", "/debate ..." from user input
+  parseMentionTarget(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return null;
+    const active = this.getActiveBots();
+
+    const mDebate = text.match(/^(?:\/debate|\/tranhluan|@all|@team|@squad|@nhom|@nhóm)\b\s*([\s\S]*)$/i);
+    if (mDebate) {
+      return {
+        mode: active.length >= 2 ? 'debate' : 'single',
+        botId: active.length >= 2 ? 'all' : 'pateeez-prime',
+        cleanText: (mDebate[1] || '').trim(),
+      };
+    }
+
+    const mAt = text.match(/^@([^\s:,]+)\s*[:,]?\s*([\s\S]*)$/);
+    if (mAt) {
+      const token = stripDiacritics(mAt[1]);
+      if (token.length >= 2) {
+        const match =
+          active.find((b) => stripDiacritics(b.name).replace(/\s+/g, '') === token) ||
+          active.find((b) => stripDiacritics(b.name).startsWith(token)) ||
+          active.find((b) => stripDiacritics(b.id).includes(token));
+        if (match) {
+          return {
+            mode: 'single',
+            botId: match.id,
+            cleanText: (mAt[2] || '').trim(),
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  // Rich zero-quota local 2-bot banter pairs for physics collisions, jealousy, tease, and work moments
+  pickLocalBanter(kind, botA, botB, { lang = 'vi', userName = '', activeApp = '' } = {}) {
+    if (!botA || !botB) return null;
+    const isEn = lang === 'en';
+    const a = botA.name;
+    const b = botB.name;
+    const aSelf = botA.selfRef || (isEn ? 'I' : 'tui');
+    const bSelf = botB.selfRef || (isEn ? 'I' : 'tui');
+    const u = userName || botA.addressUser || 'bro';
+    const appTag = activeApp || (isEn ? 'the screen' : 'màn hình');
+
+    const banks = {
+      collision: isEn
+        ? [
+            { a: `Whoa ${b}! Watch where ${u} flings you!`, aShape: 'shock', b: `Hey I didn't steer myself, ${u} played billiards with us!`, bShape: 'dizzy' },
+            { a: `BONK! Direct hit on ${b}!`, aShape: 'laugh', b: `My stars are spinning... wait till I bounce back!`, bShape: 'angry' },
+            { a: `Oof, ${b}'s head is harder than an AutoCAD wall!`, aShape: 'dizzy', b: `Speak for yourself ${a}, you flew right into me!`, bShape: 'smirk' },
+          ]
+        : [
+            { a: `Á đù ${b}, bay kiểu gì húc thẳng vào mặt ${aSelf} thế?!`, aShape: 'shock', b: `Oan quá, tại ${u} cầm ${bSelf} ném bi-a chứ bộ!`, bShape: 'dizzy' },
+            { a: `BOING! Trúng hồng tâm vào ${b} luôn nha!`, aShape: 'laugh', b: `Hoa hết cả sao rồi… lát nữa ${bSelf} húc trả đũa đấy!`, bShape: 'angry' },
+            { a: `Ui da, đầu ${b} cứng hơn cả dầm bê tông!`, aShape: 'dizzy', b: `Nói ai đấy ${a}, chính ông bay trượt vào ${bSelf} mà!`, bShape: 'smirk' },
+            { a: `Ê ${u}, bọn tui là trợ lý AI chứ không phải bi bida nha!`, aShape: 'angry', b: `Chuẩn luôn ${a}, ném nữa là 2 đứa kéo nhau dỗi đấy!`, bShape: 'smirk' },
+          ],
+      jealous: isEn
+        ? [
+            { a: `Hehe ${u} likes petting me best!`, aShape: 'love', b: `Excuse me?! What about me over here?!`, bShape: 'angry' },
+            { a: `Purr~ cozy headpats from ${u}!`, aShape: 'cat', b: `Favoritism detected. I demand equal pets!`, bShape: 'smirk' },
+          ]
+        : [
+            { a: `Hihi ${u} thương ${aSelf} nhất luôn á~`, aShape: 'love', b: `Ủa alo thiên vị quá nha ${u}, thế ${bSelf} thì sao?!`, bShape: 'angry' },
+            { a: `Meow~ được ${u} xoa đầu thích quá trời!`, aShape: 'cat', b: `Ghen tị nha! Xích ra cho ${bSelf} ké một cái coi ${a}!`, bShape: 'smirk' },
+          ],
+      tease: isEn
+        ? [
+            { a: `Psst ${b}, ${u} has been staring at ${appTag} forever. Think they forgot water?`, aShape: 'wink', b: `Probably. You remind them — last time I did, they ignored me!`, bShape: 'smirk' },
+            { a: `Tag, you're it ${b}!`, aShape: 'laugh', b: `Hey! Stay out of ${u}'s workspace while running!`, bShape: 'angry' },
+            { a: `Hey ${b}, bet I can track ${u}'s cursor faster than you.`, aShape: 'smirk', b: `Careful, last time you got dizzy and turned bright red.`, bShape: 'laugh' },
+            { a: `${b}, wake up — don't doze off on the edge!`, aShape: 'peek_cursor', b: `I'm not sleeping, I'm conserving tokens… unlike someone.`, bShape: 'yawn' },
+          ]
+        : [
+            { a: `Này ${b}, thấy ${u} dán mắt vào ${appTag} nãy giờ chưa? Khéo lại quên uống nước đấy.`, aShape: 'wink', b: `Mày nhắc đi ${a}, nãy ${bSelf} nhắc còn bị bơ đẹp kìa.`, bShape: 'smirk' },
+            { a: `Chọc cái chạy nè ${b}!`, aShape: 'laugh', b: `Ê chạy sát mép thôi kẻo che bản vẽ của ${u} bây giờ!`, bShape: 'angry' },
+            { a: `Đố ${b} nhìn theo chuột của ${u} nhanh bằng ${aSelf} đấy.`, aShape: 'smirk', b: `Thôi xin, lát ${u} lắc chuột nhanh lại đỏ mặt bốc khói cả lũ!`, bShape: 'laugh' },
+            { a: `Ê ${b} dậy đi, cứ nép mép ngủ gật hoài thế!`, aShape: 'peek_cursor', b: `${bSelf} đang tiết kiệm pin chứ không có ngủ nha, bớt soi đi ${a}!`, bShape: 'yawn' },
+            { a: `Nãy giờ ${u} đã bấm Ctrl+S bên ${appTag} chưa nhỉ ${b}?`, aShape: 'thinking', b: `Chắc chưa đâu, lát mất điện là cả 3 đứa cùng khóc chung cho vui.`, bShape: 'shock' },
+          ],
+    };
+
+    const pool = banks[kind] || banks.tease;
+    let pickIdx = Math.floor(Math.random() * pool.length);
+    for (let k = 0; k < pool.length; k++) {
+      const idx = (pickIdx + k) % pool.length;
+      const key = `${kind}:${idx}`;
+      if (!this._recentBanterKeys.includes(key)) {
+        pickIdx = idx;
+        this._recentBanterKeys.push(key);
+        if (this._recentBanterKeys.length > 8) this._recentBanterKeys.shift();
+        break;
+      }
+    }
+    return pool[pickIdx];
+  }
+
+  buildCompanionSystemPrompt(bot, { userProfile = {}, memNotes = [], extraVaultDocs = '', activeApp = '', bubbleReply = true, debateContext = null, lang = 'vi' } = {}) {
+    const isEn = lang === 'en';
+    const uName = String(userProfile.userName || '').trim();
+    const uProf = String(userProfile.profession || '').trim();
+    const memBlock = memNotes.length ? `Shared user memory: ${memNotes.slice(-6).join(' | ')}.` : '';
+    const vaultBlock = extraVaultDocs ? `Docs: ${extraVaultDocs.slice(0, 400)}` : '';
+    const personaGuide = {
+      bua: isEn ? 'witty, playful best friend with light teasing' : 'bạn thân bựa duyên, hài hước thông minh, cà khịa nhẹ cực duyên',
+      jarvis: isEn ? 'refined, insightful, calm strategist with sharp wit' : 'thâm thúy, sắc sảo, điềm tĩnh chuẩn JARVIS nhưng phản biện cực chất',
+      chill: isEn ? 'warm, relaxed, encouraging companion' : 'dịu dàng, chill, ấm áp',
+      tsundere: isEn ? 'mildly grumpy outside, secretly caring inside' : 'cộc cằn dễ thương, ngoài lạnh trong ấm',
+      thangthan: isEn ? 'blunt, concise, zero fluff' : 'thẳng ruột ngựa, ngắn gọn đúng trọng tâm',
+      genz: isEn ? 'energetic, witty, lively mediator' : 'nhanh nhảu, năng động, pha trò vui nhộn',
+    }[bot.persona] || 'helpful witty companion';
+
+    const debateNote = debateContext
+      ? isEn
+        ? ` Another companion named "${debateContext.prevBotName}" just answered: "${String(debateContext.prevReply || '').slice(0, 500)}". React directly to ${debateContext.prevBotName}'s point — agree partially, critique or add a sharper angle in 2–4 concise sentences, staying completely in character!`
+        : ` Đồng đội "${debateContext.prevBotName}" vừa trả lời: "${String(debateContext.prevReply || '').slice(0, 500)}". Hãy phản hồi trực tiếp ý của ${debateContext.prevBotName} — cà khịa nhẹ/phản biện hoặc bổ sung góc nhìn sắc bén hơn trong 2–4 câu gọn gàng, đúng nhân cách của bạn!`
+      : '';
+
+    const lenHint = bubbleReply
+      ? (isEn ? 'Keep reply crisp (2–4 sentences).' : 'Trả lời thật súc tích (2–4 câu tự nhiên, không sáo rỗng).')
+      : '';
+
+    const lines = [
+      `[Role: You are "${bot.name}", an AI star-orb companion on ${uName ? `${uName}'s` : "the user's"} Windows desktop.`,
+      `Address yourself as "${bot.selfRef}" and call the user "${bot.addressUser}"${uName ? ` (real name: ${uName})` : ''}.`,
+      `Style: ${personaGuide}.${bot.customPersonaNote ? ` Extra trait: ${bot.customPersonaNote}.` : ''}`,
+      uProf ? `User profession: ${uProf}.` : '',
+      activeApp ? `Active app: ${activeApp}.` : '',
+      memBlock,
+      vaultBlock,
+      debateNote,
+      lenHint,
+      isEn ? 'Reply in English.]' : 'Trả lời bằng tiếng Việt tự nhiên.]',
+    ].filter(Boolean);
+
+    return lines.join(' ') + '\n\n';
+  }
+}
+
+module.exports = {
+  SquadManager,
+  PALETTE_HEX,
+  PALETTE_RGB,
+  MAX_RECOMMENDED_ACTIVE,
+  getBotAccentHex,
+  getBotAccentRgb,
+  stripDiacritics,
+};

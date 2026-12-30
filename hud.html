@@ -116,6 +116,7 @@
           <button class="set-tab-btn" data-stab="schedule" data-i18n="tabSchedule">Nhắc nhở</button>
           <button class="set-tab-btn" data-stab="visual" data-i18n="tabVisual">Giao diện</button>
           <button class="set-tab-btn" data-stab="brain" data-i18n="tabBrain">Bộ não</button>
+          <button class="set-tab-btn" data-stab="squad" data-i18n="tabSquad">Đội ngũ</button>
         </div>
 
         <!-- TAB 1: GENERAL (Identity, Personality & Memory) -->
@@ -476,6 +477,91 @@
             <button class="danger-full" id="btn-quit">Tắt PATEEEZ</button>
           </div>
         </div>
+
+        <!-- TAB 5: MULTI-BOT SQUAD ROSTER (Unlimited Profiles, 1-Click Toggle, 3-4 Orb Physics & Starlight Streams) -->
+        <div class="stab-pane hidden" id="stab-squad">
+          <div class="glass-card">
+            <div class="field-row">
+              <span class="field-label" id="lbl-squad-title">✦ Biệt đội Chòm Sao (Bật con nào nhảy ra con đó)</span>
+              <button class="mini-pill-btn accent" id="btn-squad-add">+ Thêm Bot</button>
+            </div>
+            <div class="grid-2">
+              <div class="clean-switch-inline"><span id="lbl-sq-banter">Tự cà khịa giữa các con</span><button class="switch-btn on" id="btn-sq-banter">BẬT</button></div>
+              <div class="clean-switch-inline"><span id="lbl-sq-stream">✨ Dải sao truyền dữ liệu</span><button class="switch-btn on" id="btn-sq-stream">BẬT</button></div>
+            </div>
+            <div class="squad-demo-row">
+              <button class="chip-btn" id="btn-sq-demo-hit">🎱 Va chạm bi-a</button>
+              <button class="chip-btn" id="btn-sq-demo-banter">💬 Cãi nhau thử</button>
+              <button class="chip-btn" id="btn-sq-demo-stream">✨ Bắn dải sao</button>
+              <button class="chip-btn" id="btn-sq-demo-dock">🧲 Xếp hàng mép</button>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="squad-roster-list" id="squad-roster-list"></div>
+            <div class="tiny-sub hidden" id="squad-warn-msg" style="color:#fcd34d;"></div>
+          </div>
+
+          <div class="glass-card hidden" id="squad-editor">
+            <div class="field-row">
+              <span class="field-label" id="sq-ed-title">Cấu hình Profile Bot</span>
+              <button class="mini-pill-btn" id="btn-sq-ed-close">Đóng ×</button>
+            </div>
+            <div class="grid-2">
+              <input type="text" class="glass-input" id="sq-ed-name" placeholder="Tên Bot (VD: CLAUDE, NOVA...)" />
+              <select class="glass-input" id="sq-ed-brain">
+                <option value="gemini_web">Gemini Web (0đ · Tab chung)</option>
+                <option value="claude_web">Claude Web (claude.ai · Tab chung)</option>
+                <option value="chatgpt_web">ChatGPT Web (chatgpt.com · Tab chung)</option>
+                <option value="ollama">Local Ollama / LM Studio (Offline)</option>
+                <option value="api">Cloud API (OpenRouter / OpenAI / DeepSeek)</option>
+              </select>
+            </div>
+            <div class="grid-3">
+              <input type="text" class="glass-input" id="sq-ed-self" placeholder="Tự xưng (tại hạ/em)" />
+              <input type="text" class="glass-input" id="sq-ed-addr" placeholder="Gọi bạn (bro/sếp)" />
+              <select class="glass-input" id="sq-ed-persona">
+                <option value="bua">Bựa duyên</option>
+                <option value="jarvis">Thâm thúy (JARVIS)</option>
+                <option value="genz">Lanh chanh / Pha trò</option>
+                <option value="chill">Chill dịu</option>
+                <option value="tsundere">Cộc nhưng thương</option>
+                <option value="thangthan">Thẳng ruột ngựa</option>
+              </select>
+            </div>
+            <input type="text" class="glass-input" id="sq-ed-note" placeholder="Tính cách & quan hệ với các con khác (VD: hay phản biện PATEEEZ...)" />
+            <div class="grid-3">
+              <select class="glass-input" id="sq-ed-palette">
+                <option value="ice">Màu: Xanh Băng</option>
+                <option value="gold">Màu: Vàng Hổ Phách</option>
+                <option value="emerald">Màu: Ngọc Lục Bảo</option>
+                <option value="violet">Màu: Tím Tinh Vân</option>
+                <option value="rose">Màu: Hồng Pha Lê</option>
+                <option value="crimson">Màu: Đỏ Ruby</option>
+              </select>
+              <select class="glass-input" id="sq-ed-skin">
+                <option value="astra">Skin: Astra</option>
+                <option value="jarvis">Skin: JARVIS</option>
+                <option value="prism">Skin: Prism</option>
+                <option value="nebula">Skin: Nebula</option>
+                <option value="hextech">Skin: Hextech</option>
+              </select>
+              <select class="glass-input" id="sq-ed-talk">
+                <option value="normal">Nói chuyện: Vừa phải</option>
+                <option value="chatty">Nói chuyện: Hay cà khịa</option>
+                <option value="quiet">Nói chuyện: Chỉ khi hỏi</option>
+              </select>
+            </div>
+            <div class="grid-2 hidden" id="sq-ed-extra-row">
+              <input type="text" class="glass-input" id="sq-ed-model" placeholder="Model (VD: qwen2.5:7b / anthropic/claude-sonnet-4)" />
+              <input type="password" class="glass-input" id="sq-ed-key" placeholder="API Key (để trống nếu dùng Ollama / chung)" />
+            </div>
+            <div class="add-note-row">
+              <button class="chip-btn" id="btn-sq-ed-login" style="flex:1;">🔑 Đăng nhập Web cho con này</button>
+              <button class="chip-btn accent" id="btn-sq-ed-save" style="flex:1;">✓ Lưu Profile</button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -491,6 +577,9 @@
       </div>
       <div class="ctx-actions" id="ctx-actions"></div>
     </div>
+
+    <!-- FLOATING 26PX MINI SQUAD PICKER PILL (Auto-hidden when only 1 bot is active!) -->
+    <div class="squad-bar hidden" id="squad-bar"></div>
 
     <!-- ALWAYS-READY ULTRA-CLEAN SHEER SPOTLIGHT BAR -->
     <footer class="command-bar" id="command-bar">

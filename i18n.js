@@ -193,6 +193,7 @@
       tabSchedule: 'Nhắc nhở',
       tabVisual: 'Giao diện',
       tabBrain: 'Bộ não',
+      tabSquad: 'Đội ngũ',
       lblGlassOpacity: 'Độ đậm nền kính (dễ đọc ↔ trong suốt)',
       opLight: 'Trong suốt (15%)',
       opDark: 'Rõ nét (95%)',
@@ -356,6 +357,7 @@
       tabSchedule: 'Routines',
       tabVisual: 'Look',
       tabBrain: 'Brain',
+      tabSquad: 'Squad',
       lblGlassOpacity: 'Glass Opacity (See-Through ↔ Crisp)',
       opLight: 'Sheer (15%)',
       opDark: 'Crisp (95%)',
@@ -498,6 +500,7 @@
       { cmd: '/zen', title: 'Bật / Tắt chế độ Tàng hình (Ghost Zen)', desc: 'Làm dịu mờ quả cầu sao xuống 18% để tập trung tuyệt đối', action: 'toggle_zen' },
       { cmd: '/smart', title: '👁️ Bật / Tắt Chế độ Siêu Thông Minh', desc: 'Tự quan sát màn hình định kỳ để đổi biểu cảm & trò chuyện như người thật', action: 'toggle_smart' },
       { cmd: '/match', title: '🎮 Đánh giá & Chúc mừng trận đấu hiện tại', desc: 'Soi bảng điểm trên màn hình, chúc mừng Thắng/Thua & đánh giá không lặp lại', action: 'review_match' },
+      { cmd: '/debate ', title: '✦ Hội đồng Biệt Đội tranh luận (/debate)', desc: 'Bắn dải sao gọi 2–3 con cùng trả lời & phản biện chéo nhau', action: 'prefill', text: '/debate ' },
       { cmd: '/new', title: 'Tạo phiên trò chuyện mới', desc: 'Làm mới mạch hội thoại sạch sẽ', action: 'new_chat' },
     ],
     en: [
@@ -509,6 +512,7 @@
       { cmd: '/zen', title: 'Toggle Ghost Zen Mode', desc: 'Dim the floating star constellation to 18% opacity', action: 'toggle_zen' },
       { cmd: '/smart', title: '👁️ Toggle Super-Smart Live Vision', desc: 'Periodically observe your screen & react naturally like a real companion', action: 'toggle_smart' },
       { cmd: '/match', title: '🎮 Review Current Match Scoreboard', desc: 'Inspect visible match screen & give a fresh non-repeating Win/Loss review', action: 'review_match' },
+      { cmd: '/debate ', title: '✦ Multi-Bot Squad Debate (/debate)', desc: 'Fire starlight beams to 2–3 active bots to answer & critique each other', action: 'prefill', text: '/debate ' },
       { cmd: '/new', title: 'Start New Chat Session', desc: 'Begin a fresh conversation thread', action: 'new_chat' },
     ],
   };

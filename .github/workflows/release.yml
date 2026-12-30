@@ -40,7 +40,10 @@ jobs:
           node --check actions_engine.js
           node --check proactive_engine.js
           node --check ai_news_engine.js
+          node --check squad_manager.js
+          node --check squad_physics.js
           node --check gemini_browser.mjs
+          node --check web_squad_bridge.mjs
 
       - name: Build NSIS Windows Installer (.exe)
         run: npm run dist:win

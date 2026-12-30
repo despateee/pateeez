@@ -60,14 +60,16 @@ body.theme-light {
 .command-bar,
 .upper-panel,
 .ctx-strip,
-.slash-menu {
+.slash-menu,
+.squad-bar {
   position: relative;
   isolation: isolate;
 }
 .command-bar::before,
 .upper-panel::before,
 .ctx-strip::before,
-.slash-menu::before {
+.slash-menu::before,
+.squad-bar::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -773,7 +775,7 @@ html, body {
    ========================================================= */
 .set-tabs-bar {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 3px;
   padding: 3px;
   margin-bottom: 8px;
@@ -1101,3 +1103,133 @@ body.theme-light input[type="time"].glass-input { color-scheme: light; }
 }
 .chat-img-card img { width: 100%; height: 126px; object-fit: cover; display: block; cursor: pointer; }
 .chat-img-actions { display: flex; gap: 4px; padding: 4px 5px; justify-content: center; }
+
+/* =========================================================
+   PATEEEZ SQUAD — 26PX MINI BOT PICKER PILL & ROSTER UI
+   ========================================================= */
+.squad-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px;
+  align-self: center;
+  border-radius: 999px;
+  background: var(--glass-bar);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--top-sheen);
+  flex-shrink: 0;
+  animation: barPop 0.14s ease-out;
+}
+.squad-bar.hidden { display: none; }
+
+.sq-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: inherit;
+  font-size: 10.2px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  text-shadow: var(--ink-shadow);
+  transition: all 0.13s ease;
+}
+.sq-pill:hover {
+  background: var(--glass-hover);
+  color: var(--ink);
+}
+.sq-pill.active {
+  background: var(--glass-active);
+  border-color: var(--sq-col, var(--border-strong));
+  color: var(--ink);
+  font-weight: 700;
+}
+.sq-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sq-col, #7dd3fc);
+  box-shadow: 0 0 6px var(--sq-col, rgba(125, 211, 252, 0.8));
+  flex-shrink: 0;
+}
+
+.squad-demo-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.squad-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.squad-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--glass-sub);
+  border: 1px solid var(--border-soft);
+}
+.squad-row.enabled {
+  border-color: var(--border);
+}
+.squad-row-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.squad-row-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.squad-row-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.squad-row-meta {
+  font-size: 9.4px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.squad-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+.mini-pill-btn.accent {
+  background: var(--glass-active);
+  border-color: var(--border-strong);
+}
+.glass-card.hidden,
+.grid-2.hidden,
+.grid-3.hidden,
+.tiny-sub.hidden {
+  display: none !important;
+}

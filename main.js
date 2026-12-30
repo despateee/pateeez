@@ -56,6 +56,8 @@ const {
   SuperSmartVisionEngine,
   SilentCompanionEvolution,
 } = require('./smart_core');
+const { SquadManager, getBotAccentHex, getBotAccentRgb } = require('./squad_manager');
+const { SquadPhysics } = require('./squad_physics');
 
 // Prevent multiple instances
 const gotLock = app.requestSingleInstanceLock();
@@ -92,6 +94,8 @@ const DEFAULT_HOTKEYS = {
 
 const ORB_W = 200;
 const ORB_H = 200;
+const COMP_ORB_W = 166;
+const COMP_ORB_H = 166;
 const ORB_MEDIA_W = 420;
 const ORB_MEDIA_H = 420;
 const TOAST_W = 478;
@@ -116,9 +120,16 @@ let SCREEN_TMP_DIR = '';
 let MEMORY_VAULT_DIR = '';
 let SKILLS_VAULT_DIR = '';
 let GAME_HISTORY_PATH = '';
+let COMPANIONS_PATH = '';
 
 let orbWin = null;
+let companionWins = new Map(); // botId -> BrowserWindow (Lite WebGL2 companion orbs)
 let toastWin = null;
+let toastWin2 = null;
+let toast2HideTimer = null;
+let isToast2Visible = false;
+let streamWin = null;
+let streamHideTimer = null;
 let hudWin = null;
 let snipWin = null;
 let tray = null;
@@ -132,6 +143,9 @@ let returnCornerTimer = null;
 let proactive = null;
 let aiNews = null;
 let geminiBrowser = null;
+let webSquad = null;
+let squad = null;
+let squadPhysics = null;
 let winDaemon = null;
 let timerManager = null;
 let actionRouter = null;
@@ -217,6 +231,7 @@ function initPaths() {
   MEMORY_VAULT_DIR = path.join(USER_DATA, 'Memory');
   SKILLS_VAULT_DIR = path.join(USER_DATA, 'Skills');
   GAME_HISTORY_PATH = path.join(USER_DATA, 'game_history.json');
+  COMPANIONS_PATH = path.join(USER_DATA, 'companions.json');
   fs.mkdirSync(SCREEN_TMP_DIR, { recursive: true });
   fs.mkdirSync(MEMORY_VAULT_DIR, { recursive: true });
   fs.mkdirSync(SKILLS_VAULT_DIR, { recursive: true });
@@ -1824,9 +1839,19 @@ function reassertTopmostWindows() {
     try { orbWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
     wins.push(orbWin);
   }
+  for (const cw of companionWins.values()) {
+    if (cw && !cw.isDestroyed() && cw.isVisible()) {
+      try { cw.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
+      wins.push(cw);
+    }
+  }
   if (toastWin && !toastWin.isDestroyed() && toastWin.isVisible()) {
     try { toastWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
     wins.push(toastWin);
+  }
+  if (toastWin2 && !toastWin2.isDestroyed() && toastWin2.isVisible()) {
+    try { toastWin2.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
+    wins.push(toastWin2);
   }
   if (hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) {
     try { hudWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
@@ -1841,6 +1866,406 @@ function reassertTopmostWindows() {
   if (hwnds.length) {
     winDaemon.ensureTopmost(hwnds).catch(() => {});
   }
+}
+
+// =========================================================================
+// PATEEEZ SQUAD RUNTIME: MULTI-ORB WINDOWS, STARLIGHT DATA STREAMS & PARALLEL BANTER
+// =========================================================================
+function getBotOrbCenter(botId) {
+  if (!botId || botId === 'pateeez-prime') {
+    return { x: orbPos.x, y: orbPos.y };
+  }
+  const b = squadPhysics ? squadPhysics.get(botId) : null;
+  if (b && Number.isFinite(b.x) && Number.isFinite(b.y)) return { x: b.x, y: b.y };
+  return { x: orbPos.x, y: orbPos.y };
+}
+
+function getBotWindow(botId) {
+  if (!botId || botId === 'pateeez-prime') return orbWin;
+  return companionWins.get(botId) || null;
+}
+
+function sendBotState(botId, shape, opts = {}) {
+  if (!botId || botId === 'pateeez-prime') {
+    sendOrbState(shape, opts);
+    return;
+  }
+  const cw = companionWins.get(botId);
+  if (cw && !cw.isDestroyed()) {
+    cw.webContents.send('orb:state', { shape: shape || 'sphere', ...opts });
+  }
+}
+
+function sendBotSfx(botId, kind) {
+  const w = getBotWindow(botId);
+  if (w && !w.isDestroyed()) w.webContents.send('orb:sfx', { kind });
+}
+
+function setCompanionPosition(botId, cx, cy) {
+  const cw = companionWins.get(botId);
+  if (!cw || cw.isDestroyed() || !Number.isFinite(cx) || !Number.isFinite(cy)) return;
+  try {
+    cw.setPosition(Math.round(cx - COMP_ORB_W / 2), Math.round(cy - COMP_ORB_H / 2), false);
+  } catch (_) {}
+}
+
+function pushBotConfigToWin(bot) {
+  const cfg = loadConfig();
+  const lang = getCurrentLang();
+  const multi = squad ? squad.getActiveBots().length >= 2 : false;
+  const payload = {
+    lang,
+    palette: bot.palette || 'ice',
+    customColor: bot.customColor || '#7dd3fc',
+    orbSkin: bot.orbSkin || 'astra',
+    avatarForm: bot.avatarForm || 'astra',
+    sfxEnabled: cfg.sfxEnabled !== false,
+    orbScale: bot.isPrimary ? (cfg.orbScale || 1.0) : (bot.scale || 0.84),
+    scatterStrength: cfg.scatterStrength || 1.0,
+    botDisplayName: bot.name,
+    showHoverTag: multi,
+  };
+  const w = getBotWindow(bot.id);
+  if (w && !w.isDestroyed()) {
+    w.webContents.send('orb:config', payload);
+  }
+}
+
+function syncSquadWindows() {
+  if (!squad || !squadPhysics) return;
+  const disp = screen.getPrimaryDisplay();
+  const wa = (disp && disp.workArea) || { x: 0, y: 0, width: 1920, height: 1040 };
+  const activeBots = squad.getActiveBots();
+  squadPhysics.syncActiveBots(activeBots, wa);
+  squadPhysics.setPrimaryPosition(orbPos.x, orbPos.y, orbTarget.x, orbTarget.y, orbVel.x, orbVel.y, {
+    dragging: isDragging,
+    thrown: isThrown,
+    docked: isOrbEdgeDocked,
+  });
+
+  const activeNonPrimaryIds = new Set(activeBots.filter((b) => !b.isPrimary).map((b) => b.id));
+  for (const [id, win] of Array.from(companionWins.entries())) {
+    if (!activeNonPrimaryIds.has(id)) {
+      try { if (win && !win.isDestroyed()) win.destroy(); } catch (_) {}
+      companionWins.delete(id);
+    }
+  }
+
+  for (const bot of activeBots) {
+    if (bot.isPrimary) {
+      pushBotConfigToWin(bot);
+      continue;
+    }
+    const body = squadPhysics.get(bot.id);
+    const existing = companionWins.get(bot.id);
+    if (existing && !existing.isDestroyed()) {
+      pushBotConfigToWin(bot);
+      continue;
+    }
+    const startX = Math.round((body ? body.x : wa.x + wa.width - 108) - COMP_ORB_W / 2);
+    const startY = Math.round((body ? body.y : wa.y + wa.height - 240) - COMP_ORB_H / 2);
+    const cw = new BrowserWindow({
+      title: '',
+      x: startX,
+      y: startY,
+      width: COMP_ORB_W,
+      height: COMP_ORB_H,
+      transparent: true,
+      frame: false,
+      thickFrame: false,
+      roundedCorners: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      hasShadow: false,
+      focusable: false,
+      show: !isInGame,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    cw.setTitle('');
+    cw.setAlwaysOnTop(true, 'screen-saver');
+    cw.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    cw.loadFile(path.join(__dirname, 'orb.html'), { query: { botId: bot.id, lite: '1' } });
+    cw.webContents.on('did-finish-load', () => {
+      hardenWindowsNative([cw]);
+      pushBotConfigToWin(bot);
+      cw.webContents.send('orb:state', { shape: 'wink', durationMs: 2600, burst: true });
+      cw.webContents.send('orb:surface', { light: lastOrbLightSurface });
+      if (isInGame) cw.webContents.send('orb:pause', { paused: true });
+      reassertTopmostWindows();
+    });
+    companionWins.set(bot.id, cw);
+  }
+
+  // Close unused Claude/ChatGPT tabs in shared Chrome when no active bot uses them
+  if (webSquad) {
+    const neededBrains = new Set(activeBots.map((b) => b.brain));
+    webSquad.closeUnusedTabs(neededBrains).catch(() => {});
+  }
+
+  if (hudWin && !hudWin.isDestroyed()) {
+    if (isHudOpen) applyHudBounds(currentHudMode);
+    hudWin.webContents.send('hud:squad-updated', squad.snapshot());
+  }
+}
+
+function ensureStreamWin(disp) {
+  const b = (disp && disp.bounds) || { x: 0, y: 0, width: 1920, height: 1080 };
+  if (streamWin && !streamWin.isDestroyed()) {
+    streamWin.setBounds(b, false);
+    return streamWin;
+  }
+  streamWin = new BrowserWindow({
+    title: '',
+    x: b.x,
+    y: b.y,
+    width: b.width,
+    height: b.height,
+    transparent: true,
+    frame: false,
+    thickFrame: false,
+    roundedCorners: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    focusable: false,
+    show: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  streamWin.setIgnoreMouseEvents(true);
+  streamWin.setAlwaysOnTop(true, 'screen-saver');
+  streamWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  streamWin.loadFile(path.join(__dirname, 'stream.html'));
+  return streamWin;
+}
+
+function fireStarlightStreams(beams = []) {
+  if (!Array.isArray(beams) || !beams.length || isInGame) return;
+  if (squad && squad.state.streamsEnabled === false) return;
+  const refPt = { x: Math.round(beams[0].x1 || orbPos.x), y: Math.round(beams[0].y1 || orbPos.y) };
+  const disp = screen.getDisplayNearestPoint(refPt) || screen.getPrimaryDisplay();
+  const ox = disp.bounds.x || 0;
+  const oy = disp.bounds.y || 0;
+  const win = ensureStreamWin(disp);
+  const localBeams = beams.map((bm) => ({
+    ...bm,
+    x0: Math.round((bm.x0 || 0) - ox),
+    y0: Math.round((bm.y0 || 0) - oy),
+    x1: Math.round((bm.x1 || 0) - ox),
+    y1: Math.round((bm.y1 || 0) - oy),
+  }));
+  const dispatch = () => {
+    if (!win || win.isDestroyed()) return;
+    win.showInactive();
+    win.webContents.send('stream:fire', { beams: localBeams });
+    clearTimeout(streamHideTimer);
+    streamHideTimer = setTimeout(() => {
+      if (streamWin && !streamWin.isDestroyed()) streamWin.hide();
+    }, 1550);
+  };
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', dispatch);
+  } else {
+    dispatch();
+  }
+}
+
+function fireHudToBotsStream(botIds = []) {
+  if (!botIds.length) return;
+  const hudB = hudWin && !hudWin.isDestroyed() && hudWin.isVisible()
+    ? hudWin.getBounds()
+    : computeBottomCenterHudBounds('bar');
+  const sx = hudB.x + hudB.width - 54;
+  const sy = hudB.y + hudB.height - 28;
+  const beams = [];
+  botIds.forEach((id, idx) => {
+    const bot = squad ? squad.getBot(id) : null;
+    const dst = getBotOrbCenter(id);
+    const rgb = getBotAccentRgb(bot);
+    beams.push({
+      x0: sx,
+      y0: sy,
+      x1: dst.x,
+      y1: dst.y,
+      colorFrom: '224, 242, 254',
+      colorTo: rgb,
+      durationMs: 660 + idx * 60,
+      delayMs: idx * 75,
+      arcSign: idx % 2 === 0 ? -1 : 1,
+    });
+    setTimeout(() => sendBotState(id, 'thinking', { durationMs: 0, burst: true }), 540 + idx * 75);
+  });
+  fireStarlightStreams(beams);
+}
+
+function fireBotToBotStream(fromId, toId) {
+  const fromBot = squad ? squad.getBot(fromId) : null;
+  const toBot = squad ? squad.getBot(toId) : null;
+  const src = getBotOrbCenter(fromId);
+  const dst = getBotOrbCenter(toId);
+  if (Math.hypot(dst.x - src.x, dst.y - src.y) < 30) return;
+  fireStarlightStreams([
+    {
+      x0: src.x,
+      y0: src.y,
+      x1: dst.x,
+      y1: dst.y,
+      colorFrom: getBotAccentRgb(fromBot),
+      colorTo: getBotAccentRgb(toBot),
+      durationMs: 680,
+      arcSign: src.y >= dst.y ? -1 : 1,
+    },
+  ]);
+}
+
+function ensureToastWin2() {
+  if (toastWin2 && !toastWin2.isDestroyed()) return toastWin2;
+  toastWin2 = new BrowserWindow({
+    title: '',
+    x: Math.round(orbPos.x - TOAST_W),
+    y: Math.round(orbPos.y - TOAST_H - 180),
+    width: TOAST_W,
+    height: TOAST_H,
+    transparent: true,
+    frame: false,
+    thickFrame: false,
+    roundedCorners: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    focusable: false,
+    show: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  toastWin2.setTitle('');
+  toastWin2.setAlwaysOnTop(true, 'screen-saver');
+  toastWin2.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  toastWin2.loadFile(path.join(__dirname, 'toast.html'));
+  toastWin2.webContents.on('did-finish-load', () => {
+    hardenWindowsNative([toastWin2]);
+    toastWin2.webContents.send('toast:config', { ...loadConfig(), lang: getCurrentLang() });
+  });
+  return toastWin2;
+}
+
+function hideSecondaryToast() {
+  clearTimeout(toast2HideTimer);
+  isToast2Visible = false;
+  if (toastWin2 && !toastWin2.isDestroyed()) toastWin2.hide();
+}
+
+function showSecondaryToast({ text, state = 'wink', badge = 'CLAUDE', anchorBotId = null, compact = true, isAnswer = false, durationMs = 11000 }) {
+  if (isInGame && !isAnswer) return;
+  const w2 = ensureToastWin2();
+  const refCenter = getBotOrbCenter(anchorBotId);
+  const pos = computeSpeechBubblePos(TOAST_W, TOAST_H, refCenter);
+  // Avoid overlapping toastWin #1 vertically if both visible
+  if (isToastVisible && toastWin && !toastWin.isDestroyed() && toastWin.isVisible()) {
+    const b1 = toastWin.getBounds();
+    if (Math.abs(pos.y - b1.y) < 118 && Math.abs(pos.x - b1.x) < 260) {
+      const disp = screen.getDisplayNearestPoint({ x: Math.round(refCenter.x), y: Math.round(refCenter.y) }) || screen.getPrimaryDisplay();
+      const wa = disp.workArea;
+      const above = b1.y - 134;
+      const below = b1.y + 134;
+      pos.y = above >= wa.y + 12 ? above : clamp(below, wa.y + 12, wa.y + wa.height - TOAST_H - 12);
+    }
+  }
+  w2.setPosition(pos.x, pos.y, false);
+  isToast2Visible = true;
+  clearTimeout(toast2HideTimer);
+
+  const push = () => {
+    if (!w2 || w2.isDestroyed()) return;
+    w2.webContents.send('toast:show', {
+      text,
+      state,
+      badge,
+      tailSide: pos.tailSide,
+      proactive: !isAnswer,
+      compact,
+      isAnswer,
+      lang: getCurrentLang(),
+      streaming: false,
+      speakNow: false,
+      light: lastOrbLightSurface,
+    });
+    w2.showInactive();
+    startToastClickAwayWatcher();
+    reassertTopmostWindows();
+  };
+  if (w2.webContents.isLoading()) w2.webContents.once('did-finish-load', push);
+  else push();
+
+  if (durationMs > 0) {
+    toast2HideTimer = setTimeout(() => hideSecondaryToast(), durationMs);
+  }
+}
+
+let lastBanterRelayAt = 0;
+function playBanterRelay(botA, botB, banter, { force = false } = {}) {
+  if (!botA || !botB || !banter || isInGame) return;
+  const now = Date.now();
+  if (!force && now - lastBanterRelayAt < 7500) return;
+  lastBanterRelayAt = now;
+
+  sendBotState(botA.id, banter.aShape || 'wink', { durationMs: 6500, burst: true });
+  sendBotSfx(botA.id, 'summon');
+  showWhisperToast({
+    text: banter.a,
+    state: banter.aShape || 'wink',
+    badge: botA.name.toUpperCase(),
+    anchorBotId: botA.id,
+    proactiveFlag: true,
+    compact: true,
+    allowOverBar: true,
+    durationMs: 9500,
+    approachCursor: false,
+  });
+
+  setTimeout(() => {
+    if (isInGame) return;
+    fireBotToBotStream(botA.id, botB.id);
+    setTimeout(() => {
+      if (isInGame) return;
+      sendBotState(botB.id, banter.bShape || 'smirk', { durationMs: 6500, burst: true });
+      sendBotSfx(botB.id, 'bounce');
+      showSecondaryToast({
+        text: banter.b,
+        state: banter.bShape || 'smirk',
+        badge: botB.name.toUpperCase(),
+        anchorBotId: botB.id,
+        compact: true,
+        isAnswer: false,
+        durationMs: 9000,
+      });
+    }, 520);
+  }, 1350);
 }
 
 function hydrateMediaItems(images = []) {
@@ -2033,7 +2458,7 @@ function startToastClickAwayWatcher() {
   prevMouseMask = 0;
   let busyPoll = false;
   toastClickWatcher = setInterval(async () => {
-    if (!isToastVisible || !toastWin || toastWin.isDestroyed()) {
+    if ((!isToastVisible && !isToast2Visible) || !toastWin || toastWin.isDestroyed()) {
       stopToastClickAwayWatcher();
       return;
     }
@@ -2043,11 +2468,17 @@ function startToastClickAwayWatcher() {
       const mask = await winDaemon.getMouseButtons();
       if (mask !== 0 && prevMouseMask === 0) {
         const pt = screen.getCursorScreenPoint();
-        const hitToast = isPointInsideWin(toastWin, pt, 4);
-        const hitOrb = isPointInsideWin(orbWin, pt, 4);
+        const hitToast = isPointInsideWin(toastWin, pt, 4) || (isToast2Visible && isPointInsideWin(toastWin2, pt, 4));
+        let hitOrb = isPointInsideWin(orbWin, pt, 4);
+        if (!hitOrb) {
+          for (const cw of companionWins.values()) {
+            if (isPointInsideWin(cw, pt, 4)) { hitOrb = true; break; }
+          }
+        }
         const hitHud = isHudOpen && isPointInsideWin(hudWin, pt, 4);
         if (!hitToast && !hitOrb && !hitHud) {
           hideWhisperToast(false);
+          hideSecondaryToast();
         }
       }
       prevMouseMask = mask;
@@ -2094,6 +2525,7 @@ function showWhisperToast({
   allowOverBar = false,
   parkRightMiddle = false,
   dockSideEdge = false,
+  anchorBotId = null,
   durationMs = 11000,
   approachCursor = false,
 }) {
@@ -2112,20 +2544,21 @@ function showWhisperToast({
       ? Math.max(3600, Math.min(durationMs, intervalSec * 820))
       : durationMs;
 
-  let anchorRef = { x: orbPos.x, y: orbPos.y };
-  if (dockSideEdge && !isDragging) {
+  let anchorRef = anchorBotId ? getBotOrbCenter(anchorBotId) : { x: orbPos.x, y: orbPos.y };
+  const isAnchorPrimary = !anchorBotId || anchorBotId === 'pateeez-prime';
+  if (isAnchorPrimary && dockSideEdge && !isDragging) {
     anchorRef = computeSafeEdgeDockPos();
     orbTarget.x = anchorRef.x;
     orbTarget.y = anchorRef.y;
     isThrown = false;
     fastFlyUntil = Date.now() + 1400;
-  } else if (parkRightMiddle && !isDragging) {
+  } else if (isAnchorPrimary && parkRightMiddle && !isDragging) {
     anchorRef = computeRightMiddleDockPos();
     orbTarget.x = anchorRef.x;
     orbTarget.y = anchorRef.y;
     isThrown = false;
     fastFlyUntil = Date.now() + 1800;
-  } else if (approachCursor && !isDragging) {
+  } else if (isAnchorPrimary && approachCursor && !isDragging) {
     anchorRef = computeNearCursorOrbPos();
     orbTarget.x = anchorRef.x;
     orbTarget.y = anchorRef.y;
@@ -2189,6 +2622,7 @@ function showWhisperToast({
 function hideWhisperToast(glideBackToCorner = false) {
   clearTimeout(toastHideTimer);
   clearTimeout(toastRevealTimer);
+  hideSecondaryToast();
   stopToastClickAwayWatcher();
   isToastVisible = false;
   speechHoldUntil = 0;
@@ -2215,7 +2649,8 @@ function computeBottomCenterHudBounds(mode = 'bar') {
     model_ctx: HUD_H_MODEL_CTX,
     expand: HUD_H_EXPAND,
   };
-  const h = hMap[mode] || HUD_H_BAR;
+  const squadExtra = squad && squad.getActiveBots().length >= 2 ? 32 : 0;
+  const h = (hMap[mode] || HUD_H_BAR) + squadExtra;
   const targetW = mode === 'expand' ? HUD_W_EXPAND : HUD_W_BAR;
   const w = Math.min(targetW, wa.width - 32);
   const x = Math.round(wa.x + (wa.width - w) / 2);
@@ -2293,6 +2728,7 @@ function openHud(opts = {}) {
     hudWin.webContents.send('hud:opened', {
       config: loadConfig(),
       profile: prof,
+      squad: squad ? squad.snapshot() : null,
       shape: currentShape,
       mode: initMode,
       keepPane: Boolean(opts.keepPane),
@@ -2548,6 +2984,9 @@ function createWindows() {
         if (isLight !== lastOrbLightSurface && orbWin && !orbWin.isDestroyed()) {
           lastOrbLightSurface = isLight;
           orbWin.webContents.send('orb:surface', { light: isLight, luma });
+          for (const cw of companionWins.values()) {
+            if (cw && !cw.isDestroyed()) cw.webContents.send('orb:surface', { light: isLight, luma });
+          }
         }
       }).catch(() => {});
     }
@@ -2632,6 +3071,96 @@ function createWindows() {
         vy: orbVel.y,
         speed: cursorSpeed,
       });
+    }
+
+    // Multi-Bot Swarm 30Hz Physics Step (Billiard Collisions, Tag/Tease, Safe-Edge Docking & Gaze Sync)
+    if (squad && squadPhysics && squad.getActiveBots().length >= 2) {
+      const dispNow = screen.getDisplayNearestPoint({ x: Math.round(orbPos.x), y: Math.round(orbPos.y) }) || screen.getPrimaryDisplay();
+      const waNow = (dispNow && dispNow.workArea) || { x: 0, y: 0, width: 1920, height: 1040 };
+      squadPhysics.setPrimaryPosition(orbPos.x, orbPos.y, orbTarget.x, orbTarget.y, orbVel.x, orbVel.y, {
+        dragging: isDragging,
+        thrown: isThrown,
+        docked: isOrbEdgeDocked,
+        speechHoldUntil,
+      });
+      const sqEvents = squadPhysics.step({
+        now,
+        cursor: pt,
+        cursorSpeed,
+        workArea: waNow,
+        roamMode,
+        edgeDockEnabled,
+        banterEnabled: squad.state.banterEnabled,
+        isHudOpen,
+        isInGame,
+        isZenActive,
+        isBusyThinking,
+        skipPrimaryIntegration: true,
+      });
+
+      // Pull back any collision impulse applied to primary orb
+      const pBody = squadPhysics.get('pateeez-prime');
+      if (pBody && !isDragging && (Math.hypot(pBody.x - orbPos.x, pBody.y - orbPos.y) > 0.5 || Math.hypot(pBody.vx - orbVel.x, pBody.vy - orbVel.y) > 0.5)) {
+        orbPos.x = pBody.x;
+        orbPos.y = pBody.y;
+        orbVel.x = pBody.vx;
+        orbVel.y = pBody.vy;
+        if (pBody.thrown) isThrown = true;
+        setOrbPosition(orbPos.x, orbPos.y);
+      }
+
+      // Sync all active companion window positions & cursor gaze
+      for (const [cid, cw] of companionWins.entries()) {
+        if (!cw || cw.isDestroyed()) continue;
+        const cb = squadPhysics.get(cid);
+        if (!cb) continue;
+        setCompanionPosition(cid, cb.x, cb.y);
+        if (cursorSpeed > 0.5 || Math.hypot(cb.vx, cb.vy) > 0.25) {
+          cw.webContents.send('orb:cursor', {
+            dx: pt.x - cb.x,
+            dy: pt.y - cb.y,
+            vx: cb.vx,
+            vy: cb.vy,
+            speed: cursorSpeed,
+          });
+        }
+      }
+
+      // Dispatch physics/social events (Collisions, Edge-Dock, Playful Teases)
+      for (const ev of sqEvents) {
+        if (ev.type === 'dock') {
+          const cw = companionWins.get(ev.id);
+          if (cw && !cw.isDestroyed()) cw.webContents.send('orb:dock', { docked: ev.docked, side: 'right' });
+        } else if (ev.type === 'bounce') {
+          sendBotSfx(ev.id, 'bounce');
+          sendBotState(ev.id, 'shock', { durationMs: 1400, burst: true });
+        } else if (ev.type === 'collision') {
+          sendBotSfx(ev.strikerId, 'bounce');
+          sendBotSfx(ev.victimId, 'bounce');
+          fireBotToBotStream(ev.strikerId, ev.victimId);
+          sendBotState(ev.strikerId, 'laugh', { durationMs: 3200, burst: true });
+          sendBotState(ev.victimId, 'dizzy', { durationMs: 3600, burst: true });
+          const botA = squad.getBot(ev.victimId);
+          const botB = squad.getBot(ev.strikerId);
+          if (squad.state.banterEnabled && !isHudOpen && !isToastVisible && botA && botB) {
+            const prof = proactive ? proactive.loadProfile() : {};
+            const banter = squad.pickLocalBanter('collision', botA, botB, { lang: getCurrentLang(), userName: prof.userName, activeApp: cachedForegroundApp });
+            if (banter) playBanterRelay(botA, botB, banter);
+          }
+        } else if (ev.type === 'tease') {
+          const botA = squad.getBot(ev.fromId);
+          const botB = squad.getBot(ev.toId);
+          if (botA && botB) {
+            sendBotState(botA.id, 'wink', { durationMs: 3200, burst: true });
+            sendBotState(botB.id, 'peek_cursor', { durationMs: 3200, burst: false });
+            if (squad.state.banterEnabled && !isToastVisible && !isHudOpen && Math.random() < 0.72) {
+              const prof = proactive ? proactive.loadProfile() : {};
+              const banter = squad.pickLocalBanter('tease', botA, botB, { lang: getCurrentLang(), userName: prof.userName, activeApp: cachedForegroundApp });
+              if (banter) playBanterRelay(botA, botB, banter);
+            }
+          }
+        }
+      }
     }
   }, 33);
 }
@@ -2774,10 +3303,28 @@ function toggleSummon() {
 // =========================================================================
 // IPC HANDLERS (V2.1 OPEN-SOURCE FLAGSHIP SUITE)
 // =========================================================================
-ipcMain.on('orb:click', () => toggleHud());
+ipcMain.on('orb:click', (_e, botId) => {
+  const targetId = typeof botId === 'string' && botId ? botId : 'pateeez-prime';
+  if (squad && squad.getBot(targetId)) {
+    const prevTarget = squad.getActiveTargetId();
+    squad.setActiveTargetId(targetId);
+    if (isHudOpen && prevTarget !== targetId) {
+      if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.send('hud:squad-updated', squad.snapshot());
+      return;
+    }
+  }
+  toggleHud();
+});
 
 ipcMain.on('orb:drag', (_e, data) => {
   if (!data || typeof data !== 'object') return;
+  const botId = typeof data.botId === 'string' && data.botId ? data.botId : 'pateeez-prime';
+  if (botId !== 'pateeez-prime' && squadPhysics) {
+    squadPhysics.handleDrag(botId, data, virtualBounds);
+    const cb = squadPhysics.get(botId);
+    if (cb) setCompanionPosition(botId, cb.x, cb.y);
+    return;
+  }
   isDragging = Boolean(data.dragging);
   if (isDragging) {
     isThrown = false;
@@ -3028,20 +3575,54 @@ ipcMain.handle('hud:show-images-in-orb', (_e, images) => {
   return { ok };
 });
 
-ipcMain.on('orb:petted', () => {
-  if (!life || isHudOpen || isInGame || isBusyThinking || orbMediaOpen) return;
-  isSleeping = false;
-  life.onPetted();
+ipcMain.on('orb:petted', (_e, botId) => {
+  const tid = typeof botId === 'string' && botId ? botId : 'pateeez-prime';
+  if (isHudOpen || isInGame || isBusyThinking || orbMediaOpen) return;
+  if (tid === 'pateeez-prime') {
+    if (!life) return;
+    isSleeping = false;
+    life.onPetted();
+  } else {
+    sendBotState(tid, 'love', { durationMs: 3600, burst: true });
+    sendBotSfx(tid, 'bloom');
+  }
+  // Multi-Bot Pet Jealousy: closest buddy swoops in playfully demanding equal pets!
+  if (squad && squadPhysics && squad.getActiveBots().length >= 2) {
+    const disp = screen.getPrimaryDisplay();
+    const jeal = squadPhysics.triggerPetJealousy(tid, disp?.workArea);
+    if (jeal) {
+      sendBotState(jeal.jealousId, 'angry', { durationMs: 3800, burst: true });
+      if (squad.state.banterEnabled && !isToastVisible) {
+        const botA = squad.getBot(tid);
+        const botB = squad.getBot(jeal.jealousId);
+        const prof = proactive ? proactive.loadProfile() : {};
+        const banter = squad.pickLocalBanter('jealous', botA, botB, { lang: getCurrentLang(), userName: prof.userName });
+        if (banter) playBanterRelay(botA, botB, banter);
+      }
+    }
+  }
 });
 
-ipcMain.on('orb:startled', () => {
-  if (!life || isHudOpen || isInGame || isBusyThinking || orbMediaOpen) return;
+ipcMain.on('orb:startled', (_e, botId) => {
+  const tid = typeof botId === 'string' && botId ? botId : 'pateeez-prime';
+  if (isHudOpen || isInGame || isBusyThinking || orbMediaOpen) return;
+  if (tid !== 'pateeez-prime') {
+    sendBotState(tid, 'shock', { durationMs: 1900, burst: true });
+    return;
+  }
+  if (!life) return;
   isSleeping = false;
   life.onStartled();
 });
 
-ipcMain.on('orb:cursor-annoyed', () => {
-  if (!life || isInGame || isBusyThinking || orbMediaOpen) return;
+ipcMain.on('orb:cursor-annoyed', (_e, botId) => {
+  const tid = typeof botId === 'string' && botId ? botId : 'pateeez-prime';
+  if (isInGame || isBusyThinking || orbMediaOpen) return;
+  if (tid !== 'pateeez-prime') {
+    sendBotState(tid, 'angry', { durationMs: 3200, burst: true });
+    return;
+  }
+  if (!life) return;
   isSleeping = false;
   life.onCursorAnnoyed();
   if (!isHudOpen && !isZenActive && !isToastVisible) {
@@ -3071,7 +3652,23 @@ ipcMain.on('orb:cursor-annoyed', () => {
   }
 });
 
-ipcMain.on('orb:shaken', () => {
+ipcMain.on('orb:shaken', (_e, botId) => {
+  const tid = typeof botId === 'string' && botId ? botId : 'pateeez-prime';
+  if (tid !== 'pateeez-prime') {
+    sendBotState(tid, 'dizzy', { durationMs: 3400, burst: true });
+    const bot = squad ? squad.getBot(tid) : null;
+    if (bot && !isHudOpen) {
+      showWhisperToast({
+        text: getCurrentLang() === 'en' ? `Whoa ${bot.addressUser}, stop shaking me!` : `Ối ${bot.addressUser}, lắc nhẹ tay thôi hoa mắt ${bot.selfRef} rồi!`,
+        state: 'dizzy',
+        badge: bot.name.toUpperCase(),
+        anchorBotId: tid,
+        compact: true,
+        durationMs: 4200,
+      });
+    }
+    return;
+  }
   isSleeping = false;
   const res = life ? life.onShaken() : { angry: false, shape: 'dizzy' };
   if (!isHudOpen) {
@@ -3435,12 +4032,100 @@ ipcMain.handle('hud:session-delete', (_e, id) => {
 });
 
 // =========================================================================
-// MAIN COMMAND EXECUTION WITH REAL-TIME STREAMING (BOTH BUBBLE & CHAT HUB!)
+// PER-COMPANION AI BRAIN ROUTER & MULTI-BOT /debate CHAIN
+// =========================================================================
+async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScreen = false, bubbleReply = true, onPartial = null, debateContext = null } = {}) {
+  const lang = getCurrentLang();
+  const isEn = lang === 'en';
+  const cfg = loadConfig();
+  const prof = proactive ? proactive.loadProfile() : {};
+  const memNotes = (loadMemory().notes || []).slice(-6).map((n) => n.text);
+  const extraVaultDocs = memoryVault ? memoryVault.readExtraVaultDocs().summary : '';
+  const activeApp = await detectActiveWorkApp();
+  const validAttach = (Array.isArray(attachments) ? attachments : []).filter((p) => p && fs.existsSync(p));
+  let screenObj = null;
+  if (withScreen && !validAttach.length) {
+    sendBotState(bot.id, 'scanning', { durationMs: 0, burst: true });
+    screenObj = await captureScreenJpeg(1280, 720, false);
+  }
+  const allAttach = [...validAttach];
+  if (screenObj?.filePath) allAttach.push(screenObj.filePath);
+
+  const sysPrefix = squad.buildCompanionSystemPrompt(bot, {
+    userProfile: prof,
+    memNotes,
+    extraVaultDocs,
+    activeApp,
+    bubbleReply,
+    debateContext,
+    lang,
+  });
+
+  sendBotState(bot.id, 'thinking', { durationMs: 0, burst: true });
+  sendHudStatus(isEn ? `${bot.name} is thinking...` : `${bot.name} đang suy nghĩ...`);
+
+  let reply = '';
+  const brain = bot.brain || 'gemini_web';
+  if (brain === 'claude_web' || brain === 'chatgpt_web') {
+    if (!webSquad) throw new Error('Web Squad Bridge not ready.');
+    const res = await webSquad.sendAndWait(brain, `${sysPrefix}${promptBody}`, {
+      attachments: allAttach,
+      timeoutMs: 120000,
+      onPartial,
+    });
+    if (!res?.ok) {
+      sendBotState(bot.id, 'alert', { durationMs: 3200 });
+      return { ok: false, needLogin: Boolean(res?.needLogin), provider: brain, state: 'alert', reply: res?.error || `${bot.name} could not reply.` };
+    }
+    reply = String(res.reply || '').trim();
+  } else if (brain === 'ollama') {
+    reply = await askLocalOllamaStream({
+      baseUrl: bot.ollamaUrl || cfg.ollamaUrl || 'http://127.0.0.1:11434',
+      modelId: bot.selectedModel || bot.ollamaModel || cfg.ollamaModel || '',
+      systemPrefix: sysPrefix,
+      userText: promptBody,
+      screenObj,
+      attachments: validAttach,
+      onPartial,
+    });
+  } else if (brain === 'api') {
+    const prov = bot.apiProvider || cfg.apiProvider || 'openrouter';
+    const key = bot.apiKey || (prov === 'gemini' ? cfg.geminiApiKey : cfg.openaiApiKey) || '';
+    const model = bot.selectedModel || bot.apiModel || cfg.apiModel || (prov === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini');
+    if (prov === 'gemini') {
+      if (!key) throw new Error(isEn ? `Missing Gemini API key for ${bot.name}.` : `Chưa nhập Gemini API Key cho ${bot.name}.`);
+      reply = await askGeminiApiStream(key, sysPrefix, promptBody, screenObj, validAttach, model, onPartial);
+    } else {
+      const endpoint = resolveOpenAiEndpoint(prov, bot.apiBaseUrl || cfg.apiBaseUrl || '');
+      if (!key && !bot.apiBaseUrl) throw new Error(isEn ? `Missing API key for ${bot.name}.` : `Chưa nhập API Key cho ${bot.name}.`);
+      reply = await askOpenAiCompatStream({ endpoint, apiKey: key, modelId: model, systemPrefix: sysPrefix, userText: promptBody, screenObj, attachments: validAttach, onPartial });
+    }
+  } else {
+    if (!geminiBrowser) throw new Error('Gemini Web not ready.');
+    const res = await geminiBrowser.sendAndWait(`${sysPrefix}${promptBody}`, {
+      attachments: allAttach,
+      timeoutMs: 120000,
+      onPartial,
+    });
+    if (!res?.ok) {
+      sendBotState(bot.id, 'alert', { durationMs: 3200 });
+      return { ok: false, needLogin: Boolean(res?.needLogin), state: 'alert', reply: res?.error || 'Gemini Web error.' };
+    }
+    reply = String(res.reply || '').trim();
+  }
+
+  const endShape = bot.persona === 'jarvis' ? 'idea' : bot.persona === 'genz' ? 'laugh' : 'wink';
+  sendBotState(bot.id, endShape, { durationMs: 5500, burst: true });
+  return { ok: true, state: endShape, reply: reply || 'Done.', previewDataUrl: screenObj?.dataUrl || null, botId: bot.id, botName: bot.name };
+}
+
+// =========================================================================
+// MAIN COMMAND EXECUTION WITH REAL-TIME STREAMING (SINGLE BOT + MULTI-BOT /debate!)
 // =========================================================================
 ipcMain.handle('hud:run-command', async (_e, payload) => {
   isBusyThinking = true;
-  const userText = String(payload?.text || '').trim();
-  const displayLabel = String(payload?.displayLabel || userText).trim();
+  const rawUserText = String(payload?.text || '').trim();
+  const displayLabel = String(payload?.displayLabel || rawUserText).trim();
   const attachments = Array.isArray(payload?.attachments) ? payload.attachments : [];
   const voiceInput = Boolean(payload?.voiceInput);
   const bubbleReply = Boolean(payload?.bubbleReply);
@@ -3448,13 +4133,29 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
   const id = getIdentity(prof);
   const pLabel = getPersonaDisplayLabel(prof.persona, id.lang).toUpperCase();
 
+  // Resolve target bot from @mention, /debate, payload.targetBotId, or Squad active target
+  const mention = squad ? squad.parseMentionTarget(rawUserText) : null;
+  let targetBotId = String(payload?.targetBotId || (squad ? squad.getActiveTargetId() : 'pateeez-prime'));
+  let userText = rawUserText;
+  if (mention) {
+    targetBotId = mention.botId;
+    userText = mention.cleanText || rawUserText;
+  }
+  const activeBots = squad ? squad.getActiveBots() : [];
+  const isDebateMode = (targetBotId === 'all' || mention?.mode === 'debate') && activeBots.length >= 2;
+  const targetBot = !isDebateMode && squad ? (squad.getBot(targetBotId) || squad.getBot('pateeez-prime')) : null;
+
   hideWhisperToast(false);
   speechHoldUntil = Date.now() + 180000;
 
-  let lastStreamPush = 0;
+  // Fire Starlight Data Stream beam(s) from HUD Spotlight right into target orb(s)!
+  if (isDebateMode) {
+    fireHudToBotsStream(activeBots.slice(0, 3).map((b) => b.id));
+  } else {
+    fireHudToBotsStream([targetBot?.id || 'pateeez-prime']);
+  }
 
-  // V2.2: Express working state purely via Orb animations while answering;
-  // NEVER show speech bubble (toastWin) until the final complete answer is ready!
+  let lastStreamPush = 0;
   const handlePartial = (partialRaw) => {
     const stripped = extractAndStripAiMemory(String(partialRaw || '').replace(/\[TIMER\s*:[^\]]*\]?/gi, '')).cleanText;
     const cleanPartial = stripped.trim();
@@ -3475,6 +4176,108 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
   };
 
   try {
+    // --- MULTI-BOT GROUP /debate CHAIN (Bot #1 -> Star Stream -> Bot #2 -> Bot #3) ---
+    if (isDebateMode) {
+      const participants = activeBots.slice(0, 3);
+      const turns = [];
+      let prevTurn = null;
+      for (let i = 0; i < participants.length; i += 1) {
+        const b = participants[i];
+        if (i > 0 && prevTurn) {
+          fireBotToBotStream(participants[i - 1].id, b.id);
+          await new Promise((r) => setTimeout(r, 420));
+        }
+        let r;
+        if (b.isPrimary && i === 0) {
+          r = await executeCommand(userText, {
+            withScreen: Boolean(payload?.withScreen),
+            bubbleReply: true,
+            attachments,
+            voiceInput,
+            onPartial: (txt) => handlePartial(`**${b.name}:** ${txt}`),
+          });
+        } else {
+          r = await askCompanionBotBrain(b, userText, {
+            attachments: i === 0 ? attachments : [],
+            withScreen: i === 0 && Boolean(payload?.withScreen),
+            bubbleReply: true,
+            debateContext: prevTurn,
+            onPartial: (txt) => {
+              const joined = turns.map((t) => `**● ${t.name}:** ${t.reply}`).concat(`**● ${b.name}:** ${txt}`).join('\n\n---\n\n');
+              handlePartial(joined);
+            },
+          });
+        }
+        const ans = String(r?.reply || '').trim();
+        if (ans) {
+          turns.push({ botId: b.id, name: b.name, reply: ans, state: r?.state || 'wink' });
+          prevTurn = { prevBotName: b.name, prevReply: ans };
+          if (bubbleReply) {
+            if (i === 0) {
+              showWhisperToast({
+                text: ans,
+                state: r?.state || 'wink',
+                badge: `${b.name.toUpperCase()} · SQUAD`,
+                anchorBotId: b.id,
+                isAnswer: true,
+                speakNow: false,
+                allowOverBar: true,
+                durationMs: 36000,
+              });
+            } else {
+              showSecondaryToast({
+                text: ans,
+                state: r?.state || 'smirk',
+                badge: `${b.name.toUpperCase()} · SQUAD`,
+                anchorBotId: b.id,
+                compact: false,
+                isAnswer: true,
+                durationMs: 36000,
+              });
+            }
+          }
+        }
+      }
+      const combinedMd = turns.map((t) => `**● ${t.name}:**\n${t.reply}`).join('\n\n---\n\n') || (id.lang === 'en' ? 'No bots replied.' : 'Chưa có bot nào phản hồi.');
+      if (displayLabel && turns.length) {
+        appendTurnToActiveSession(displayLabel, combinedMd, 'spark', null, []);
+      }
+      return { ok: turns.length > 0, state: 'spark', reply: combinedMd, botName: 'SQUAD', turns };
+    }
+
+    // --- NON-PRIMARY COMPANION BOT SINGLE CHAT ---
+    if (targetBot && !targetBot.isPrimary) {
+      if (squadPhysics) {
+        const disp = screen.getPrimaryDisplay();
+        squadPhysics.huddleNearSpeaker(targetBot.id, disp?.workArea);
+      }
+      const res = await askCompanionBotBrain(targetBot, userText, {
+        attachments,
+        withScreen: Boolean(payload?.withScreen),
+        bubbleReply,
+        onPartial: handlePartial,
+      });
+      const taggedReply = res?.reply ? `**● ${targetBot.name}:** ${res.reply}` : '';
+      if (displayLabel && res?.reply) {
+        appendTurnToActiveSession(displayLabel, taggedReply, res.state || 'wink', res.previewDataUrl || null, []);
+      }
+      if (bubbleReply && res?.reply) {
+        showWhisperToast({
+          text: res.reply,
+          state: res.state || 'wink',
+          badge: `${targetBot.name.toUpperCase()}`,
+          anchorBotId: targetBot.id,
+          isAnswer: true,
+          streaming: false,
+          speakNow: Boolean(loadConfig().autoSpeak),
+          allowOverBar: true,
+          durationMs: 34000,
+        });
+      }
+      return { ...res, reply: bubbleReply ? res.reply : taggedReply, botId: targetBot.id, botName: targetBot.name };
+    }
+
+    // --- PRIMARY BOT (PATEEEZ) — 100% ORIGINAL FULL POWER ---
     const res = await executeCommand(userText, {
       withScreen: Boolean(payload?.withScreen),
       bubbleReply,
@@ -3505,6 +4308,7 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
           text: res.reply,
           state: res.state || 'smile',
           badge,
+          anchorBotId: 'pateeez-prime',
           isAnswer: true,
           streaming: false,
           speakNow: true,
@@ -3518,13 +4322,15 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
     }
     return res;
   } catch (err) {
-    if (life) life.onAiComplete('alert', { ok: false });
+    if (targetBot && !targetBot.isPrimary) sendBotState(targetBot.id, 'alert', { durationMs: 2800 });
+    else if (life) life.onAiComplete('alert', { ok: false });
     else sendOrbState('alert', { durationMs: 2800 });
     if (bubbleReply) {
       showWhisperToast({
         text: err.message || 'Error',
         state: 'alert',
-        badge: `${id.botUpper} · ${pLabel}`,
+        badge: targetBot ? targetBot.name.toUpperCase() : `${id.botUpper} · ${pLabel}`,
+        anchorBotId: targetBot?.id || 'pateeez-prime',
         isAnswer: true,
         allowOverBar: true,
         parkRightMiddle: false,
@@ -3818,6 +4624,12 @@ async function handleGameMonitorTick(fg) {
         orbWin.webContents.send('orb:pause', { paused: true });
         orbWin.hide();
       }
+      for (const cw of companionWins.values()) {
+        if (cw && !cw.isDestroyed()) {
+          cw.webContents.send('orb:pause', { paused: true });
+          cw.hide();
+        }
+      }
     }
 
     if (!activeGameSession || activeGameSession.proc !== gInfo.proc) {
@@ -3871,6 +4683,12 @@ async function handleGameMonitorTick(fg) {
       setOrbPosition(orbPos.x, orbPos.y);
       orbWin.webContents.send('orb:pause', { paused: false });
       orbWin.showInactive();
+    }
+    for (const cw of companionWins.values()) {
+      if (cw && !cw.isDestroyed()) {
+        cw.webContents.send('orb:pause', { paused: false });
+        cw.showInactive();
+      }
     }
 
     const finishedSess = activeGameSession;
@@ -4038,10 +4856,164 @@ ipcMain.on('hud:resize-mode', (_e, mode) => {
   applyHudBounds(mode);
 });
 
-ipcMain.handle('hud:list-models', async (_e, force) => {
+// =========================================================================
+// SQUAD IPC HANDLERS & STARLIGHT STREAM LIFECYCLE
+// =========================================================================
+ipcMain.on('stream:idle', () => {
+  clearTimeout(streamHideTimer);
+  if (streamWin && !streamWin.isDestroyed()) streamWin.hide();
+});
+
+ipcMain.handle('squad:get', () => (squad ? squad.snapshot() : null));
+
+ipcMain.handle('squad:set-active', (_e, botId) => {
+  if (!squad) return null;
+  squad.setActiveTargetId(String(botId || 'pateeez-prime'));
+  const snap = squad.snapshot();
+  if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.send('hud:squad-updated', snap);
+  return snap;
+});
+
+ipcMain.handle('squad:save-bot', (_e, rawBot) => {
+  if (!squad) return { ok: false };
+  const res = squad.upsertBot(rawBot || {});
+  if (res.ok && res.bot?.isPrimary && proactive) {
+    proactive.profile.botName = res.bot.name;
+    proactive.profile.selfRef = res.bot.selfRef;
+    proactive.profile.addressUser = res.bot.addressUser;
+    proactive.profile.persona = res.bot.persona;
+    proactive.profile.customPersonaNote = res.bot.customPersonaNote;
+    proactive.saveProfile();
+    const cfg = loadConfig();
+    writeJsonSafe(CONFIG_PATH, { ...cfg, palette: res.bot.palette, customColor: res.bot.customColor, orbSkin: res.bot.orbSkin, avatarForm: res.bot.avatarForm });
+  }
+  syncSquadWindows();
+  return { ...res, squad: squad.snapshot() };
+});
+
+ipcMain.handle('squad:toggle-bot', (_e, payload) => {
+  if (!squad) return { ok: false };
+  const res = squad.toggleBot(payload?.id, typeof payload?.enabled === 'boolean' ? payload.enabled : null);
+  syncSquadWindows();
+  if (res.ok && res.bot?.enabled && !res.bot.isPrimary) {
+    setTimeout(() => fireBotToBotStream('pateeez-prime', res.bot.id), 320);
+  }
+  return { ...res, squad: squad.snapshot() };
+});
+
+ipcMain.handle('squad:delete-bot', (_e, id) => {
+  if (!squad) return { ok: false };
+  const res = squad.deleteBot(id);
+  syncSquadWindows();
+  return { ...res, squad: squad.snapshot() };
+});
+
+ipcMain.handle('squad:set-options', (_e, opts) => {
+  if (!squad) return null;
+  const snap = squad.setOptions(opts || {});
+  if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.send('hud:squad-updated', snap);
+  return snap;
+});
+
+ipcMain.handle('squad:login-web', async (_e, provider) => {
+  const prov = String(provider || 'gemini_web');
+  isPinnedForLogin = true;
+  const disp = screen.getPrimaryDisplay().workArea;
+  const bounds = {
+    x: Math.round(disp.x + (disp.width - Math.min(980, disp.width - 120)) / 2),
+    y: Math.round(disp.y + (disp.height - Math.min(720, disp.height - 100)) / 2),
+    w: Math.min(980, disp.width - 120),
+    h: Math.min(720, disp.height - 100),
+  };
+  if (prov === 'gemini_web' && geminiBrowser) {
+    const st = await geminiBrowser.launch({ visible: true, bounds }).catch((e) => ({ error: e.message }));
+    return { ok: !st?.error, status: st };
+  }
+  if (webSquad && webSquad.isSupported(prov)) {
+    return await webSquad.openLogin(prov, bounds);
+  }
+  return { ok: false, error: 'Unsupported provider.' };
+});
+
+ipcMain.handle('squad:demo', (_e, action) => {
+  if (!squad || !squadPhysics) return { ok: false };
+  const active = squad.getActiveBots();
+  const disp = screen.getPrimaryDisplay();
+  const wa = disp?.workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+  if (action === 'dock') {
+    squadPhysics.forceEdgeFormation(wa);
+    setOrbEdgeDocked(true);
+    for (const cw of companionWins.values()) {
+      if (cw && !cw.isDestroyed()) cw.webContents.send('orb:dock', { docked: true, side: 'right' });
+    }
+    return { ok: true };
+  }
+  if (action === 'stream') {
+    fireHudToBotsStream(active.map((b) => b.id));
+    return { ok: true };
+  }
+  if (active.length < 2) return { ok: false, error: 'Need at least 2 active bots.' };
+  if (action === 'collision') {
+    closeHud();
+    const hit = squadPhysics.triggerDemoCollision(wa);
+    if (hit) {
+      const pBody = squadPhysics.get('pateeez-prime');
+      if (pBody) {
+        orbPos.x = pBody.x; orbPos.y = pBody.y;
+        orbVel.x = pBody.vx; orbVel.y = pBody.vy;
+        isThrown = true;
+        setOrbPosition(orbPos.x, orbPos.y);
+      }
+    }
+    return { ok: true };
+  }
+  if (action === 'banter') {
+    closeHud();
+    const prof = proactive ? proactive.loadProfile() : {};
+    const banter = squad.pickLocalBanter('tease', active[0], active[1], { lang: getCurrentLang(), userName: prof.userName, activeApp: cachedForegroundApp });
+    if (banter) playBanterRelay(active[0], active[1], banter, { force: true });
+    return { ok: true };
+  }
+  return { ok: false };
+});
+
+ipcMain.handle('hud:list-models', async (_e, arg) => {
+  const force = typeof arg === 'object' ? Boolean(arg?.force) : Boolean(arg);
+  const reqBotId = typeof arg === 'object' && arg?.botId ? String(arg.botId) : (squad ? squad.getActiveTargetId() : 'pateeez-prime');
+  const activeBot = squad && reqBotId !== 'all' ? squad.getBot(reqBotId) : null;
   const cfg = loadConfig();
-  const mode = getEffectiveBrainMode(cfg);
   const isEn = getCurrentLang() === 'en';
+
+  // Non-primary companion bot -> read real models from THAT bot's specific brain!
+  if (activeBot && !activeBot.isPrimary) {
+    if (activeBot.brain === 'claude_web' || activeBot.brain === 'chatgpt_web') {
+      if (!webSquad) return { ok: false, mode: activeBot.brain, models: [], currentModel: '', hasEffort: false };
+      return await webSquad.listModels(activeBot.brain, { force });
+    }
+    if (activeBot.brain === 'ollama') {
+      const loc = await listLocalModels(activeBot.ollamaUrl || cfg.ollamaUrl || 'http://127.0.0.1:11434');
+      const cur = activeBot.selectedModel || activeBot.ollamaModel || loc.models[0]?.name || '';
+      return { ok: loc.ok, mode: 'ollama', currentModel: cur, hasEffort: false, models: loc.models.map((m) => ({ ...m, selected: m.name === cur })) };
+    }
+    if (activeBot.brain === 'api') {
+      const prov = activeBot.apiProvider || 'openrouter';
+      const cur = activeBot.selectedModel || activeBot.apiModel || 'gpt-4o-mini';
+      const presets = prov === 'openrouter'
+        ? [
+            { name: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', desc: 'OpenRouter · Deep & witty' },
+            { name: 'openai/gpt-4o-mini', label: 'GPT-4o Mini', desc: 'OpenRouter · Fast' },
+            { name: 'deepseek/deepseek-chat', label: 'DeepSeek V3', desc: 'OpenRouter · Coding' },
+          ]
+        : [
+            { name: 'gpt-4o-mini', label: 'GPT-4o Mini', desc: 'Fast API' },
+            { name: 'gpt-4o', label: 'GPT-4o', desc: 'Flagship API' },
+          ];
+      if (cur && !presets.some((p) => p.name === cur)) presets.unshift({ name: cur, label: cur, desc: 'Custom Model' });
+      return { ok: true, mode: 'api', currentModel: cur, hasEffort: false, models: presets.map((m) => ({ ...m, selected: m.name === cur })) };
+    }
+  }
+
+  const mode = getEffectiveBrainMode(cfg);
 
   if (mode === 'ollama') {
     const loc = await listLocalModels(cfg.ollamaUrl || 'http://127.0.0.1:11434');
@@ -4106,10 +5078,26 @@ ipcMain.handle('hud:list-models', async (_e, force) => {
 
 ipcMain.handle('hud:select-model', async (_e, payload) => {
   const cfg = loadConfig();
-  const mode = getEffectiveBrainMode(cfg);
+  const reqBotId = payload?.botId || (squad ? squad.getActiveTargetId() : 'pateeez-prime');
+  const activeBot = squad && reqBotId !== 'all' ? squad.getBot(reqBotId) : null;
   const name = String(payload?.name || '').trim();
   const effort = payload?.effort || null;
 
+  if (activeBot && !activeBot.isPrimary) {
+    if (activeBot.brain === 'claude_web' || activeBot.brain === 'chatgpt_web') {
+      const res = webSquad ? await webSquad.selectModel(activeBot.brain, name) : { ok: false };
+      if (res?.ok) {
+        squad.upsertBot({ id: activeBot.id, selectedModel: name });
+        sendBotState(activeBot.id, 'spark', { durationMs: 1400, burst: true });
+      }
+      return res;
+    }
+    squad.upsertBot({ id: activeBot.id, selectedModel: name, ...(activeBot.brain === 'ollama' ? { ollamaModel: name } : { apiModel: name }) });
+    sendBotState(activeBot.id, 'spark', { durationMs: 1400, burst: true });
+    return { ok: true, mode: activeBot.brain, currentModel: name };
+  }
+
+  const mode = getEffectiveBrainMode(cfg);
   if (mode === 'ollama') {
     const next = { ...cfg, ollamaModel: name };
     writeJsonSafe(CONFIG_PATH, next);
@@ -4188,8 +5176,36 @@ ipcMain.handle('hud:gemini-new', async () => {
   }
 });
 
-ipcMain.handle('hud:get-status', async () => {
+ipcMain.handle('hud:get-status', async (_e, botIdArg) => {
   const cfg = loadConfig();
+  const reqBotId = typeof botIdArg === 'string' && botIdArg ? botIdArg : (squad ? squad.getActiveTargetId() : 'pateeez-prime');
+  const activeBot = squad && reqBotId !== 'all' ? squad.getBot(reqBotId) : null;
+
+  if (reqBotId === 'all' && squad) {
+    const n = squad.getActiveBots().length;
+    return { ready: n >= 2, mode: 'squad', currentModel: `Squad (${n})`, browser: { running: true, ready: true } };
+  }
+  if (activeBot && !activeBot.isPrimary) {
+    if (activeBot.brain === 'claude_web' || activeBot.brain === 'chatgpt_web') {
+      const st = webSquad ? await webSquad.status(activeBot.brain).catch(() => ({ ready: false })) : { ready: false };
+      return {
+        ready: Boolean(st.ready),
+        mode: activeBot.brain,
+        currentModel: activeBot.selectedModel || st.detectedModel || (activeBot.brain === 'claude_web' ? 'Claude' : 'ChatGPT'),
+        browser: st,
+      };
+    }
+    if (activeBot.brain === 'ollama') {
+      const loc = await listLocalModels(activeBot.ollamaUrl || cfg.ollamaUrl || 'http://127.0.0.1:11434');
+      return { ready: loc.ok && loc.models.length > 0, mode: 'ollama', currentModel: activeBot.selectedModel || activeBot.ollamaModel || loc.models[0]?.name || 'Ollama' };
+    }
+    if (activeBot.brain === 'api') {
+      const prov = activeBot.apiProvider || 'openrouter';
+      const key = activeBot.apiKey || (prov === 'gemini' ? cfg.geminiApiKey : cfg.openaiApiKey) || '';
+      return { ready: Boolean(key || activeBot.apiBaseUrl), mode: 'api', provider: prov, currentModel: activeBot.selectedModel || activeBot.apiModel || 'API' };
+    }
+  }
+
   const mode = getEffectiveBrainMode(cfg);
   if (mode === 'ollama') {
     const loc = await listLocalModels(cfg.ollamaUrl || 'http://127.0.0.1:11434');
@@ -4251,6 +5267,13 @@ ipcMain.handle('hud:save-config', (_e, partial) => {
   if (toastWin && !toastWin.isDestroyed()) {
     toastWin.webContents.send('toast:config', { ...next, lang: getCurrentLang() });
   }
+  if (toastWin2 && !toastWin2.isDestroyed()) {
+    toastWin2.webContents.send('toast:config', { ...next, lang: getCurrentLang() });
+  }
+  if (squad) {
+    squad.syncPrimaryFromMain(proactive ? proactive.loadProfile() : {}, next);
+    for (const b of squad.getActiveBots()) pushBotConfigToWin(b);
+  }
   return { ok: true, config: next };
 });
 
@@ -4283,7 +5306,13 @@ ipcMain.handle('hud:save-profile', (_e, updates) => {
   proactive.saveProfile();
   const cfgLatest = { ...loadConfig(), lang: latest.lang };
   if (toastWin && !toastWin.isDestroyed()) toastWin.webContents.send('toast:config', cfgLatest);
+  if (toastWin2 && !toastWin2.isDestroyed()) toastWin2.webContents.send('toast:config', cfgLatest);
   if (orbWin && !orbWin.isDestroyed()) orbWin.webContents.send('orb:config', cfgLatest);
+  if (squad) {
+    squad.syncPrimaryFromMain(latest, cfgLatest);
+    for (const b of squad.getActiveBots()) pushBotConfigToWin(b);
+    if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.send('hud:squad-updated', squad.snapshot());
+  }
   refreshTrayIdentity();
   return { ok: true, profile: latest };
 });
@@ -4322,8 +5351,10 @@ app.whenReady().then(async () => {
   try {
     const mod = await import(pathToFileURL(path.join(__dirname, 'gemini_browser.mjs')).href);
     geminiBrowser = new mod.GeminiBrowser(GEMINI_PROFILE_DIR, GEMINI_CDP_PORT);
+    const sqMod = await import(pathToFileURL(path.join(__dirname, 'web_squad_bridge.mjs')).href);
+    webSquad = new sqMod.WebSquadBridge(geminiBrowser);
   } catch (err) {
-    console.error('GeminiBrowser load error:', err);
+    console.error('GeminiBrowser/WebSquad load error:', err);
   }
 
   session.defaultSession.setDisplayMediaRequestHandler(async (_req, callback) => {
@@ -4403,6 +5434,14 @@ app.whenReady().then(async () => {
   createWindows();
   createTray();
 
+  squadPhysics = new SquadPhysics();
+  squad = new SquadManager(COMPANIONS_PATH, {
+    getPrimaryProfile: () => (proactive ? proactive.loadProfile() : {}),
+    getMainConfig: () => loadConfig(),
+  });
+  squad.syncPrimaryFromMain(proactive ? proactive.loadProfile() : {}, cfg);
+  syncSquadWindows();
+
   timerManager = new TimerManager({
     onTick: (st) => {
       if (orbWin && !orbWin.isDestroyed()) {
@@ -4478,6 +5517,9 @@ app.whenReady().then(async () => {
         if (shouldZen !== isZenActive) {
           isZenActive = shouldZen;
           orbWin.webContents.send('orb:zen', { zen: isZenActive });
+          for (const cw of companionWins.values()) {
+            if (cw && !cw.isDestroyed()) cw.webContents.send('orb:zen', { zen: isZenActive });
+          }
         }
       }
     }

@@ -1,10 +1,16 @@
 /* PATEEEZ V1 Visual Ultra — WebGL2 "Astra 2.0" 1,680-Star Engine + Unified Astra/EVE Faces + Edge Crescent + Media 3D Parallax */
 (() => {
+  const urlParams = new URLSearchParams(window.location.search || '');
+  const BOT_ID = urlParams.get('botId') || 'pateeez-prime';
+  const IS_LITE = urlParams.get('lite') === '1';
+
   const stage = document.getElementById('orb-stage');
   const glCanvas = document.getElementById('orb-gl');
   const canvas = document.getElementById('orb-canvas');
   const ctx = canvas.getContext('2d');
-  const glRenderer = glCanvas && window.AstraGLRenderer ? new window.AstraGLRenderer(glCanvas, 1720, 900) : null;
+  const glRenderer = glCanvas && window.AstraGLRenderer ? new window.AstraGLRenderer(glCanvas, IS_LITE ? 760 : 1720, IS_LITE ? 480 : 900) : null;
+  const botNameTag = document.getElementById('bot-name-tag');
+  const botNameTxt = document.getElementById('bot-name-txt');
   const bloomFlash = document.getElementById('bloom-flash');
   const mediaSphere = document.getElementById('media-sphere');
   const mediaImg = document.getElementById('media-img');
@@ -23,8 +29,11 @@
   let CX = W / 2;
   let CY = H / 2;
   const N = 240;
-  const DUST_N = 480;
+  const DUST_N = IS_LITE ? 120 : 480;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  let botDisplayName = '';
+  let showHoverTag = IS_LITE;
+  let hoverTagTimer = null;
 
   let mediaMode = false;
   let mediaImages = [];
@@ -2054,7 +2063,7 @@
     if (orbPaused) return;
     requestAnimationFrame(tick);
 
-    // Smart 3-Tier Frame Pacing: 60fps interactive -> 30fps calm breathing (after 6s) -> 18fps deep Eco/docked (after 24s)
+    // Smart 3-Tier Frame Pacing: 60fps interactive -> 30fps calm breathing -> 18fps deep Eco (Lite companion caps at 30fps/16fps!)
     const isCalmBase =
       currentShape === 'sphere' &&
       !dragging &&
@@ -2064,7 +2073,11 @@
       audioTarget < 0.02 &&
       morphSwirl < 0.02 &&
       Math.abs(dockMix - dockTarget) < 0.02;
-    if (isCalmBase) {
+    if (IS_LITE) {
+      const idleAge = now - lastWakeTs;
+      const minInt = dockMix > 0.88 || (isCalmBase && idleAge > 16000) ? 62 : 33;
+      if (now - lastRenderTs < minInt) return;
+    } else if (isCalmBase) {
       const idleAge = now - lastWakeTs;
       const minInterval = dockMix > 0.88 || idleAge > 24000 ? 55 : idleAge > 6000 ? 33 : 0;
       if (minInterval > 0 && now - lastRenderTs < minInterval) return;
@@ -2093,7 +2106,7 @@
         if (peekMaxHoldMs >= 320 && wallNow - lastPeekAnnoyNotify > 14000) {
           lastPeekAnnoyNotify = wallNow;
           peekMaxHoldMs = 0;
-          if (window.pateeez.orbCursorAnnoyed) window.pateeez.orbCursorAnnoyed();
+          if (window.pateeez.orbCursorAnnoyed) window.pateeez.orbCursorAnnoyed(BOT_ID);
         }
       } else {
         peekMaxHoldMs = Math.max(0, peekMaxHoldMs - 24);
@@ -2741,7 +2754,7 @@
           next.b > 0.55 &&
           Math.abs(d.z - next.z) < 15 &&
           Math.hypot(next.sx - d.sx, next.sy - d.sy) < 26;
-        const subCount = dockMix > 0.7 ? 2 : 4;
+        const subCount = IS_LITE ? 1 : dockMix > 0.7 ? 2 : 4;
         for (let s = 1; s <= subCount; s++) {
           const u = s / (subCount + 1);
           let bx, by;
@@ -3003,6 +3016,14 @@
   // =========================================================================
   // POINTER, PETTING (VUỐT VE), STARTLE & THROW-INERTIA PHYSICS
   // =========================================================================
+  stage.addEventListener('mouseenter', () => {
+    if (showHoverTag && botDisplayName && botNameTag && !mediaMode) {
+      botNameTxt.textContent = botDisplayName;
+      botNameTag.classList.add('show');
+      clearTimeout(hoverTagTimer);
+      hoverTagTimer = setTimeout(() => botNameTag.classList.remove('show'), 1800);
+    }
+  });
   stage.addEventListener('mousemove', (e) => {
     wakeEco();
     const r = stage.getBoundingClientRect();
@@ -3020,14 +3041,14 @@
         if (step > 44 && distCenter < 96 && currentShape !== 'peek_cursor' && now - lastStartleNotify > 6500) {
           lastStartleNotify = now;
           petTravel = 0;
-          if (window.pateeez.orbStartled) window.pateeez.orbStartled();
+          if (window.pateeez.orbStartled) window.pateeez.orbStartled(BOT_ID);
         } else if (distCenter < 118 && step >= 1.5 && step <= 26) {
           petTravel += step;
           if (petTravel >= 245 && now - lastPetNotify > 4800) {
             lastPetNotify = now;
             petTravel = 0;
             scatterBurst = 0.35;
-            if (window.pateeez.orbPetted) window.pateeez.orbPetted();
+            if (window.pateeez.orbPetted) window.pateeez.orbPetted(BOT_ID);
           }
         }
       } else {
@@ -3039,6 +3060,8 @@
   stage.addEventListener('mouseleave', () => {
     pointer.active = false;
     petTravel = 0;
+    clearTimeout(hoverTagTimer);
+    if (botNameTag) botNameTag.classList.remove('show');
   });
 
   stage.addEventListener('mousedown', (e) => {
@@ -3050,7 +3073,7 @@
     dragStart = { sx: e.screenX, sy: e.screenY, moved: false };
     lastDragPt = { sx: e.screenX, sy: e.screenY, vx: 0, vy: 0, ts: performance.now() };
     throwVel = { vx: 0, vy: 0 };
-    window.pateeez.orbDrag({ dragging: true });
+    window.pateeez.orbDrag({ botId: BOT_ID, dragging: true });
   });
 
   window.addEventListener('mousemove', (e) => {
@@ -3073,11 +3096,11 @@
       if (shakeEnergy > 140 && now - lastShakeNotify > 8000) {
         lastShakeNotify = now;
         shakeEnergy = 0;
-        if (window.pateeez.orbShaken) window.pateeez.orbShaken();
+        if (window.pateeez.orbShaken) window.pateeez.orbShaken(BOT_ID);
       }
     }
     lastDragPt = { sx: e.screenX, sy: e.screenY, vx, vy, ts: nowTs };
-    window.pateeez.orbDrag({ dragging: true, screenX: e.screenX, screenY: e.screenY });
+    window.pateeez.orbDrag({ botId: BOT_ID, dragging: true, screenX: e.screenX, screenY: e.screenY, vx: throwVel.vx, vy: throwVel.vy });
   });
 
   window.addEventListener('mouseup', () => {
@@ -3086,10 +3109,10 @@
     const age = performance.now() - lastDragPt.ts;
     const flickVx = age < 90 && Number.isFinite(throwVel.vx) ? clamp(throwVel.vx, -38, 38) : 0;
     const flickVy = age < 90 && Number.isFinite(throwVel.vy) ? clamp(throwVel.vy, -38, 38) : 0;
-    window.pateeez.orbDrag({ dragging: false, vx: flickVx, vy: flickVy });
+    window.pateeez.orbDrag({ botId: BOT_ID, dragging: false, vx: flickVx, vy: flickVy });
     if (!dragStart.moved && !mediaMode) {
       playSfx('summon');
-      window.pateeez.orbClick();
+      window.pateeez.orbClick(BOT_ID);
     }
   });
 
@@ -3250,7 +3273,9 @@
     syncOrbAccentVars(paletteKey, cfg.customColor);
     if (cfg.avatarForm) avatarForm = cfg.avatarForm;
     if (typeof cfg.sfxEnabled === 'boolean') sfxEnabled = cfg.sfxEnabled;
-    if (typeof cfg.orbScale === 'number') orbScale = clamp(cfg.orbScale, 0.72, 1.25);
+    if (typeof cfg.orbScale === 'number') orbScale = clamp(cfg.orbScale, 0.68, 1.25);
     if (typeof cfg.scatterStrength === 'number') scatterStrength = clamp(cfg.scatterStrength, 0.4, 1.8);
+    if (typeof cfg.botDisplayName === 'string') botDisplayName = cfg.botDisplayName;
+    if (typeof cfg.showHoverTag === 'boolean') showHoverTag = cfg.showHoverTag;
   });
 })();

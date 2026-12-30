@@ -399,6 +399,7 @@ export class GeminiBrowser {
     this._ambientPageId = null;
     this._ambientModel = "";
     this._ambientTurns = 0;
+    this.preserveSquadTabs = true;
     this.win = new WinHelper();
   }
 
@@ -622,6 +623,7 @@ export class GeminiBrowser {
   }
 
   async closeNonGeminiTabs() {
+    if (this.preserveSquadTabs) return;
     if (!(await this.cdpAlive())) return;
     const pages = await this.listPages().catch(() => []);
     const extras = pages.filter((p) => /chatgpt\.com|chat\.openai\.com/i.test(p.url || ""));
