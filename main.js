@@ -174,6 +174,12 @@ let lastHudResizeAt = 0;
 let isToastVisible = false;
 let isZenActive = false;
 let manualZenOverride = false;
+let edgeDockEnabled = true;
+let isOrbEdgeDocked = false;
+let lastOrbInteractAt = Date.now();
+let lastOrbLumaProbeAt = 0;
+let lastOrbLumaPos = { x: -999, y: -999 };
+let lastOrbLightSurface = false;
 let cachedForegroundApp = '';
 let ttsPulseTimer = null;
 let roamMode = 'smart';
@@ -477,6 +483,8 @@ function loadConfig() {
     palette: 'ice',
     customColor: '#7dd3fc',
     avatarForm: 'astra',
+    orbSkin: 'astra',
+    edgeDockEnabled: true,
     sfxEnabled: true,
     autoSpeak: false,
     zenFullscreen: true,
@@ -2153,9 +2161,9 @@ function showWhisperToast({
   };
   sendPayload(false);
   if (winDaemon) {
-    winDaemon.sampleRectLuma(pos.x + 24, pos.y + 40, TOAST_W - 48, TOAST_H - 80).then((luma) => {
+    captureDipBackdrop({ x: pos.x, y: pos.y, width: TOAST_W, height: TOAST_H }, 220).then((res) => {
       if (toastWin && !toastWin.isDestroyed()) {
-        toastWin.webContents.send('toast:surface', { light: luma >= 145 });
+        toastWin.webContents.send('toast:surface', { light: res.luma >= 145, backdrop: res.dataUrl });
       }
     }).catch(() => {});
   }
@@ -2224,9 +2232,52 @@ function applyHudBounds(mode = currentHudMode) {
   hudWin.setBounds(b, false);
 }
 
+function captureDipBackdrop(dipRect, maxW = 240) {
+  if (!winDaemon) return Promise.resolve({ luma: 30, dataUrl: '' });
+  try {
+    const clean = {
+      x: Math.round(dipRect.x || 0),
+      y: Math.round(dipRect.y || 0),
+      width: Math.max(16, Math.round(dipRect.width || 64)),
+      height: Math.max(16, Math.round(dipRect.height || 64)),
+    };
+    const phys = typeof screen.dipToScreenRect === 'function' ? screen.dipToScreenRect(null, clean) : clean;
+    return winDaemon.captureBackdrop(phys.x, phys.y, phys.width, phys.height, maxW);
+  } catch (_) {
+    return Promise.resolve({ luma: 30, dataUrl: '' });
+  }
+}
+
+function sampleDipLuma(dipRect) {
+  if (!winDaemon) return Promise.resolve(30);
+  try {
+    const clean = {
+      x: Math.round(dipRect.x || 0),
+      y: Math.round(dipRect.y || 0),
+      width: Math.max(16, Math.round(dipRect.width || 48)),
+      height: Math.max(16, Math.round(dipRect.height || 48)),
+    };
+    const phys = typeof screen.dipToScreenRect === 'function' ? screen.dipToScreenRect(null, clean) : clean;
+    return winDaemon.sampleRectLuma(phys.x, phys.y, phys.width, phys.height);
+  } catch (_) {
+    return Promise.resolve(30);
+  }
+}
+
+function setOrbEdgeDocked(nextDocked) {
+  const val = Boolean(nextDocked);
+  if (isOrbEdgeDocked === val) return;
+  isOrbEdgeDocked = val;
+  if (orbWin && !orbWin.isDestroyed()) {
+    orbWin.webContents.send('orb:dock', { docked: val, side: 'right' });
+  }
+}
+
 function openHud(opts = {}) {
   if (!hudWin || hudWin.isDestroyed()) return;
   hideWhisperToast(false);
+  setOrbEdgeDocked(false);
+  lastOrbInteractAt = Date.now();
   isHudOpen = true;
   isSleeping = false;
   if (isZenActive && !manualZenOverride && orbWin && !orbWin.isDestroyed()) {
@@ -2234,8 +2285,8 @@ function openHud(opts = {}) {
   }
   const prof = proactive ? proactive.loadProfile() : {};
   const initMode = !prof.onboardingDone ? 'expand' : opts.keepPane ? currentHudMode : 'bar';
-  const targetB = computeBottomCenterHudBounds(initMode);
-  const revealHud = (isLight) => {
+  const expandB = computeBottomCenterHudBounds('expand');
+  const revealHud = (isLight, backdropUrl = '') => {
     if (!hudWin || hudWin.isDestroyed() || !isHudOpen) return;
     applyHudBounds(initMode);
     hudWin.setAlwaysOnTop(true, 'screen-saver');
@@ -2247,20 +2298,22 @@ function openHud(opts = {}) {
       keepPane: Boolean(opts.keepPane),
       version: app.getVersion(),
       light: isLight,
+      backdrop: backdropUrl,
+      backdropW: expandB.width,
+      backdropH: expandB.height,
     });
     hudWin.show();
     hudWin.moveTop();
     hudWin.focus();
     reassertTopmostWindows();
   };
-  // Sample luminance right behind the HUD before showing so Light/Dark sheer glass adapts cleanly in ~6ms!
+  // Capture full expand-size desktop slice BEFORE showing so every HUD mode gets instant true VisionOS Frosted Glass!
   if (winDaemon && !hudWin.isVisible()) {
-    winDaemon
-      .sampleRectLuma(targetB.x + 20, targetB.y + 8, targetB.width - 40, targetB.height - 16)
-      .then((luma) => revealHud(luma >= 145))
-      .catch(() => revealHud(false));
+    captureDipBackdrop(expandB, 240)
+      .then((res) => revealHud(res.luma >= 145, res.dataUrl))
+      .catch(() => revealHud(false, ''));
   } else {
-    revealHud(false);
+    revealHud(false, '');
   }
 }
 
@@ -2280,6 +2333,7 @@ function createWindows() {
   computeVirtualBounds();
   const cfg = loadConfig();
   roamMode = cfg.roamMode || 'smart';
+  edgeDockEnabled = cfg.edgeDockEnabled !== false;
 
   const curPt = screen.getCursorScreenPoint();
   const activeDisp = screen.getDisplayNearestPoint(curPt) || screen.getPrimaryDisplay();
@@ -2446,6 +2500,55 @@ function createWindows() {
 
     const holdingForSpeech = isToastVisible || orbMediaOpen || now < speechHoldUntil;
 
+    // Edge-Dock Ambient Crescent: gently tuck to right screen edge while focused on CAD/Code, bloom on approach!
+    if (distToOrb < 130 || isDragging || isHudOpen || holdingForSpeech || orbMediaOpen || isBusyThinking) {
+      lastOrbInteractAt = now;
+      if (isOrbEdgeDocked) {
+        setOrbEdgeDocked(false);
+        const disp = screen.getDisplayNearestPoint({ x: Math.round(orbPos.x), y: Math.round(orbPos.y) }) || screen.getPrimaryDisplay();
+        const wa = disp.workArea;
+        orbTarget.x = Math.min(orbPos.x, wa.x + wa.width - 96);
+        fastFlyUntil = now + 900;
+      }
+    } else if (
+      edgeDockEnabled &&
+      (roamMode === 'smart' || roamMode === 'dock') &&
+      !isOrbEdgeDocked &&
+      !isInGame &&
+      !isZenActive &&
+      !isSleeping &&
+      currentShape === 'sphere' &&
+      now - lastOrbInteractAt > 45000
+    ) {
+      const disp = screen.getDisplayNearestPoint({ x: Math.round(orbPos.x), y: Math.round(orbPos.y) }) || screen.getPrimaryDisplay();
+      const wa = disp.workArea;
+      orbTarget.x = wa.x + wa.width - 14;
+      orbTarget.y = clamp(orbPos.y, wa.y + 120, wa.y + wa.height - 130);
+      setOrbEdgeDocked(true);
+    }
+
+    // Periodic lightweight Orb Surface Luma Probe (auto-switches Dark Nebula <-> White-BG Sapphire Crystal!)
+    if (
+      winDaemon &&
+      !isInGame &&
+      !isDragging &&
+      !orbMediaOpen &&
+      orbWin.isVisible() &&
+      (now - lastOrbLumaProbeAt > 2600 || (now - lastOrbLumaProbeAt > 900 && Math.hypot(orbPos.x - lastOrbLumaPos.x, orbPos.y - lastOrbLumaPos.y) > 48))
+    ) {
+      lastOrbLumaProbeAt = now;
+      lastOrbLumaPos = { x: orbPos.x, y: orbPos.y };
+      const probeX = orbPos.x > 160 ? orbPos.x - 135 : orbPos.x + 105;
+      const probeY = Math.max(8, orbPos.y - 24);
+      sampleDipLuma({ x: probeX, y: probeY, width: 32, height: 48 }).then((luma) => {
+        const isLight = luma >= 152;
+        if (isLight !== lastOrbLightSurface && orbWin && !orbWin.isDestroyed()) {
+          lastOrbLightSurface = isLight;
+          orbWin.webContents.send('orb:surface', { light: isLight, luma });
+        }
+      }).catch(() => {});
+    }
+
     // Curious living glance when mouse glides gently near the resting orb!
     if (
       life &&
@@ -2482,6 +2585,7 @@ function createWindows() {
       !isHudOpen &&
       !holdingForSpeech &&
       !isSleeping &&
+      !isOrbEdgeDocked &&
       now > nextRoamAt
     ) {
       pickNextRoamTarget(pt);
@@ -3708,6 +3812,7 @@ async function handleGameMonitorTick(fg) {
       isInGame = true;
       hideWhisperToast(false);
       if (orbWin && !orbWin.isDestroyed() && orbWin.isVisible() && !isHudOpen && !orbMediaOpen) {
+        orbWin.webContents.send('orb:pause', { paused: true });
         orbWin.hide();
       }
     }
@@ -3761,6 +3866,7 @@ async function handleGameMonitorTick(fg) {
       orbTarget.x = dock.x;
       orbTarget.y = dock.y;
       setOrbPosition(orbPos.x, orbPos.y);
+      orbWin.webContents.send('orb:pause', { paused: false });
       orbWin.showInactive();
     }
 
@@ -4133,6 +4239,10 @@ ipcMain.handle('hud:save-config', (_e, partial) => {
     if (next.zenFullscreen === false && isZenActive && !manualZenOverride) {
       isZenActive = false;
       orbWin.webContents.send('orb:zen', { zen: false });
+    }
+    if (typeof next.edgeDockEnabled === 'boolean') {
+      edgeDockEnabled = next.edgeDockEnabled;
+      if (!edgeDockEnabled) setOrbEdgeDocked(false);
     }
   }
   if (toastWin && !toastWin.isDestroyed()) {

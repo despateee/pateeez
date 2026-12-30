@@ -1,8 +1,10 @@
-/* PATEEEZ V2.0 Monster Orb Engine — 240 Stars, 4 Avatar Forms, 28 Morphs, Drop-to-Orb Blackhole, Live Pomodoro Ring, Audio Waveform, Micro-SFX & Smart Eco FPS */
+/* PATEEEZ V1 Visual Ultra — WebGL2 "Astra 2.0" 1,680-Star Engine + Unified Astra/EVE Faces + Edge Crescent + Media 3D Parallax */
 (() => {
   const stage = document.getElementById('orb-stage');
+  const glCanvas = document.getElementById('orb-gl');
   const canvas = document.getElementById('orb-canvas');
   const ctx = canvas.getContext('2d');
+  const glRenderer = glCanvas && window.AstraGLRenderer ? new window.AstraGLRenderer(glCanvas, 1720, 900) : null;
   const bloomFlash = document.getElementById('bloom-flash');
   const mediaSphere = document.getElementById('media-sphere');
   const mediaImg = document.getElementById('media-img');
@@ -21,6 +23,7 @@
   let CX = W / 2;
   let CY = H / 2;
   const N = 240;
+  const DUST_N = 480;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
   let mediaMode = false;
@@ -33,6 +36,10 @@
     if (canvas.width !== target || canvas.height !== target) {
       canvas.width = target;
       canvas.height = target;
+      if (glCanvas) {
+        glCanvas.width = target;
+        glCanvas.height = target;
+      }
       W = target;
       H = target;
       CX = W / 2;
@@ -41,9 +48,16 @@
   }
 
   let paletteKey = 'ice';
+  let orbSkin = 'astra'; // 'astra' | 'prism' | 'jarvis' | 'nebula' | 'hextech'
   let customRgb = '125, 211, 252';
   let currentLang = 'vi';
   let avatarForm = 'astra'; // 'astra' | 'jarvis' | 'quantum' | 'fireflies'
+  let lightSurfaceTarget = 0;
+  let lightSurfaceSmooth = 0;
+  let dockTarget = 0;
+  let dockMix = 0;
+  let morphSwirl = 0;
+  let orbPaused = false;
   const dropHint = document.getElementById('drop-hint');
 
   function syncOrbLangUI() {
@@ -293,78 +307,124 @@
     return arr;
   }
 
+  // =========================================================================
+  // UNIFIED ASTRA/EVE SEMANTIC FACE BUILDER (Exact 240-Star Slot Alignment!)
+  // Slots: 0..71 Left Eye | 72..143 Right Eye | 144..171 Mouth | 172..195 Prop | 196..239 Soft Aura
+  // Morphing between any two faces glides Left->Left, Right->Right, Mouth->Mouth with zero cross-chaos!
+  // =========================================================================
+  function makeAstraPillEye(cx, cy, halfW, halfH, extra = {}) {
+    const pts = [];
+    const rCap = Math.min(halfW, halfH);
+    const straightH = Math.max(0.01, halfH - rCap);
+    const perimCap = Math.PI * rCap;
+    const sideLen = straightH * 2;
+    const total = 2 * perimCap + 2 * sideLen;
+    for (let k = 0; k < 52; k++) {
+      let d = (k / 52) * total;
+      let lx = 0, ly = 0;
+      if (d < perimCap) {
+        const a = Math.PI + (d / perimCap) * Math.PI;
+        lx = Math.cos(a) * rCap; ly = -straightH + Math.sin(a) * rCap;
+      } else if (d < perimCap + sideLen) {
+        lx = rCap; ly = -straightH + (d - perimCap);
+      } else if (d < 2 * perimCap + sideLen) {
+        const a = ((d - perimCap - sideLen) / perimCap) * Math.PI;
+        lx = Math.cos(a) * rCap; ly = straightH + Math.sin(a) * rCap;
+      } else {
+        lx = -rCap; ly = straightH - (d - 2 * perimCap - sideLen);
+      }
+      pts.push({ x: cx + lx, y: cy + ly, z: 42, b: 1.56, ...extra });
+    }
+    for (let k = 0; k < 20; k++) {
+      const col = k % 2 === 0 ? -1 : 1;
+      const rowU = Math.floor(k / 2) / 9;
+      const lx = col * (halfW * 0.4);
+      const ly = lerp(-halfH * 0.68, halfH * 0.68, rowU);
+      pts.push({ x: cx + lx, y: cy + ly, z: 46, b: 1.66, ...extra });
+    }
+    return pts;
+  }
+
+  function makeAstraArcEye(cx, cy, rx, ry, startAng, endAng, thickness = 3.2, extra = {}) {
+    const pts = [];
+    for (let k = 0; k < 72; k++) {
+      const row = (k % 3) - 1; // 3 luminous strands for thick silky Astra light-arc
+      const u = Math.floor(k / 3) / 23;
+      const a = lerp(startAng, endAng, u);
+      const rOff = row * thickness;
+      pts.push({ x: cx + Math.cos(a) * (rx + rOff * 0.55), y: cy + Math.sin(a) * (ry + rOff), z: 43, b: row === 0 ? 1.64 : 1.46, ...extra });
+    }
+    return pts;
+  }
+
+  function makeAstraChevronEye(cx, cy, dir, extra = {}) {
+    // Crisp luminous '>' (dir=1) or '<' (dir=-1) Astra light-eye (72 stars)
+    const pts = [];
+    for (let k = 0; k < 72; k++) {
+      const half = k < 36 ? 0 : 1;
+      const row = (k % 2 === 0 ? -1.4 : 1.4);
+      const u = Math.floor((k % 36) / 2) / 17;
+      const x = half === 0 ? lerp(cx - dir * 15, cx + dir * 15, u) : lerp(cx + dir * 15, cx - dir * 15, u);
+      const y = half === 0 ? lerp(cy - 14, cy, u) + row : lerp(cy, cy + 14, u) + row;
+      pts.push({ x, y, z: 43, b: 1.58, ...extra });
+    }
+    return pts;
+  }
+
+  function makeAstraFaceAura(existingArr) {
+    const start = existingArr.length;
+    const rem = Math.max(1, N - start);
+    while (existingArr.length < N) {
+      const idx = existingArr.length - start;
+      const a = (idx / rem) * Math.PI * 2;
+      const r = 84 + (idx % 3) * 3;
+      existingArr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: -22, b: 0.32 });
+    }
+    return existingArr;
+  }
+
   function genSmile() {
+    // Unified Astra/EVE Happy Face: silky curved ^ ^ light-arcs + warm smile + soft rosy blush!
     const arr = [];
-    for (let i = 0; i < 52; i++) {
-      const u = i / 51;
-      const a = Math.PI * 1.08 + u * Math.PI * 0.84;
-      arr.push({ x: -34 + Math.cos(a) * 22, y: -6 + Math.sin(a) * 20, z: 34, b: 1.46 });
+    arr.push(...makeAstraArcEye(-26, -2, 19, 17, Math.PI * 1.12, Math.PI * 1.88, 2.4));
+    arr.push(...makeAstraArcEye(26, -2, 19, 17, Math.PI * 1.12, Math.PI * 1.88, 2.4));
+    // Mouth (28 stars)
+    for (let i = 0; i < 28; i++) {
+      const row = i % 2 === 0 ? -1.1 : 1.1;
+      const u = Math.floor(i / 2) / 13;
+      const a = Math.PI * 0.16 + u * Math.PI * 0.68;
+      arr.push({ x: Math.cos(a) * 24, y: 18 + Math.sin(a) * 16 + row, z: 42, b: 1.56 });
     }
-    for (let i = 0; i < 52; i++) {
-      const u = i / 51;
-      const a = Math.PI * 1.08 + u * Math.PI * 0.84;
-      arr.push({ x: 34 + Math.cos(a) * 22, y: -6 + Math.sin(a) * 20, z: 34, b: 1.46 });
-    }
-    for (let i = 0; i < 66; i++) {
-      const u = i / 65;
-      const a = Math.PI * 0.14 + u * Math.PI * 0.72;
-      arr.push({ x: Math.cos(a) * 34, y: 14 + Math.sin(a) * 26, z: 36, b: 1.42 });
-    }
-    // Warm rosy cheek dots
-    for (const side of [-58, 58]) {
-      for (let k = 0; k < 14; k++) {
-        const a = (k / 14) * Math.PI * 2;
-        arr.push({ x: side + Math.cos(a) * 7.5, y: 14 + Math.sin(a) * 4.5, z: 38, b: 1.42, hueOverride: '251, 165, 195' });
+    // Rosy glowing cheek accents (24 stars: 12 left, 12 right)
+    for (const side of [-52, 52]) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 7.5, y: 14 + Math.sin(a) * 4.2, z: 40, b: 1.44, hueOverride: '251, 165, 195' });
       }
     }
-    while (arr.length < N) {
-      const idx = arr.length - 198;
-      const a = (idx / 42) * Math.PI * 2;
-      const r = 82 + (idx % 5) * 4;
-      arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: -26, b: 0.36 });
-    }
-    return arr;
+    return makeAstraFaceAura(arr);
   }
 
   function genWink() {
+    // Unified Astra/EVE Wink: Left vertical pill eye tracking cursor + Right cute curved wink + golden glint!
     const arr = [];
-    for (let i = 0; i < N; i++) {
-      if (i < 54) {
-        const a = (i / 54) * Math.PI * 2;
-        const r = 16 + (i % 2) * 2.5;
-        arr.push({ x: -34 + Math.cos(a) * r, y: -14 + Math.sin(a) * r, z: 36, b: 1.44, blinkEyeY: -14 });
-      } else if (i < 74) {
-        const a = ((i - 54) / 20) * Math.PI * 2;
-        const r = i < 66 ? 5.5 : 2.2;
-        arr.push({ x: -34 + Math.cos(a) * r, y: -14 + Math.sin(a) * r, z: 44, b: 1.62, pupilGaze: 0.68, blinkEyeY: -14 });
-      } else if (i < 104) {
-        const u = (i - 74) / 29;
-        const x = lerp(48, 20, u);
-        const y = lerp(-24, -13, u) - Math.sin(u * Math.PI) * 3.5;
-        arr.push({ x, y, z: 38, b: 1.48 });
-      } else if (i < 134) {
-        const u = (i - 104) / 29;
-        const x = lerp(20, 48, u);
-        const y = lerp(-13, -3, u) + Math.sin(u * Math.PI) * 2.5;
-        arr.push({ x, y, z: 38, b: 1.48 });
-      } else if (i < 150) {
-        const j = i - 134;
-        const ray = j % 4;
-        const u = Math.floor(j / 4) / 3;
-        const a = (ray * Math.PI) / 2;
-        arr.push({ x: 60 + Math.cos(a) * u * 10, y: -27 + Math.sin(a) * u * 10, z: 40, b: 1.54, hueOverride: '253, 224, 71' });
-      } else if (i < 208) {
-        const u = (i - 150) / 57;
-        const a = Math.PI * 0.12 + u * Math.PI * 0.74;
-        arr.push({ x: Math.cos(a) * 33 + 2, y: 15 + Math.sin(a) * 25 - u * 4, z: 36, b: 1.42 });
-      } else {
-        const idx = i - 208;
-        const a = (idx / 32) * Math.PI * 2;
-        const r = 84 + (idx % 4) * 5;
-        arr.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: -28, b: 0.34 });
-      }
+    arr.push(...makeAstraPillEye(-25, -9, 8.5, 25, { blinkEyeY: -9, pupilGaze: 0.45 }));
+    arr.push(...makeAstraArcEye(26, -5, 18, 13, Math.PI * 1.12, Math.PI * 1.88, 2.4));
+    // Playful slanted happy smile (28 stars)
+    for (let i = 0; i < 28; i++) {
+      const row = i % 2 === 0 ? -1.1 : 1.1;
+      const u = Math.floor(i / 2) / 13;
+      const a = Math.PI * 0.14 + u * Math.PI * 0.72;
+      arr.push({ x: Math.cos(a) * 23 + 2, y: 20 + Math.sin(a) * 15 - u * 4 + row, z: 42, b: 1.56 });
     }
-    return arr;
+    // Sparkling 4-ray golden star-glint beside winking eye (24 stars)
+    for (let k = 0; k < 24; k++) {
+      const ray = k % 4;
+      const u = Math.floor(k / 4) / 5;
+      const a = (ray * Math.PI) / 2;
+      arr.push({ x: 56 + Math.cos(a) * u * 12, y: -26 + Math.sin(a) * u * 12, z: 45, b: 1.65, hueOverride: '253, 224, 71' });
+    }
+    return makeAstraFaceAura(arr);
   }
 
   function genLove() {
@@ -627,72 +687,68 @@
   }
 
   function genSleepy() {
+    // Unified Astra/EVE Sleepy Face: peaceful downward curved lids (u u) + breathing 'o' + floating zZz!
     const arr = [];
-    const drawZ = (cx, cy, sz, out, count, zTier) => {
-      for (let k = 0; k < count; k++) {
-        const u = k / (count - 1);
-        let x, y;
-        if (u < 0.33) { const t = u / 0.33; x = lerp(cx - sz, cx + sz, t); y = cy - sz; }
-        else if (u < 0.67) { const t = (u - 0.33) / 0.34; x = lerp(cx + sz, cx - sz, t); y = lerp(cy - sz, cy + sz, t); }
-        else { const t = (u - 0.67) / 0.33; x = lerp(cx - sz, cx + sz, t); y = cy + sz; }
-        out.push({ x, y, z: 34, b: 1.42, sleepZ: zTier });
-      }
-    };
-    for (let i = 0; i < 42; i++) {
-      const u = i / 41;
-      arr.push({ x: lerp(-54, -14, u), y: 10 + Math.sin(u * Math.PI) * 7, z: 34, b: 1.34 });
-    }
-    for (let i = 0; i < 42; i++) {
-      const u = i / 41;
-      arr.push({ x: lerp(8, 48, u), y: 10 + Math.sin(u * Math.PI) * 7, z: 34, b: 1.34 });
-    }
+    arr.push(...makeAstraArcEye(-26, -6, 17, 11, Math.PI * 0.12, Math.PI * 0.88, 2.2));
+    arr.push(...makeAstraArcEye(26, -6, 17, 11, Math.PI * 0.12, Math.PI * 0.88, 2.2));
+    // Soft breathing 'o' mouth (28 stars)
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * Math.PI * 2;
-      arr.push({ x: -3 + Math.cos(a) * 9, y: 40 + Math.sin(a) * 11, z: 32, b: 1.28, sleepMouth: true });
+      arr.push({ x: Math.cos(a) * 8.5, y: 31 + Math.sin(a) * 10.5, z: 40, b: 1.44, sleepMouth: true });
     }
-    drawZ(50, -48, 16, arr, 48, 2);
-    drawZ(22, -22, 10, arr, 36, 1);
-    while (arr.length < N) {
-      const idx = arr.length - 196;
-      const a = (idx / 44) * Math.PI * 2;
-      arr.push({ x: Math.cos(a) * 84, y: Math.sin(a) * 84, z: -26, b: 0.34 });
-    }
-    return arr;
+    // Floating twin 'z Z' props (24 stars: 12 small z + 12 big Z)
+    const addZ = (cx, cy, sz, tier) => {
+      for (let k = 0; k < 12; k++) {
+        const u = k / 11;
+        let x, y;
+        if (u < 0.34) { const s = u / 0.34; x = lerp(cx - sz, cx + sz, s); y = cy - sz; }
+        else if (u < 0.67) { const s = (u - 0.34) / 0.33; x = lerp(cx + sz, cx - sz, s); y = lerp(cy - sz, cy + sz, s); }
+        else { const s = (u - 0.67) / 0.33; x = lerp(cx - sz, cx + sz, s); y = cy + sz; }
+        arr.push({ x, y, z: 44, b: 1.56, sleepZ: tier });
+      }
+    };
+    addZ(32, -32, 7.5, 1);
+    addZ(54, -52, 11.5, 2);
+    return makeAstraFaceAura(arr);
   }
 
   function genAngry() {
+    // Unified Astra/EVE Furious Glare: sharply slanted vertical pill eyes (\ /) + tight frown + crisp red 💢!
     const arr = [];
-    for (let i = 0; i < 40; i++) {
-      const u = i / 39;
-      arr.push({ x: lerp(-58, -10, u), y: lerp(-36, -12, u), z: 38, b: 1.52 });
-    }
-    for (let i = 0; i < 40; i++) {
-      const u = i / 39;
-      arr.push({ x: lerp(58, 10, u), y: lerp(-36, -12, u), z: 38, b: 1.52 });
-    }
-    for (const side of [-34, 34]) {
-      for (let i = 0; i < 26; i++) {
-        const a = (i / 26) * Math.PI * 2;
-        arr.push({ x: side + Math.cos(a) * 13, y: -3 + Math.sin(a) * 8, z: 36, b: 1.44 });
+    const buildGlareEye = (side) => {
+      const base = makeAstraPillEye(side * 25, -8, 9.2, 23, { pupilGaze: 0.38 });
+      for (const pt of base) {
+        const lx = pt.x - side * 25;
+        const inward = clamp((-side * (lx / 9.2) + 1) * 0.5, 0, 1);
+        const lidCut = -8 - 23 + (7 + inward * 21);
+        if (pt.y < lidCut) pt.y = lidCut;
       }
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        arr.push({ x: side + Math.cos(a) * 4.2, y: -3 + Math.sin(a) * 4.2, z: 44, b: 1.66, pupilGaze: 0.52, hueOverride: '254, 202, 202' });
-      }
+      return base;
+    };
+    arr.push(...buildGlareEye(-1));
+    arr.push(...buildGlareEye(1));
+    // Frowning mouth (28 stars)
+    for (let i = 0; i < 28; i++) {
+      const row = i % 2 === 0 ? -1.1 : 1.1;
+      const u = (Math.floor(i / 2) / 13) * 2 - 1;
+      arr.push({ x: u * 18, y: 27 + u * u * 9 + row, z: 42, b: 1.56 });
     }
-    for (let i = 0; i < 48; i++) {
-      const u = i / 47;
-      const a = Math.PI * 1.15 + u * Math.PI * 0.7;
-      arr.push({ x: Math.cos(a) * 34, y: 42 + Math.sin(a) * 20, z: 36, b: 1.44 });
+    // Crisp pulsing 💢 anger vein (24 stars)
+    const veinSegs = [
+      [[48, -60], [54, -52], [45, -49]],
+      [[68, -60], [62, -52], [71, -49]],
+      [[45, -39], [54, -43], [49, -33]],
+      [[71, -39], [62, -43], [67, -33]],
+    ];
+    for (let i = 0; i < 24; i++) {
+      const seg = veinSegs[Math.floor(i / 6)];
+      const sub = i % 6;
+      const tSeg = sub < 3 ? sub / 2 : (sub - 3) / 2;
+      const p0 = sub < 3 ? seg[0] : seg[1];
+      const p1 = sub < 3 ? seg[1] : seg[2];
+      arr.push({ x: lerp(p0[0], p1[0], tSeg), y: lerp(p0[1], p1[1], tSeg), z: 48, b: 1.68, angryVein: true, hueOverride: '254, 202, 202' });
     }
-    for (let i = 0; i < 36; i++) {
-      const q = i % 4;
-      const u = Math.floor(i / 4) / 8;
-      const ang = (q * Math.PI) / 2 + Math.PI / 4;
-      const r = 6 + u * 12;
-      arr.push({ x: 56 + Math.cos(ang) * r, y: -54 + Math.sin(ang) * r, z: 42, b: 1.6, angryVein: true, hueOverride: '254, 202, 202' });
-    }
-    return arr;
+    return makeAstraFaceAura(arr);
   }
 
   function genHand() {
@@ -750,55 +806,25 @@
   }
 
   function genThinking() {
+    // Unified Astra/EVE Thinking Face: curious asymmetric vertical pill eyes glancing upward + tilted pondering line + 3 orbiting thought orbs!
     const arr = [];
-    for (let i = 0; i < 22; i++) {
-      const u = i / 21;
-      arr.push({ x: lerp(-52, -16, u), y: -38 - Math.sin(u * Math.PI) * 10, z: 36, b: 1.44 });
-    }
-    for (let i = 0; i < 22; i++) {
-      const u = i / 21;
-      arr.push({ x: lerp(14, 50, u), y: lerp(-24, -29, u), z: 36, b: 1.44 });
-    }
+    arr.push(...makeAstraPillEye(-26, -15, 8.2, 24, { thinkEye: true, blinkEyeY: -15 }));
+    arr.push(...makeAstraPillEye(24, -10, 8.5, 16, { thinkEye: true, blinkEyeY: -10 }));
+    // Tilted pondering dash mouth (28 stars)
     for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      const r = i < 20 ? 12 : 4;
-      const ox = i < 20 ? 0 : -3;
-      const oy = i < 20 ? 0 : -4;
-      arr.push({ x: -34 + ox + Math.cos(a) * r, y: -12 + oy + Math.sin(a) * r, z: 38, b: 1.48, thinkEye: true, blinkEyeY: -12 });
+      const row = i % 2 === 0 ? -1.1 : 1.1;
+      const u = Math.floor(i / 2) / 13;
+      arr.push({ x: lerp(-12, 16, u), y: lerp(30, 24, u) + Math.sin(u * Math.PI) * 3 + row, z: 42, b: 1.54 });
     }
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      const r = i < 20 ? 12 : 4;
-      const ox = i < 20 ? 0 : -2;
-      const oy = i < 20 ? 0 : -3;
-      arr.push({ x: 32 + ox + Math.cos(a) * r, y: -10 + oy + Math.sin(a) * (r * 0.65), z: 38, b: 1.48, thinkEye: true, blinkEyeY: -10 });
-    }
-    for (let i = 0; i < 32; i++) {
-      const u = i / 31;
-      arr.push({ x: lerp(-18, 22, u), y: lerp(24, 16, u) + Math.sin(u * Math.PI) * 4, z: 36, b: 1.38 });
-    }
-    for (let i = 0; i < 30; i++) {
-      const u = i / 29;
-      arr.push({ x: lerp(-40, 12, u), y: lerp(52, 42, u) + Math.sin(u * Math.PI) * 5, z: 42, b: 1.42, thinkHand: true });
-    }
-    for (let i = 0; i < 26; i++) {
-      const u = i / 25;
-      arr.push({ x: lerp(-36, -16, u), y: lerp(54, 70, u), z: 40, b: 1.32, thinkHand: true });
-    }
-    const bPts = [{ cx: 52, cy: -44, r: 4.5 }, { cx: 64, cy: -58, r: 6.5 }, { cx: 78, cy: -74, r: 9.0 }];
-    for (let i = 0; i < 30; i++) {
-      const bIdx = Math.floor(i / 10);
-      const k = i % 10;
-      const a = (k / 10) * Math.PI * 2;
+    // 3 floating rising thought-orbs (24 stars: 8 each)
+    const bPts = [{ cx: 46, cy: -40, r: 3.8 }, { cx: 58, cy: -54, r: 5.5 }, { cx: 72, cy: -68, r: 7.8 }];
+    for (let i = 0; i < 24; i++) {
+      const bIdx = Math.floor(i / 8);
+      const a = ((i % 8) / 8) * Math.PI * 2;
       const bp = bPts[bIdx];
-      arr.push({ x: bp.cx + Math.cos(a) * bp.r, y: bp.cy + Math.sin(a) * bp.r, z: 34, b: 1.4, thinkDot: bIdx + 1 });
+      arr.push({ x: bp.cx + Math.cos(a) * bp.r, y: bp.cy + Math.sin(a) * bp.r, z: 44, b: 1.58, thinkDot: bIdx + 1 });
     }
-    while (arr.length < N) {
-      const idx = arr.length - 218;
-      const a = (idx / 22) * Math.PI * 2;
-      arr.push({ x: Math.cos(a) * 86, y: Math.sin(a) * 86, z: -26, b: 0.34 });
-    }
-    return arr;
+    return makeAstraFaceAura(arr);
   }
 
   function genOverthink() {
@@ -1081,49 +1107,47 @@
   }
 
   function genLaugh() {
-    // Hilarious "XD" eyes + wide joyful open laugh mouth!
+    // Unified Astra/EVE Laugh: crisp thick '> <' light eyes + wide joyful D-laugh + cheer glints!
     const arr = [];
-    for (let i = 0; i < 24; i++) { const u = i / 23; arr.push({ x: lerp(-54, -18, u), y: lerp(-30, -14, u), z: 38, b: 1.52 }); }
-    for (let i = 0; i < 24; i++) { const u = i / 23; arr.push({ x: lerp(-18, -54, u), y: lerp(-14, 2, u), z: 38, b: 1.52 }); }
-    for (let i = 0; i < 24; i++) { const u = i / 23; arr.push({ x: lerp(54, 18, u), y: lerp(-30, -14, u), z: 38, b: 1.52 }); }
-    for (let i = 0; i < 24; i++) { const u = i / 23; arr.push({ x: lerp(18, 54, u), y: lerp(-14, 2, u), z: 38, b: 1.52 }); }
-    // Open D-shaped laugh mouth
-    for (let i = 0; i < 40; i++) { const u = i / 39; arr.push({ x: lerp(-42, 42, u), y: 16, z: 38, b: 1.48 }); }
-    for (let i = 0; i < 68; i++) {
-      const u = i / 67;
-      const a = u * Math.PI;
-      arr.push({ x: Math.cos(a) * 42, y: 16 + Math.sin(a) * 38, z: 38, b: 1.46 });
+    arr.push(...makeAstraChevronEye(-27, -10, 1));
+    arr.push(...makeAstraChevronEye(27, -10, -1));
+    // Open D laugh mouth (28 stars)
+    for (let i = 0; i < 10; i++) {
+      const u = i / 9;
+      arr.push({ x: lerp(-24, 24, u), y: 18, z: 42, b: 1.56 });
     }
-    while (arr.length < N) {
-      const idx = arr.length - 204;
-      const a = (idx / 36) * Math.PI * 2;
-      arr.push({ x: Math.cos(a) * 86, y: Math.sin(a) * 86, z: -24, b: 0.38 });
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 17) * Math.PI;
+      arr.push({ x: Math.cos(a) * 24, y: 18 + Math.sin(a) * 24, z: 42, b: 1.54 });
     }
-    return arr;
+    // Rosy cheer sparkles (24 stars)
+    for (const side of [-55, 55]) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        arr.push({ x: side + Math.cos(a) * 6.5, y: 12 + Math.sin(a) * 4, z: 42, b: 1.52, hueOverride: '253, 224, 71' });
+      }
+    }
+    return makeAstraFaceAura(arr);
   }
 
   function genShock() {
-    // Wide-eyed O_O surprised expression tracking cursor + shock burst lines!
+    // Unified Astra/EVE Shock: tall dilated vertical O_O pill eyes tracking cursor + small 'o' mouth + shock rays!
     const arr = [];
-    for (let i = 0; i < 52; i++) { const a = (i / 52) * Math.PI * 2; arr.push({ x: -34 + Math.cos(a) * 20, y: -16 + Math.sin(a) * 22, z: 38, b: 1.5, blinkEyeY: -16 }); }
-    for (let i = 0; i < 52; i++) { const a = (i / 52) * Math.PI * 2; arr.push({ x: 34 + Math.cos(a) * 20, y: -16 + Math.sin(a) * 22, z: 38, b: 1.5, blinkEyeY: -16 }); }
-    // Tiny startled pupils following your mouse!
-    for (let i = 0; i < 16; i++) {
-      const side = i < 8 ? -34 : 34;
-      const a = ((i % 8) / 8) * Math.PI * 2;
-      arr.push({ x: side + Math.cos(a) * 4.5, y: -16 + Math.sin(a) * 4.5, z: 44, b: 1.68, pupilGaze: 0.85, blinkEyeY: -16 });
+    arr.push(...makeAstraPillEye(-26, -10, 11.5, 31, { blinkEyeY: -10, pupilGaze: 0.55 }));
+    arr.push(...makeAstraPillEye(26, -10, 11.5, 31, { blinkEyeY: -10, pupilGaze: 0.55 }));
+    // Crisp small surprised 'o' mouth (28 stars)
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      arr.push({ x: Math.cos(a) * 10, y: 34 + Math.sin(a) * 13, z: 42, b: 1.58 });
     }
-    // Round "O" mouth
-    for (let i = 0; i < 54; i++) { const a = (i / 54) * Math.PI * 2; arr.push({ x: Math.cos(a) * 16, y: 34 + Math.sin(a) * 22, z: 38, b: 1.48 }); }
-    // Exclamation burst rays around head
-    while (arr.length < N) {
-      const idx = arr.length - 174;
-      const ray = idx % 8;
-      const u = Math.floor(idx / 8) / 8;
-      const a = (ray * Math.PI) / 4;
-      arr.push({ x: Math.cos(a) * (68 + u * 24), y: Math.sin(a) * (68 + u * 24), z: 12, b: 1.2 - u * 0.4 });
+    // 6 crisp radial surprise lines (24 stars: 4 per ray)
+    for (let i = 0; i < 24; i++) {
+      const ray = Math.floor(i / 4);
+      const u = (i % 4) / 3;
+      const a = -Math.PI * 0.85 + ray * (Math.PI * 0.34);
+      arr.push({ x: Math.cos(a) * (66 + u * 20), y: Math.sin(a) * (66 + u * 20), z: 26, b: 1.44 - u * 0.35 });
     }
-    return arr;
+    return makeAstraFaceAura(arr);
   }
 
   function genSun() {
@@ -1462,48 +1486,46 @@
   }
 
   function genSmirk() {
-    // Cheeky Smug "Cà khịa" Face (Cocked Brow + Sly Sideways Grin!)
+    // Unified Astra/EVE Cheeky Smirk: half-lidded sleek vertical eyes + sly crooked grin!
     const arr = [];
-    // Left raised cocked eyebrow
-    for (let i = 0; i < 28; i++) { const u = i / 27; arr.push({ x: lerp(-56, -16, u), y: -36 - Math.sin(u * Math.PI) * 14, z: 38, b: 1.52 }); }
-    // Right low cool eyebrow
-    for (let i = 0; i < 28; i++) { const u = i / 27; arr.push({ x: lerp(16, 56, u), y: lerp(-24, -28, u), z: 38, b: 1.52 }); }
-    // Half-lidded sly eyes glancing dynamically toward cursor
-    for (let side of [-34, 34]) {
-      for (let k = 0; k < 34; k++) {
-        const u = k / 33;
-        const top = k < 17;
-        arr.push({ x: side + lerp(-18, 18, top ? u * 2 : (u - 0.5) * 2), y: top ? -14 : -14 + Math.sin((u - 0.5) * 2 * Math.PI) * 12, z: 38, b: 1.46, blinkEyeY: -12 });
+    const buildHalfEye = (cx, topCut) => {
+      const base = makeAstraPillEye(cx, -8, 9.0, 22, { blinkEyeY: -8, pupilGaze: 0.48 });
+      for (const pt of base) {
+        if (pt.y < topCut) pt.y = topCut;
       }
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
-        arr.push({ x: side + 4 + Math.cos(a) * 4.5, y: -9 + Math.sin(a) * 4.5, z: 44, b: 1.68, pupilGaze: 0.62, blinkEyeY: -12 });
-      }
+      return base;
+    };
+    arr.push(...buildHalfEye(-25, -18)); // left sly half-lid
+    arr.push(...buildHalfEye(25, -26));  // right slightly raised cocked look
+    // Crooked upward smirk (28 stars)
+    for (let i = 0; i < 28; i++) {
+      const row = i % 2 === 0 ? -1.1 : 1.1;
+      const u = Math.floor(i / 2) / 13;
+      arr.push({ x: lerp(-16, 26, u), y: lerp(31, 17, Math.pow(u, 1.55)) + Math.sin(u * Math.PI) * 5 + row, z: 42, b: 1.58 });
     }
-    // Iconic crooked upward smirk
-    for (let i = 0; i < 58; i++) {
-      const u = i / 57;
-      arr.push({ x: lerp(-26, 44, u), y: lerp(34, 14, Math.pow(u, 1.5)) + Math.sin(u * Math.PI) * 7, z: 38, b: 1.52 });
+    // Raised brow glint above right eye (24 stars)
+    for (let i = 0; i < 24; i++) {
+      const u = i / 23;
+      arr.push({ x: lerp(12, 42, u), y: -38 - Math.sin(u * Math.PI) * 6, z: 44, b: 1.52 });
     }
-    return padToN(arr);
+    return makeAstraFaceAura(arr);
   }
 
   function genYawn() {
-    // Drowsy Big Yawn (Squinted Eyes + Expanding Oval Yawn Mouth!)
+    // Unified Astra/EVE Drowsy Yawn: curved soft drowsy eyes + expanding oval yawn!
     const arr = [];
-    for (let side of [-34, 34]) {
-      for (let k = 0; k < 38; k++) {
-        const u = k / 37;
-        arr.push({ x: side + lerp(-20, 20, u), y: -18 - Math.sin(u * Math.PI) * 8, z: 36, b: 1.44 });
-      }
+    arr.push(...makeAstraArcEye(-26, -16, 16, 9, Math.PI * 1.1, Math.PI * 1.9, 2.0));
+    arr.push(...makeAstraArcEye(26, -16, 16, 9, Math.PI * 1.1, Math.PI * 1.9, 2.0));
+    // Pulsing oval yawn mouth (28 stars outer + 24 stars inner glow)
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      arr.push({ x: Math.cos(a) * 19, y: 24 + Math.sin(a) * 26, z: 42, b: 1.56, yawnMouth: true });
     }
-    // Big round pulsing yawning mouth
-    for (let i = 0; i < 96; i++) {
-      const a = (i / 96) * Math.PI * 2;
-      const r = i < 64 ? 1 : 0.72;
-      arr.push({ x: Math.cos(a) * 24 * r, y: 26 + Math.sin(a) * 32 * r, z: 38, b: 1.52, yawnMouth: true });
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      arr.push({ x: Math.cos(a) * 12, y: 24 + Math.sin(a) * 17, z: 44, b: 1.44, yawnMouth: true });
     }
-    return padToN(arr);
+    return makeAstraFaceAura(arr);
   }
 
   function genSweat() {
@@ -1846,6 +1868,36 @@
     });
   }
 
+  // 480 Ambient Cosmic Curl-Noise Stardust & Comet-Trail Motes (Zero Per-Frame Allocations!)
+  const dustMotes = [];
+  for (let i = 0; i < DUST_N; i++) {
+    const y = 1 - (i / (DUST_N - 1)) * 2;
+    const rad = Math.sqrt(Math.max(0, 1 - y * y));
+    const th = goldenAngle * i * 2.31;
+    const r = 34 + (i % 29) * 2.35;
+    dustMotes.push({
+      bx: Math.cos(th) * rad * r,
+      by: y * r,
+      bz: Math.sin(th) * rad * r,
+      phase: (i * 0.93) % (Math.PI * 2),
+      spd: 0.45 + (i % 11) * 0.08,
+      trailLag: 0.5 + (i % 9) * 0.32,
+      size: 2.2 + (i % 5) * 0.72,
+      goldAccent: i % 7 === 0,
+    });
+  }
+
+  const SKIN_IDX = { astra: 0, prism: 1, jarvis: 2, nebula: 3, hextech: 4 };
+  const rgbCache = new Map();
+  function rgbNormCached(str) {
+    let v = rgbCache.get(str);
+    if (!v) {
+      v = window.astraParseRgbNorm ? window.astraParseRgbNorm(str) : [0.49, 0.83, 0.99];
+      rgbCache.set(str, v);
+    }
+    return v;
+  }
+
   function hexToRgbTuple(hex) {
     const m = String(hex || '').trim().match(/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i);
     if (!m) return '125, 211, 252';
@@ -1881,12 +1933,16 @@
     if (shape === 'cry' || shape === 'sweat') return { halo: '96, 165, 250', core: '239, 246, 255', line: '59, 130, 246' };
     if (shape === 'love' || shape === 'cat' || shape === 'uwu_gaze' || shape === 'shy_peek') return { halo: '251, 165, 195', core: '255, 245, 248', line: '244, 114, 182' };
     if (shape === 'peek_cursor') return { halo: '125, 211, 252', core: '255, 255, 255', line: '186, 230, 253' };
+    if (paletteKey === 'custom') return { halo: customRgb, core: '255, 255, 255', line: customRgb };
     if (paletteKey === 'gold') return { halo: '251, 207, 120', core: '255, 252, 238', line: '245, 185, 80' };
     if (paletteKey === 'violet') return { halo: '196, 181, 253', core: '250, 248, 255', line: '167, 139, 250' };
     if (paletteKey === 'rose') return { halo: '251, 113, 133', core: '255, 241, 245', line: '244, 63, 94' };
     if (paletteKey === 'emerald') return { halo: '52, 211, 153', core: '236, 253, 245', line: '16, 185, 129' };
     if (paletteKey === 'crimson') return { halo: '248, 113, 113', core: '255, 242, 242', line: '239, 68, 68' };
-    if (paletteKey === 'custom') return { halo: customRgb, core: '255, 255, 255', line: customRgb };
+    if (orbSkin === 'jarvis') return { halo: '251, 191, 36', core: '255, 252, 236', line: '125, 211, 252' };
+    if (orbSkin === 'nebula') return { halo: '192, 132, 252', core: '250, 245, 255', line: '56, 189, 248' };
+    if (orbSkin === 'hextech') return { halo: '56, 189, 248', core: '240, 253, 255', line: '251, 191, 36' };
+    if (orbSkin === 'prism') return { halo: '226, 232, 240', core: '255, 255, 255', line: '186, 230, 253' };
     return { halo: '186, 224, 255', core: '255, 255, 255', line: '175, 214, 248' };
   }
 
@@ -1992,12 +2048,13 @@
     ctx.restore();
   }
 
-  // --- 60fps / Smart Eco 20fps Physics & Render Loop ---
+  // --- 60fps / Smart Eco 24fps / 0fps Hidden-Game Physics & WebGL2 Render Loop ---
   const startTs = performance.now();
   function tick(now) {
+    if (orbPaused) return;
     requestAnimationFrame(tick);
 
-    // Smart Eco Idle Throttling (drops to ~20 FPS after 90s completely idle, instant 60 FPS on wake!)
+    // Smart Eco Idle Throttling (drops to ~24 FPS after 45s completely idle or docked, instant 60 FPS on wake!)
     const isEcoEligible =
       currentShape === 'sphere' &&
       !dragging &&
@@ -2005,12 +2062,17 @@
       !mediaMode &&
       !timerState.active &&
       audioTarget < 0.02 &&
-      now - lastWakeTs > 90000;
-    if (isEcoEligible && now - lastRenderTs < 48) return;
+      morphSwirl < 0.02 &&
+      Math.abs(dockMix - dockTarget) < 0.02 &&
+      (dockMix > 0.9 || now - lastWakeTs > 45000);
+    if (isEcoEligible && now - lastRenderTs < 42) return;
     lastRenderTs = now;
 
     const t = (now - startTs) * 0.001;
     ctx.clearRect(0, 0, W, H);
+    lightSurfaceSmooth += (lightSurfaceTarget - lightSurfaceSmooth) * 0.08;
+    dockMix += (dockTarget - dockMix) * 0.11;
+    morphSwirl *= 0.91;
 
     // Progressive fast-mouse annoyance when actively watching cursor in peek_cursor
     const recentSpeed = now - lastCursorMoveTs < 105 ? cursorSpeedLive : 0;
@@ -2102,16 +2164,19 @@
       ? 1 + Math.sin(t * 1.4) * 0.018
       : orbScale * (1 + Math.sin(t * 1.8 * lifeTempo) * breatheAmp) * voiceBoost;
 
-    ctx.globalCompositeOperation = 'lighter';
-    const mistR = isHalo ? 380 : (78 + audioSmooth * 32) * orbScale;
-    const cg = ctx.createRadialGradient(CX + gaze.x, CY + gaze.y, 2, CX, CY, mistR);
-    cg.addColorStop(0, `rgba(${pal.halo}, ${isHalo ? 0.10 : 0.17 + audioSmooth * 0.18})`);
-    cg.addColorStop(0.6, `rgba(${pal.halo}, 0.04)`);
-    cg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = cg;
-    ctx.beginPath();
-    ctx.arc(CX, CY, mistR, 0, Math.PI * 2);
-    ctx.fill();
+    const useGL = Boolean(glRenderer && glRenderer.ready);
+    if (!useGL) {
+      ctx.globalCompositeOperation = 'lighter';
+      const mistR = isHalo ? 380 : (78 + audioSmooth * 32) * orbScale;
+      const cg = ctx.createRadialGradient(CX + gaze.x, CY + gaze.y, 2, CX, CY, mistR);
+      cg.addColorStop(0, `rgba(${pal.halo}, ${isHalo ? 0.10 : 0.17 + audioSmooth * 0.18})`);
+      cg.addColorStop(0.6, `rgba(${pal.halo}, 0.04)`);
+      cg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(CX, CY, mistR, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     const drawList = [];
     for (let i = 0; i < N; i++) {
@@ -2474,13 +2539,24 @@
       const ry2 = (baseY + angryShakeY) * musicWave * cosX - rz1 * sinX;
       const rz2 = (baseY + angryShakeY) * musicWave * sinX + rz1 * cosX;
 
-      const tx = rx1 * breathe - flyVel.x * (i > 170 ? 1.2 : 0.3);
-      const ty = ry2 * breathe - flyVel.y * (i > 170 ? 1.2 : 0.3);
+      // Edge-Dock Ambient Crescent compression (sleek right-edge vertical sliver while working!)
+      const dockScaleX = lerp(1.0, 0.25, dockMix);
+      const dockScaleY = lerp(1.0, 1.15, dockMix);
+      const dockOffsetX = dockMix * 36;
+      const tx = rx1 * breathe * dockScaleX + dockOffsetX - flyVel.x * (i > 170 ? 1.2 : 0.3);
+      const ty = ry2 * breathe * dockScaleY - flyVel.y * (i > 170 ? 1.2 : 0.3);
       const tz = rz2 * breathe;
 
-      p.vx += (tx - p.x) * 0.082;
-      p.vy += (ty - p.y) * 0.082;
-      p.vz += (tz - p.z) * 0.082;
+      p.vx += (tx - p.x) * 0.088;
+      p.vy += (ty - p.y) * 0.088;
+      p.vz += (tz - p.z) * 0.088;
+
+      // Curl-Noise Vortex Swirl Impulse during expression transitions!
+      if (morphSwirl > 0.04) {
+        const angSwirl = morphSwirl * 0.38;
+        p.vx += (-p.y * 0.045 + Math.sin(p.z * 0.08 + t * 4) * 1.4) * angSwirl;
+        p.vy += (p.x * 0.045 + Math.cos(p.x * 0.08 + t * 4) * 1.4) * angSwirl;
+      }
 
       if (scatterBurst > 0.05) {
         const len = Math.hypot(p.x, p.y, p.z) || 1;
@@ -2519,6 +2595,8 @@
         sx: CX + p.x,
         sy: CY + p.y,
         z: p.z,
+        depth,
+        b: tgt.b || 1,
         size: p.size * (0.62 + depth * 0.55) * (1 + touchExcite * 0.36 + audioSmooth * 0.25),
         flare: p.flare * (0.6 + depth * 0.55) * (1 + touchExcite * 0.95 + audioSmooth * 0.4),
         alpha,
@@ -2532,36 +2610,21 @@
       });
     }
 
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineWidth = 0.55;
+    const paintHues = ['244, 114, 182', '125, 211, 252', '252, 211, 77', '192, 132, 252'];
+    const gameBtnHues = ['251, 191, 36', '248, 113, 113', '52, 211, 153', '96, 165, 250'];
     const hubs = drawList.filter((d) => d.idx % 13 === 0);
     const maxAlpha = [
       'wink', 'smile', 'angry', 'overthink', 'thinking', 'hand', 'proud', 'dizzy', 'sleepy',
       'cry', 'laugh', 'shock', 'smirk', 'yawn', 'sweat', 'cat', 'lol_ping',
       'peek_cursor', 'uwu_gaze', 'shy_peek',
     ].includes(currentShape)
-      ? 0.08
+      ? 0.065
       : currentShape === 'sphere' && avatarForm === 'fireflies'
       ? 0.05
-      : 0.21;
-    for (let i = 0; i < hubs.length; i++) {
-      for (let j = i + 1; j < hubs.length; j++) {
-        const d2 = (hubs[i].sx - hubs[j].sx) ** 2 + (hubs[i].sy - hubs[j].sy) ** 2;
-        if (d2 < 3200) {
-          ctx.strokeStyle = `rgba(${pal.line}, ${((1 - d2 / 3200) * maxAlpha).toFixed(3)})`;
-          ctx.beginPath();
-          ctx.moveTo(hubs[i].sx, hubs[i].sy);
-          ctx.lineTo(hubs[j].sx, hubs[j].sy);
-          ctx.stroke();
-        }
-      }
-    }
+      : 0.20;
 
-    const paintHues = ['244, 114, 182', '125, 211, 252', '252, 211, 77', '192, 132, 252'];
-    const gameBtnHues = ['251, 191, 36', '248, 113, 113', '52, 211, 153', '96, 165, 250'];
-    drawList.sort((a, b) => a.z - b.z);
-    for (const d of drawList) {
-      const starHalo = d.hueOverride
+    const resolveStarColorStr = (d) =>
+      d.hueOverride
         ? d.hueOverride
         : currentShape === 'painting' && typeof d.paintHue === 'number'
         ? paintHues[d.paintHue % paintHues.length]
@@ -2574,7 +2637,178 @@
         : d.warm
         ? '254, 240, 200'
         : pal.halo;
-      drawStar(d.sx, d.sy, d.size, d.flare, d.alpha, pal.core, starHalo);
+
+    if (useGL) {
+      // --- WEBGL2 ASTRA 2.0 GPU PIPELINE (1,680+ Stars · HDR Bloom · Bokeh · Volumetric Plasma · Dual-Surface Crystal) ---
+      const sData = glRenderer.starData;
+      const lData = glRenderer.lineData;
+      const skinIdx = SKIN_IDX[orbSkin] || 0;
+      const isPrism = orbSkin === 'prism' && !['angry', 'overthink', 'peek_cursor'].includes(currentShape);
+      const isHextech = orbSkin === 'hextech' && currentShape === 'sphere';
+
+      // Build delicate hub constellation filaments
+      let lVerts = 0;
+      const maxL = glRenderer.maxLineVerts - 2;
+      for (let i = 0; i < hubs.length && lVerts < maxL; i++) {
+        for (let j = i + 1; j < hubs.length && lVerts < maxL; j++) {
+          const d2 = (hubs[i].sx - hubs[j].sx) ** 2 + (hubs[i].sy - hubs[j].sy) ** 2;
+          if (d2 < 3200) {
+            const la = (1 - d2 / 3200) * maxAlpha;
+            let o = lVerts * 3;
+            lData[o] = hubs[i].sx; lData[o + 1] = hubs[i].sy; lData[o + 2] = la;
+            lData[o + 3] = hubs[j].sx; lData[o + 4] = hubs[j].sy; lData[o + 5] = la;
+            lVerts += 2;
+          }
+        }
+      }
+
+      let sCount = 0;
+      const maxS = glRenderer.maxStars;
+      const pushStar = (x, y, sz, al, dep, fl, r, g, b) => {
+        if (sCount >= maxS) return;
+        const o = sCount * 9;
+        sData[o] = x; sData[o + 1] = y; sData[o + 2] = sz;
+        sData[o + 3] = al; sData[o + 4] = dep; sData[o + 5] = fl;
+        sData[o + 6] = r; sData[o + 7] = g; sData[o + 8] = b;
+        sCount += 1;
+      };
+
+      // Layer C: 480 Ambient Cosmic Curl-Noise Stardust & Comet-Trail Motes (reduced 60% when docked!)
+      const activeDust = dockMix > 0.7 ? Math.floor(DUST_N * 0.42) : isFrontIcon ? Math.floor(DUST_N * 0.55) : DUST_N;
+      const haloNorm = rgbNormCached(pal.halo);
+      const lineNorm = rgbNormCached(pal.line);
+      const dockScaleX = lerp(1.0, 0.25, dockMix);
+      const dockScaleY = lerp(1.0, 1.15, dockMix);
+      const dockOffsetX = dockMix * 36;
+      const dustScale = isHalo ? 3.55 : breathe;
+      const speedTrail = Math.hypot(flyVel.x, flyVel.y);
+
+      for (let i = 0; i < activeDust; i++) {
+        const m = dustMotes[i];
+        const sw = t * m.spd + m.phase;
+        const curlX = Math.sin(sw * 1.15 + m.by * 0.04) * (7 + morphSwirl * 22);
+        const curlY = Math.cos(sw * 0.95 + m.bz * 0.04) * (7 + morphSwirl * 22);
+        const curlZ = Math.sin(sw * 0.8 + m.bx * 0.04) * 7;
+        const mx = m.bx + curlX;
+        const my = m.by + curlY;
+        const mz = m.bz + curlZ;
+        const rx = mx * cosY - mz * sinY;
+        const rz1 = mx * sinY + mz * cosY;
+        const ry = my * cosX - rz1 * sinX;
+        const rz = my * sinX + rz1 * cosX;
+        const dep = clamp((rz + 115) / 230, 0, 1);
+        const sx = CX + rx * dustScale * dockScaleX + dockOffsetX - flyVel.x * m.trailLag * (1 + speedTrail * 0.06);
+        const sy = CY + ry * dustScale * dockScaleY - flyVel.y * m.trailLag * (1 + speedTrail * 0.06);
+        const tw = 0.45 + 0.55 * Math.sin(t * 2.4 + m.phase);
+        const baseA = isFrontIcon ? 0.24 : 0.44;
+        const al = clamp((0.14 + dep * baseA) * tw * (1 + morphSwirl * 0.65), 0.04, 0.85);
+        let cr = m.goldAccent && (isHextech || orbSkin === 'jarvis') ? 0.99 : haloNorm[0];
+        let cg = m.goldAccent && (isHextech || orbSkin === 'jarvis') ? 0.78 : haloNorm[1];
+        let cb = m.goldAccent && (isHextech || orbSkin === 'jarvis') ? 0.28 : haloNorm[2];
+        if (isPrism) {
+          const pa = Math.atan2(sy - CY, sx - CX) + t * 0.6;
+          cr = 0.62 + 0.36 * Math.cos(pa);
+          cg = 0.62 + 0.36 * Math.cos(pa + 2.094);
+          cb = 0.62 + 0.36 * Math.cos(pa + 4.188);
+        } else if (m.goldAccent && orbSkin === 'nebula') {
+          cr = lineNorm[0]; cg = lineNorm[1]; cb = lineNorm[2];
+        }
+        pushStar(sx, sy, m.size * (0.75 + dep * 0.65) * orbScale, al, dep, 0, cr, cg, cb);
+      }
+
+      // Layer B + A: 960 Structural High-Density Sub-Stars + 240 Primary Hero Constellation Stars!
+      for (let i = 0; i < N; i++) {
+        const d = drawList[i];
+        const col = rgbNormCached(resolveStarColorStr(d));
+        let cr = col[0], cg = col[1], cb = col[2];
+        if (isPrism && !d.hueOverride) {
+          const pa = Math.atan2(d.sy - CY, d.sx - CX) + t * 0.7 + d.depth * 1.4;
+          cr = lerp(cr, 0.58 + 0.40 * Math.cos(pa), 0.52);
+          cg = lerp(cg, 0.58 + 0.40 * Math.cos(pa + 2.094), 0.52);
+          cb = lerp(cb, 0.58 + 0.40 * Math.cos(pa + 4.188), 0.52);
+        } else if (isHextech && d.idx >= 165 && !d.hueOverride) {
+          cr = 0.99; cg = 0.76; cb = 0.22;
+        }
+
+        // Structural sub-star ribbon bridging close neighbors in the same feature (makes eyes/skills razor-sharp!)
+        const next = i < N - 1 ? drawList[i + 1] : null;
+        const canBridge =
+          next &&
+          d.b > 0.55 &&
+          next.b > 0.55 &&
+          Math.abs(d.z - next.z) < 15 &&
+          Math.hypot(next.sx - d.sx, next.sy - d.sy) < 26;
+        const subCount = dockMix > 0.7 ? 2 : 4;
+        for (let s = 1; s <= subCount; s++) {
+          const u = s / (subCount + 1);
+          let bx, by;
+          if (canBridge) {
+            const jit = Math.sin(t * 3.1 + i * 2.3 + s * 1.7) * 0.85;
+            bx = lerp(d.sx, next.sx, u) + jit;
+            by = lerp(d.sy, next.sy, u) - jit * 0.7;
+          } else {
+            const ang = t * 1.2 + i * 1.9 + s * 1.57;
+            const spread = d.b > 0.55 ? 2.4 : 5.2;
+            bx = d.sx + Math.cos(ang) * spread;
+            by = d.sy + Math.sin(ang) * spread;
+          }
+          pushStar(
+            bx,
+            by,
+            clamp(d.size * (canBridge ? 3.5 : 2.6), 3.0, 15.0),
+            d.alpha * (canBridge ? 0.62 : 0.38),
+            d.depth,
+            0,
+            cr,
+            cg,
+            cb
+          );
+        }
+
+        // Primary star (with 4-point diamond flare on major hubs!)
+        const flareNorm = d.flare > 2 ? clamp(d.flare / 16, 0.2, 1.0) : 0;
+        const ptSize = clamp(d.size * (flareNorm > 0 ? 7.8 : 5.2), 4.5, 42.0);
+        pushStar(d.sx, d.sy, ptSize, d.alpha, d.depth, flareNorm, cr, cg, cb);
+      }
+
+      glRenderer.renderFrame({
+        w: W,
+        h: H,
+        t,
+        cx: CX + gaze.x * 0.55 + dockOffsetX,
+        cy: CY + gaze.y * 0.55,
+        radiusNorm: isHalo ? 0.96 : clamp(0.47 * orbScale * (1 + audioSmooth * 0.14), 0.28, 0.68),
+        haloRgb: pal.halo,
+        coreRgb: pal.core,
+        lineRgb: pal.line,
+        lightSurface: lightSurfaceSmooth,
+        audio: audioSmooth,
+        isHalo,
+        dockMix,
+        skinIdx,
+        starCount: sCount,
+        lineVertCount: lVerts,
+      });
+    } else {
+      // Canvas 2D Fallback (only if WebGL is unavailable on VM/legacy GPU)
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineWidth = 0.55;
+      for (let i = 0; i < hubs.length; i++) {
+        for (let j = i + 1; j < hubs.length; j++) {
+          const d2 = (hubs[i].sx - hubs[j].sx) ** 2 + (hubs[i].sy - hubs[j].sy) ** 2;
+          if (d2 < 3200) {
+            ctx.strokeStyle = `rgba(${pal.line}, ${((1 - d2 / 3200) * maxAlpha).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(hubs[i].sx, hubs[i].sy);
+            ctx.lineTo(hubs[j].sx, hubs[j].sy);
+            ctx.stroke();
+          }
+        }
+      }
+      drawList.sort((a, b) => a.z - b.z);
+      for (const d of drawList) {
+        drawStar(d.sx, d.sy, d.size, d.flare, d.alpha, pal.core, resolveStarColorStr(d));
+      }
     }
 
     drawPomodoroOverlay(pal);
@@ -2749,6 +2983,19 @@
     const cur = mediaImages[mediaIndex];
     if (cur?.filePath && window.pateeez.orbMediaOpen) window.pateeez.orbMediaOpen(cur.filePath);
   });
+  // Holographic Media Sphere 3D Parallax Tilt + Moving Glass Specular Reflection
+  mediaSphere.addEventListener('mousemove', (e) => {
+    if (!mediaMode || mediaClosing || dragging) return;
+    const r = mediaSphere.getBoundingClientRect();
+    const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+    const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
+    mediaSphere.style.transform = `translate(-50%, -50%) perspective(780px) rotateX(${(-ny * 6.5).toFixed(2)}deg) rotateY(${(nx * 6.5).toFixed(2)}deg) scale(1.015)`;
+    mediaSphere.style.setProperty('--ms-x', `${Math.round(((nx + 1) * 0.5) * 100)}%`);
+    mediaSphere.style.setProperty('--ms-y', `${Math.round(((ny + 1) * 0.5) * 100)}%`);
+  });
+  mediaSphere.addEventListener('mouseleave', () => {
+    if (mediaMode && !mediaClosing) mediaSphere.style.transform = '';
+  });
 
   // =========================================================================
   // POINTER, PETTING (VUỐT VE), STARTLE & THROW-INERTIA PHYSICS
@@ -2898,6 +3145,9 @@
     };
     const next = FORMATIONS[data.shape] ? data.shape : alias[data.shape] || 'sphere';
     if (next === 'overthink' && currentShape !== 'overthink') playSfx('overthink');
+    if (next !== currentShape) {
+      morphSwirl = next === 'sphere' ? 0.55 : 1.0;
+    }
     currentShape = next;
     if (data.burst) scatterBurst = 0.95;
     clearTimeout(revertTimer);
@@ -2952,6 +3202,38 @@
     });
   }
 
+  if (window.pateeez.onOrbSurface) {
+    window.pateeez.onOrbSurface((data) => {
+      lightSurfaceTarget = data?.light ? 1 : 0;
+      if (typeof data?.debugInstant === 'boolean' && data.debugInstant) {
+        lightSurfaceSmooth = lightSurfaceTarget;
+      }
+      wakeEco();
+    });
+  }
+
+  if (window.pateeez.onOrbDock) {
+    window.pateeez.onOrbDock((data) => {
+      dockTarget = data?.docked ? 1 : 0;
+      if (typeof data?.debugInstant === 'boolean' && data.debugInstant) {
+        dockMix = dockTarget;
+      }
+      wakeEco();
+    });
+  }
+
+  if (window.pateeez.onOrbPause) {
+    window.pateeez.onOrbPause((data) => {
+      const nextPaused = Boolean(data?.paused);
+      if (nextPaused === orbPaused) return;
+      orbPaused = nextPaused;
+      if (!orbPaused) {
+        wakeEco();
+        requestAnimationFrame(tick);
+      }
+    });
+  }
+
   window.pateeez.onOrbConfig((cfg) => {
     if (!cfg) return;
     wakeEco();
@@ -2960,6 +3242,7 @@
       syncOrbLangUI();
     }
     if (cfg.palette) paletteKey = cfg.palette;
+    if (cfg.orbSkin) orbSkin = cfg.orbSkin;
     if (cfg.customColor) customRgb = hexToRgbTuple(cfg.customColor);
     syncOrbAccentVars(paletteKey, cfg.customColor);
     if (cfg.avatarForm) avatarForm = cfg.avatarForm;

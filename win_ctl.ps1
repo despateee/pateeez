@@ -13,6 +13,7 @@
 #   TOPMOST <hwnd1,hwnd2,...>       -> silent SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE) -> "OK"
 #   MOUSE_BTN                       -> "OK <bitmask: 0=none, 1=L, 2=R, 3=both>"
 #   LUMA <x> <y> <w> <h>            -> "OK <0..255 avg screen luminance at rect>"
+#   BACKDROP <x> <y> <w> <h> [maxW] -> "OK <luma> data:image/jpeg;base64,<downscaled frosted backdrop>"
 #   OCR_FILE <imgPath>              -> "OK <single-line local Windows.Media.Ocr text>"
 #   PROC_MATCH <csv_names>          -> "OK <matched_csv>" (fast <2ms running game/launcher scanner, Vanguard-safe)
 #   QUIT
@@ -20,10 +21,15 @@ $ErrorActionPreference = "Stop"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [Console]::InputEncoding = $utf8
 [Console]::OutputEncoding = $utf8
+Add-Type -AssemblyName System.Drawing
 
-Add-Type -TypeDefinition @"
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
 using System;
+using System.IO;
 using System.Text;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Diagnostics;
 using System.Threading;
 using System.Runtime.InteropServices;
@@ -93,6 +99,60 @@ public class PtzWinBridge {
   [DllImport("gdi32.dll")] public static extern uint GetPixel(IntPtr hdc, int x, int y);
   [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr hObject);
   [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
+  [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);
+
+  public static void EnablePerMonitorDpi() {
+    try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch {}
+  }
+
+  // Fast ~6ms desktop backdrop capture + average luminance for true VisionOS behind-window frosted glass!
+  public static string SampleBackdrop(int x, int y, int w, int h, int maxW) {
+    int sw = Math.Max(16, w);
+    int sh = Math.Max(16, h);
+    int tw = Math.Max(24, Math.Min(maxW > 0 ? maxW : 240, sw));
+    int th = Math.Max(16, (int)Math.Round((double)sh * tw / sw));
+    try {
+      using (var raw = new Bitmap(sw, sh, PixelFormat.Format24bppRgb)) {
+        using (var gRaw = Graphics.FromImage(raw)) {
+          gRaw.CopyFromScreen(x, y, 0, 0, new Size(sw, sh), CopyPixelOperation.SourceCopy);
+        }
+        using (var small = new Bitmap(tw, th, PixelFormat.Format24bppRgb)) {
+          using (var gSmall = Graphics.FromImage(small)) {
+            gSmall.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            gSmall.DrawImage(raw, 0, 0, tw, th);
+          }
+          long sum = 0; int cnt = 0;
+          int stepX = Math.Max(1, tw / 6);
+          int stepY = Math.Max(1, th / 6);
+          for (int ix = stepX / 2; ix < tw; ix += stepX) {
+            for (int iy = stepY / 2; iy < th; iy += stepY) {
+              Color c = small.GetPixel(ix, iy);
+              sum += (c.R * 299 + c.G * 587 + c.B * 114) / 1000;
+              cnt++;
+            }
+          }
+          int luma = cnt > 0 ? (int)(sum / cnt) : 30;
+          ImageCodecInfo jpgEnc = null;
+          foreach (var enc in ImageCodecInfo.GetImageEncoders()) {
+            if (enc.MimeType == "image/jpeg") { jpgEnc = enc; break; }
+          }
+          using (var ms = new MemoryStream()) {
+            if (jpgEnc != null) {
+              using (var ep = new EncoderParameters(1)) {
+                ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 70L);
+                small.Save(ms, jpgEnc, ep);
+              }
+            } else {
+              small.Save(ms, ImageFormat.Jpeg);
+            }
+            return luma.ToString() + " data:image/jpeg;base64," + Convert.ToBase64String(ms.ToArray());
+          }
+        }
+      }
+    } catch {
+      return SampleRectLuma(x, y, sw, sh).ToString() + " ";
+    }
+  }
 
   // Single-call 4x4 StretchBlt luminance probe (~6ms) for automatic Light/Dark sheer glass adaptation
   public static int SampleRectLuma(int x, int y, int w, int h) {
@@ -279,6 +339,7 @@ public class PtzWinBridge {
 
 $script:OcrEngine = $null
 $script:OcrInitTried = $false
+[PtzWinBridge]::EnablePerMonitorDpi()
 
 function Await-WinRtOp($winRtOp, [Type]$resultType) {
   $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
@@ -454,6 +515,11 @@ while ($true) {
       "LUMA" {
         $lx = [int]$f[1]; $ly = [int]$f[2]; $lw = [int]$f[3]; $lh = [int]$f[4]
         Reply ("OK " + [PtzWinBridge]::SampleRectLuma($lx, $ly, $lw, $lh))
+      }
+      "BACKDROP" {
+        $bx = [int]$f[1]; $by = [int]$f[2]; $bw = [int]$f[3]; $bh = [int]$f[4]
+        $mw = if ($f.Length -gt 5 -and $f[5] -match '^\d+$') { [int]$f[5] } else { 240 }
+        Reply ("OK " + [PtzWinBridge]::SampleBackdrop($bx, $by, $bw, $bh, $mw))
       }
       "OCR_FILE" {
         $txt = Read-OcrFromFile $f[1]

@@ -6,32 +6,34 @@
   <style>
     :root {
       --glass-a: 0.80;
+      --frost-img: none;
+      --frost-on: 0;
       --glass-bg: rgba(11, 14, 22, var(--glass-a));
-      --glass-border: rgba(255, 255, 255, 0.17);
-      --glass-highlight: rgba(255, 255, 255, 0.14);
+      --glass-border: rgba(255, 255, 255, 0.19);
+      --glass-highlight: rgba(255, 255, 255, 0.22);
       --ink: #f8fafc;
-      --ink-muted: rgba(226, 232, 240, 0.74);
+      --ink-muted: rgba(226, 232, 240, 0.78);
       --ink-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.52);
-      --btn-bg: rgba(255, 255, 255, 0.08);
-      --btn-border: rgba(255, 255, 255, 0.18);
-      --btn-hover: rgba(255, 255, 255, 0.16);
-      --code-bg: rgba(6, 9, 16, 0.48);
+      --btn-bg: rgba(255, 255, 255, 0.09);
+      --btn-border: rgba(255, 255, 255, 0.19);
+      --btn-hover: rgba(255, 255, 255, 0.18);
+      --code-bg: rgba(6, 9, 16, 0.52);
       --tail-fill: rgba(11, 14, 22, var(--glass-a));
-      --tail-stroke: rgba(255, 255, 255, 0.18);
+      --tail-stroke: rgba(255, 255, 255, 0.20);
     }
     body.theme-light {
-      --glass-bg: rgba(248, 250, 252, calc(var(--glass-a) + 0.06));
-      --glass-border: rgba(15, 23, 42, 0.16);
-      --glass-highlight: rgba(255, 255, 255, 0.85);
+      --glass-bg: rgba(248, 250, 252, calc(var(--glass-a) + 0.05));
+      --glass-border: rgba(15, 23, 42, 0.17);
+      --glass-highlight: rgba(255, 255, 255, 0.92);
       --ink: #0f172a;
-      --ink-muted: rgba(15, 23, 42, 0.68);
+      --ink-muted: rgba(15, 23, 42, 0.72);
       --ink-shadow: none;
-      --btn-bg: rgba(15, 23, 42, 0.06);
-      --btn-border: rgba(15, 23, 42, 0.16);
-      --btn-hover: rgba(15, 23, 42, 0.13);
-      --code-bg: rgba(15, 23, 42, 0.07);
-      --tail-fill: rgba(248, 250, 252, calc(var(--glass-a) + 0.06));
-      --tail-stroke: rgba(15, 23, 42, 0.16);
+      --btn-bg: rgba(15, 23, 42, 0.065);
+      --btn-border: rgba(15, 23, 42, 0.17);
+      --btn-hover: rgba(15, 23, 42, 0.14);
+      --code-bg: rgba(15, 23, 42, 0.075);
+      --tail-fill: rgba(248, 250, 252, calc(var(--glass-a) + 0.05));
+      --tail-stroke: rgba(15, 23, 42, 0.17);
     }
     * { box-sizing: border-box; user-select: none; }
     html, body {
@@ -62,9 +64,10 @@
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
-    /* ULTRA-CLEAN 80% SEE-THROUGH MINIMAL GLASS — ZERO STARS, ZERO CLUTTER, ZERO SHADOW SMUDGE */
+    /* REAL FROSTED VISIONOS LIQUID GLASS — ZERO STARS, ZERO CLUTTER, ZERO SHADOW SMUDGE */
     .pill {
       position: relative;
+      isolation: isolate;
       width: 100%;
       max-height: 236px;
       padding: 10px 13px;
@@ -76,6 +79,23 @@
       color: var(--ink);
       display: flex;
       flex-direction: column;
+    }
+    .pill::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      z-index: -2;
+      pointer-events: none;
+      background-image: var(--frost-img);
+      background-attachment: fixed;
+      background-position: 0 0;
+      background-size: 478px 268px;
+      background-repeat: no-repeat;
+      opacity: var(--frost-on);
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      :root { --frost-on: 0 !important; --glass-a: 0.94 !important; }
     }
     .bubble-shell.compact .pill {
       padding: 8px 11px;
@@ -122,8 +142,10 @@
     .text {
       font-size: 12.6px; line-height: 1.48; color: var(--ink); font-weight: 500;
       text-shadow: var(--ink-shadow);
-      overflow-y: auto; max-height: 144px; padding-right: 4px;
+      overflow-y: auto; max-height: 144px; padding: 2px 4px 4px 0;
       user-select: text;
+      -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 10px), transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 10px), transparent 100%);
     }
     .bubble-shell.compact .text {
       font-size: 12px; line-height: 1.44; max-height: 112px;
@@ -441,9 +463,35 @@
       }
     }
 
+    function applyFrostedBackdrop(dataUrl) {
+      if (!dataUrl) {
+        document.documentElement.style.setProperty('--frost-on', '0');
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = img.naturalWidth || 220;
+          c.height = img.naturalHeight || 124;
+          const cx = c.getContext('2d');
+          cx.filter = 'blur(9px) saturate(155%)';
+          // Bleed edges slightly so Gaussian blur has zero dark fringe on border
+          cx.drawImage(img, -12, -12, c.width + 24, c.height + 24);
+          const blurred = c.toDataURL('image/jpeg', 0.80);
+          document.documentElement.style.setProperty('--frost-img', `url("${blurred}")`);
+          document.documentElement.style.setProperty('--frost-on', '1');
+        } catch (_) {}
+      };
+      img.src = dataUrl;
+    }
+
     window.pateeez.onToastShow((data) => applyBubblePayload(data));
     if (window.pateeez.onToastSurface) {
-      window.pateeez.onToastSurface((d) => document.body.classList.toggle('theme-light', Boolean(d?.light)));
+      window.pateeez.onToastSurface((d) => {
+        document.body.classList.toggle('theme-light', Boolean(d?.light));
+        if (typeof d?.backdrop === 'string') applyFrostedBackdrop(d.backdrop);
+      });
     }
     if (window.pateeez.onToastConfig) {
       window.pateeez.onToastConfig((cfg) => {

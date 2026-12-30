@@ -42,6 +42,7 @@
       "preload.js",
       "i18n.js",
       "orb.html",
+      "orb_gl.js",
       "orb.js",
       "toast.html",
       "snip.html",

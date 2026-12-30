@@ -147,6 +147,28 @@ class WinDaemonBridge {
     return 30;
   }
 
+  async captureBackdrop(x, y, w, h, maxW = 240) {
+    const raw = await this.send(
+      'BACKDROP',
+      String(Math.round(x)),
+      String(Math.round(y)),
+      String(Math.max(16, Math.round(w))),
+      String(Math.max(16, Math.round(h))),
+      String(Math.max(32, Math.round(maxW)))
+    ).catch(() => 'OK 30 ');
+    if (raw && raw.startsWith('OK ')) {
+      const body = raw.slice(3);
+      const sp = body.indexOf(' ');
+      const luma = parseInt(sp >= 0 ? body.slice(0, sp) : body, 10);
+      const dataUrl = sp >= 0 ? body.slice(sp + 1).trim() : '';
+      return {
+        luma: Number.isFinite(luma) ? luma : 30,
+        dataUrl: dataUrl.startsWith('data:image/') ? dataUrl : '',
+      };
+    }
+    return { luma: 30, dataUrl: '' };
+  }
+
   async ocrFile(filePath) {
     if (!filePath || !fs.existsSync(filePath)) return '';
     const raw = await this.send('OCR_FILE', filePath).catch(() => 'OK ');

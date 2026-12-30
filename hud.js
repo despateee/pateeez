@@ -104,6 +104,7 @@
   const btnTtsToggle = document.getElementById('btn-tts-toggle');
   const btnZenToggle = document.getElementById('btn-zen-toggle');
   const btnGameToggle = document.getElementById('btn-game-toggle');
+  const btnEdgeDockToggle = document.getElementById('btn-edgedock-toggle');
   const btnGreetToggle = document.getElementById('btn-greet-toggle');
   const rngOpacity = document.getElementById('rng-opacity');
   const valOpacity = document.getElementById('val-opacity');
@@ -219,6 +220,29 @@
   function applySurfaceTone(isLight) {
     document.body.classList.toggle('theme-light', Boolean(isLight));
   }
+  function applyFrostedBackdrop(dataUrl, w, h) {
+    if (!dataUrl) {
+      document.documentElement.style.setProperty('--frost-on', '0');
+      return;
+    }
+    if (w) document.documentElement.style.setProperty('--frost-w', `${Math.round(w)}px`);
+    if (h) document.documentElement.style.setProperty('--frost-h', `${Math.round(h)}px`);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth || 240;
+        c.height = img.naturalHeight || 194;
+        const cx = c.getContext('2d');
+        cx.filter = 'blur(10px) saturate(155%)';
+        cx.drawImage(img, -12, -12, c.width + 24, c.height + 24);
+        const blurred = c.toDataURL('image/jpeg', 0.80);
+        document.documentElement.style.setProperty('--frost-img', `url("${blurred}")`);
+        document.documentElement.style.setProperty('--frost-on', '1');
+      } catch (_) {}
+    };
+    img.src = dataUrl;
+  }
   function applyGlassOpacity(pct) {
     const clamped = Math.max(15, Math.min(95, Math.round(Number(pct) || 78)));
     document.documentElement.style.setProperty('--glass-a', (clamped / 100).toFixed(2));
@@ -226,8 +250,20 @@
     if (valOpacity) valOpacity.textContent = `${clamped}%`;
   }
   if (window.pateeez.onHudSurface) {
-    window.pateeez.onHudSurface((d) => applySurfaceTone(Boolean(d?.light)));
+    window.pateeez.onHudSurface((d) => {
+      applySurfaceTone(Boolean(d?.light));
+      if (typeof d?.backdrop === 'string') applyFrostedBackdrop(d.backdrop, d.w, d.h);
+    });
   }
+  // VisionOS Specular Rim pointer sheen (0% GPU cost when idle)
+  document.addEventListener('mousemove', (e) => {
+    for (const el of [commandBar, upperPanel]) {
+      if (!el || el.classList.contains('hidden')) continue;
+      const r = el.getBoundingClientRect();
+      el.style.setProperty('--mx', `${Math.round(e.clientX - r.left)}px`);
+      el.style.setProperty('--my', `${Math.round(e.clientY - r.top)}px`);
+    }
+  }, { passive: true });
 
   // =========================================================================
   // BILINGUAL LIVE SWITCHER (VI <-> EN)
@@ -1258,11 +1294,21 @@
     });
   });
 
+  document.querySelectorAll('.skin-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const sk = btn.dataset.skin || 'astra';
+      currentConfig.orbSkin = sk;
+      document.querySelectorAll('.skin-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      await window.pateeez.saveConfig({ orbSkin: sk });
+    });
+  });
+
   function syncSmartToggles() {
     const sfxOn = currentConfig.sfxEnabled !== false;
     const ttsOn = Boolean(currentConfig.autoSpeak);
     const zenOn = currentConfig.zenFullscreen !== false;
     const gameOn = currentConfig.gameCoachEnabled !== false;
+    const edgeOn = currentConfig.edgeDockEnabled !== false;
     const greetOn = currentProfile?.schedule?.greetingsEnabled !== false;
     const onTxt = tr('on');
     const offTxt = tr('off');
@@ -1270,6 +1316,7 @@
     if (btnTtsToggle) { btnTtsToggle.classList.toggle('on', ttsOn); btnTtsToggle.textContent = ttsOn ? onTxt : offTxt; }
     if (btnZenToggle) { btnZenToggle.classList.toggle('on', zenOn); btnZenToggle.textContent = zenOn ? onTxt : offTxt; }
     if (btnGameToggle) { btnGameToggle.classList.toggle('on', gameOn); btnGameToggle.textContent = gameOn ? onTxt : offTxt; }
+    if (btnEdgeDockToggle) { btnEdgeDockToggle.classList.toggle('on', edgeOn); btnEdgeDockToggle.textContent = edgeOn ? onTxt : offTxt; }
     if (btnGreetToggle) { btnGreetToggle.classList.toggle('on', greetOn); btnGreetToggle.textContent = greetOn ? onTxt : offTxt; }
     const newsOn = Boolean(currentProfile.aiNewsEnabled);
     if (btnAiNews) { btnAiNews.classList.toggle('on', newsOn); btnAiNews.textContent = newsOn ? onTxt : offTxt; }
@@ -1411,6 +1458,13 @@
       currentConfig.gameCoachEnabled = currentConfig.gameCoachEnabled === false;
       syncSmartToggles();
       await window.pateeez.saveConfig({ gameCoachEnabled: currentConfig.gameCoachEnabled });
+    });
+  }
+  if (btnEdgeDockToggle) {
+    btnEdgeDockToggle.addEventListener('click', async () => {
+      currentConfig.edgeDockEnabled = currentConfig.edgeDockEnabled === false;
+      syncSmartToggles();
+      await window.pateeez.saveConfig({ edgeDockEnabled: currentConfig.edgeDockEnabled });
     });
   }
   if (rngOpacity) {
@@ -2350,6 +2404,7 @@
   // --- IPC Events ---
   window.pateeez.onHudOpened(async (data) => {
     if (typeof data.light === 'boolean') applySurfaceTone(data.light);
+    if (typeof data.backdrop === 'string') applyFrostedBackdrop(data.backdrop, data.backdropW, data.backdropH);
     currentConfig = { hotkeys: { ...DEFAULT_HKS }, ...(data.config || {}) };
     currentProfile = {
       lang: 'vi',
@@ -2387,6 +2442,8 @@
 
     const avForm = currentConfig.avatarForm || 'astra';
     document.querySelectorAll('.form-opt').forEach((b) => b.classList.toggle('active', b.dataset.form === avForm));
+    const sk = currentConfig.orbSkin || 'astra';
+    document.querySelectorAll('.skin-btn').forEach((b) => b.classList.toggle('active', b.dataset.skin === sk));
 
     const pal = currentConfig.palette || 'ice';
     document.querySelectorAll('.pal-btn').forEach((b) => b.classList.toggle('active', b.dataset.palette === pal));

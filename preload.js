@@ -32,6 +32,9 @@ contextBridge.exposeInMainWorld('pateeez', {
   onOrbAudio: (cb) => ipcRenderer.on('orb:audio', (_e, data) => cb(data)),
   onOrbZen: (cb) => ipcRenderer.on('orb:zen', (_e, data) => cb(data)),
   onOrbSfx: (cb) => ipcRenderer.on('orb:sfx', (_e, data) => cb(data)),
+  onOrbSurface: (cb) => ipcRenderer.on('orb:surface', (_e, data) => cb(data)),
+  onOrbDock: (cb) => ipcRenderer.on('orb:dock', (_e, data) => cb(data)),
+  onOrbPause: (cb) => ipcRenderer.on('orb:pause', (_e, data) => cb(data)),
 
   // Region Snipping Overlay APIs (Alt+S)
   snipDone: (data) => ipcRenderer.send('snip:done', data),

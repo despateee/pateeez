@@ -31,13 +31,53 @@
     #sel-box {
       position: absolute;
       display: none;
-      border: 1.5px solid var(--accent);
+      border: 1px solid rgba(var(--accent-rgb), 0.85);
       box-shadow:
-        0 0 0 9999px rgba(4, 8, 18, 0.46),
-        0 0 20px rgba(var(--accent-rgb), 0.55),
-        inset 0 0 12px rgba(var(--accent-rgb), 0.22);
-      border-radius: 6px;
+        0 0 0 9999px rgba(4, 8, 18, 0.48),
+        0 0 24px rgba(var(--accent-rgb), 0.45);
+      border-radius: 5px;
       pointer-events: none;
+    }
+    .sel-corner {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-color: #ffffff;
+      border-style: solid;
+      border-width: 0;
+      filter: drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.95));
+    }
+    .sc-tl { top: -2px; left: -2px; border-top-width: 2.5px; border-left-width: 2.5px; border-top-left-radius: 5px; }
+    .sc-tr { top: -2px; right: -2px; border-top-width: 2.5px; border-right-width: 2.5px; border-top-right-radius: 5px; }
+    .sc-bl { bottom: -2px; left: -2px; border-bottom-width: 2.5px; border-left-width: 2.5px; border-bottom-left-radius: 5px; }
+    .sc-br { bottom: -2px; right: -2px; border-bottom-width: 2.5px; border-right-width: 2.5px; border-bottom-right-radius: 5px; }
+    .guide-h, .guide-v {
+      position: fixed;
+      pointer-events: none;
+      background: rgba(var(--accent-rgb), 0.34);
+    }
+    .guide-h { left: 0; right: 0; height: 1px; }
+    .guide-v { top: 0; bottom: 0; width: 1px; }
+    #loupe {
+      position: fixed;
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.85);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52), 0 0 12px rgba(var(--accent-rgb), 0.45);
+      overflow: hidden;
+      pointer-events: none;
+      display: none;
+      background: #060a14;
+    }
+    #loupe canvas { width: 100%; height: 100%; display: block; }
+    #loupe::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(to right, transparent calc(50% - 0.5px), rgba(var(--accent-rgb), 0.78) 50%, transparent calc(50% + 0.5px)),
+        linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(var(--accent-rgb), 0.78) 50%, transparent calc(50% + 0.5px));
     }
     #size-pill {
       position: absolute;
@@ -83,7 +123,14 @@
 <body>
   <canvas id="bg-canvas"></canvas>
   <div id="shade"></div>
-  <div id="sel-box"><div id="size-pill">0 × 0</div></div>
+  <div class="guide-h" id="guide-h"></div>
+  <div class="guide-v" id="guide-v"></div>
+  <div id="sel-box">
+    <span class="sel-corner sc-tl"></span><span class="sel-corner sc-tr"></span>
+    <span class="sel-corner sc-bl"></span><span class="sel-corner sc-br"></span>
+    <div id="size-pill">0 × 0 px</div>
+  </div>
+  <div id="loupe"><canvas id="loupe-canvas" width="96" height="96"></canvas></div>
   <div id="hint-pill">
     <span class="dot"></span>
     <span id="hint-txt">Kéo chuột khoanh vùng cần hỏi PATEEEZ • Nhấn Esc hoặc Chuột phải để hủy</span>
@@ -96,6 +143,28 @@
     const selBox = document.getElementById('sel-box');
     const sizePill = document.getElementById('size-pill');
     const hintTxt = document.getElementById('hint-txt');
+    const guideH = document.getElementById('guide-h');
+    const guideV = document.getElementById('guide-v');
+    const loupeEl = document.getElementById('loupe');
+    const loupeCanvas = document.getElementById('loupe-canvas');
+    const loupeCtx = loupeCanvas.getContext('2d');
+
+    function updateCrosshairAndLoupe(cx, cy) {
+      if (guideH) guideH.style.top = `${cy}px`;
+      if (guideV) guideV.style.left = `${cx}px`;
+      if (!sourceImg || !loupeEl) return;
+      loupeEl.style.display = 'block';
+      const lx = cx + 22 + 96 > window.innerWidth ? cx - 118 : cx + 22;
+      const ly = cy + 22 + 96 > window.innerHeight ? cy - 118 : cy + 22;
+      loupeEl.style.left = `${lx}px`;
+      loupeEl.style.top = `${ly}px`;
+      const scaleX = sourceImg.naturalWidth / Math.max(1, window.innerWidth);
+      const scaleY = sourceImg.naturalHeight / Math.max(1, window.innerHeight);
+      const srcSz = 38;
+      loupeCtx.imageSmoothingEnabled = false;
+      loupeCtx.clearRect(0, 0, 96, 96);
+      loupeCtx.drawImage(sourceImg, cx * scaleX - srcSz / 2, cy * scaleY - srcSz / 2, srcSz, srcSz, 0, 0, 96, 96);
+    }
 
     let sourceImg = null;
     let dragging = false;
@@ -118,6 +187,9 @@
       dragging = false;
       selBox.style.display = 'none';
       shadeEl.style.display = 'block';
+      if (loupeEl) loupeEl.style.display = 'none';
+      if (guideH) guideH.style.display = 'block';
+      if (guideV) guideV.style.display = 'block';
 
       const img = new Image();
       img.onload = () => {
@@ -140,11 +212,14 @@
       startY = e.clientY;
       curRect = { x: startX, y: startY, w: 0, h: 0 };
       shadeEl.style.display = 'none';
+      if (guideH) guideH.style.display = 'none';
+      if (guideV) guideV.style.display = 'none';
       selBox.style.display = 'block';
       updateBox();
     });
 
     window.addEventListener('mousemove', (e) => {
+      updateCrosshairAndLoupe(e.clientX, e.clientY);
       if (!dragging) return;
       const x1 = Math.min(startX, e.clientX);
       const y1 = Math.min(startY, e.clientY);
@@ -159,7 +234,7 @@
       selBox.style.top = `${curRect.y}px`;
       selBox.style.width = `${curRect.w}px`;
       selBox.style.height = `${curRect.h}px`;
-      sizePill.textContent = `${Math.round(curRect.w)} × ${Math.round(curRect.h)}`;
+      sizePill.textContent = `${Math.round(curRect.w)} × ${Math.round(curRect.h)} px`;
       sizePill.style.top = curRect.y < 32 ? '6px' : '-26px';
       sizePill.style.left = '0px';
     }
