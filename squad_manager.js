@@ -1,5 +1,6 @@
 /* PATEEEZ Squad — Multi-Companion Roster Manager (Unlimited Profiles, Shared Memory, Independent Brains & Banter Scripts) */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const PALETTE_HEX = {
@@ -100,6 +101,7 @@ function getBotBrandLogoShape(bot) {
   if (br === 'claude_web') return 'logo_claude';
   if (br === 'chatgpt_web') return 'logo_openai';
   if (br === 'ollama') return 'logo_ollama';
+  if (br === 'antigravity') return 'logo_antigravity';
   if (br === 'api') {
     const prov = String(bot.apiProvider || '').toLowerCase();
     const mod = String(bot.selectedModel || bot.apiModel || '').toLowerCase();
@@ -208,11 +210,41 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       homeRx: null,
       homeRy: null,
     },
+    {
+      id: 'antigravity-bot',
+      isPrimary: false,
+      enabled: fs.existsSync(path.join(os.homedir(), '.gemini', 'config')),
+      name: 'ANTIGRAVITY',
+      selfRef: 'tui',
+      addressUser: 'bro',
+      persona: 'jarvis',
+      customPersonaNote: 'Trợ lý kỹ thuật kết nối trực tiếp Antigravity & MCP (AutoCAD, SketchUp, Rhino, Desktop Pilot), tự đồng bộ biểu cảm theo tiến trình Antigravity.',
+      palette: 'violet',
+      customColor: '#a78bfa',
+      orbSkin: 'hextech',
+      avatarForm: 'jarvis',
+      scale: 0.88,
+      brain: 'antigravity',
+      selectedModel: 'flash',
+      apiProvider: 'gemini',
+      apiModel: '',
+      apiKey: '',
+      apiBaseUrl: '',
+      ollamaUrl: 'http://127.0.0.1:11434',
+      ollamaModel: '',
+      talkLevel: 'quiet',
+      smartVisionEnabled: false,
+      smartVisionIntervalSec: 300,
+      smartVisionModel: '',
+      homeZone: 'auto',
+      homeRx: null,
+      homeRy: null,
+    },
   ];
 }
 
 function sanitizeBot(raw, fallback = {}) {
-  const validBrains = ['gemini_web', 'claude_web', 'chatgpt_web', 'ollama', 'api'];
+  const validBrains = ['gemini_web', 'claude_web', 'chatgpt_web', 'ollama', 'api', 'antigravity'];
   const validPalettes = ['ice', 'gold', 'violet', 'rose', 'emerald', 'crimson', 'custom'];
   const validSkins = ['astra', 'prism', 'jarvis', 'nebula', 'hextech'];
   const validForms = ['astra', 'saturn', 'prism', 'atom', 'lotus', 'jarvis', 'quantum', 'fireflies'];
@@ -292,14 +324,23 @@ class SquadManager {
             list.unshift(prim);
           }
         }
+        // One-time migration: add optional Antigravity MCP bot to existing rosters if not present yet
+        let seededAntigravity = Boolean(raw?.seededAntigravity);
+        if (!seededAntigravity && !list.some((b) => b.brain === 'antigravity' || b.id === 'antigravity-bot')) {
+          const antiDef = defaults.find((d) => d.id === 'antigravity-bot');
+          if (antiDef) list.push(antiDef);
+          seededAntigravity = true;
+        }
         this.state = {
           activeBotId: String(raw?.activeBotId || 'pateeez-prime'),
           displayMode: raw?.displayMode === 'parallel' ? 'parallel' : 'fission',
           banterEnabled: raw?.banterEnabled !== false,
           streamsEnabled: raw?.streamsEnabled !== false,
           avoidWorkArea: raw?.avoidWorkArea !== false,
+          seededAntigravity,
           companions: list,
         };
+        if (!raw?.seededAntigravity) this.save();
         if (!this.getActiveBots().some((b) => b.id === this.state.activeBotId) && this.state.activeBotId !== 'all') {
           this.state.activeBotId = 'pateeez-prime';
         }
@@ -312,6 +353,7 @@ class SquadManager {
       banterEnabled: true,
       streamsEnabled: true,
       avoidWorkArea: true,
+      seededAntigravity: true,
       companions: defaults,
     };
     this.save();
@@ -364,6 +406,10 @@ class SquadManager {
 
   getBot(id) {
     return this.state.companions.find((b) => b.id === id) || null;
+  }
+
+  getAntigravityBot(onlyEnabled = false) {
+    return this.state.companions.find((b) => b.brain === 'antigravity' && (!onlyEnabled || b.enabled)) || null;
   }
 
   getActiveTargetId() {

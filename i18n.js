@@ -112,6 +112,7 @@
       { id: 'logo_claude', label: '✳ Logo Claude', cat: 'brand', trigger: 'Tia mặt trời 12 nhánh Anthropic Claude — tự khoe đặc trưng hãng khi xuất hiện hoặc trả lời' },
       { id: 'logo_openai', label: '✺ Logo ChatGPT', cat: 'brand', trigger: 'Bông hoa lục giác đan xen OpenAI — tự xoay khoe hãng khi được gọi hoặc gáy nhẹ cùng đội' },
       { id: 'logo_ollama', label: '🦙 Logo Ollama', cat: 'brand', trigger: 'Huy hiệu Local AI Offline — tự hiện với các bot chạy thuần trên card màn hình máy bạn' },
+      { id: 'logo_antigravity', label: '✦ Logo Antigravity', cat: 'brand', trigger: 'Biểu tượng Delta không trọng lực Antigravity — tự khoe khi bot Antigravity phân thân hoặc đồng bộ MCP' },
     ],
     en: [
       // --- 16 LIVING EMOTIONS & CURSOR BOND (cat: 'life') ---
@@ -168,6 +169,7 @@
       { id: 'logo_claude', label: '✳ Claude Logo', cat: 'brand', trigger: 'Anthropic 12-ray sunburst — signature Claude flex on spawn, reply & banter' },
       { id: 'logo_openai', label: '✺ OpenAI Logo', cat: 'brand', trigger: 'Interwoven 6-petal ChatGPT blossom — rotates proudly for OpenAI bots' },
       { id: 'logo_ollama', label: '🦙 Ollama Logo', cat: 'brand', trigger: 'Local Offline AI crest — shown by GPU-powered Ollama companions' },
+      { id: 'logo_antigravity', label: '✦ Antigravity Logo', cat: 'brand', trigger: 'Zero-gravity cosmic delta emblem — shown when Antigravity bot splits or syncs via MCP' },
     ],
   };
 
@@ -290,7 +292,7 @@
       roamStill: 'Đứng yên',
       lblScale: 'Cỡ quả cầu',
       lblScatter: 'Độ bung sao',
-      lblTryShapes: '50 biểu cảm & Logo hãng — bấm để xem trên con đang chọn:',
+      lblTryShapes: '51 biểu cảm & Logo hãng — bấm để xem trên con đang chọn:',
       catAll: 'Tất cả (50)',
       catLife: '💫 Cảm xúc (17)',
       catWork: '⚡ Công việc (17)',
@@ -464,7 +466,7 @@
       roamStill: 'Stay Still',
       lblScale: 'Orb Size',
       lblScatter: 'Touch Scatter',
-      lblTryShapes: '50 expressions & AI brand logos — click to preview on active bot:',
+      lblTryShapes: '51 expressions & AI brand logos — click to preview on active bot:',
       catAll: 'All (50)',
       catLife: '💫 Living (17)',
       catWork: '⚡ Work (17)',

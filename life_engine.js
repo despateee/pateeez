@@ -19,8 +19,8 @@ const CURATED_SHAPE_IDS = [
   'gaming', 'trophy', 'lol', 'yasuo_q',
   'yasuo_w', 'leesin_r', 'zed_r', 'lux_r',
   'lol_mastery', 'lol_ping', 'lol_defeat', 'lol_penta',
-  // 4 AI Provider Brand Logos
-  'logo_gemini', 'logo_claude', 'logo_openai', 'logo_ollama',
+  // 5 AI Provider Brand Logos
+  'logo_gemini', 'logo_claude', 'logo_openai', 'logo_ollama', 'logo_antigravity',
 ];
 
 const CURATED_SET = new Set(CURATED_SHAPE_IDS);

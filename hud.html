@@ -126,20 +126,7 @@
             <div class="cc-pills-wrap" id="cc-squad-pills"></div>
           </div>
 
-          <!-- 2. Super-Intelligence Antigravity MCP Hub -->
-          <div class="glass-card cc-card">
-            <div class="field-row">
-              <span class="field-label" id="cc-lbl-mcp">⚡ Siêu Trí Tuệ · Antigravity MCP</span>
-              <div style="display:flex;align-items:center;gap:5px;">
-                <span class="conn-badge ok" id="cc-mcp-badge">...</span>
-                <button type="button" class="mini-pill-btn" id="btn-cc-mcp-refresh" title="Quét lại MCP từ Antigravity">↻</button>
-                <button type="button" class="switch-btn on" id="btn-cc-mcp-toggle">BẬT</button>
-              </div>
-            </div>
-            <div class="cc-pills-wrap" id="cc-mcp-pills"></div>
-          </div>
-
-          <!-- 3. Voice (9 VN Voices) & Focus Mode -->
+          <!-- 2. Voice (10 VI/EN Voices) & Focus Mode -->
           <div class="glass-card cc-card">
             <div class="cc-voice-row">
               <select class="glass-input" id="cc-tts-voice" style="flex:1;"></select>
@@ -178,24 +165,23 @@
             </div>
           </div>
 
-          <!-- 5. Clean Footer: Open Advanced Drawer + Startup + Quit -->
+          <!-- 4. Clean Footer: Open Advanced Drawer + Startup + Quit -->
           <div class="cc-footer">
             <button type="button" class="cc-adv-btn" id="btn-open-advanced">
               <span>⚙ Cài đặt nâng cao</span>
-              <span class="cc-adv-sub" id="cc-adv-sub">Bot · MCP · Nhắc nhở · Vật lý ›</span>
+              <span class="cc-adv-sub" id="cc-adv-sub">Đội ngũ · Nhắc nhở · Vật lý ›</span>
             </button>
             <button type="button" class="mini-pill-btn" id="btn-cc-autolaunch" title="Bật cùng Windows">Win: BẬT</button>
             <button type="button" class="mini-pill-btn danger" id="btn-cc-quit">Tắt</button>
           </div>
         </div>
 
-        <!-- VIEW B (ON DEMAND): FULL ADVANCED SETTINGS WITH BACK BUTTON -->
+        <!-- VIEW B (ON DEMAND): FULL ADVANCED SETTINGS (3 CLEAN TABS) -->
         <div class="adv-view hidden" id="settings-advanced-view">
           <div class="adv-top-bar">
             <button type="button" class="mini-pill-btn" id="btn-back-control">‹ Gọn</button>
-            <div class="set-tabs-bar adv-tabs-4">
+            <div class="set-tabs-bar">
               <button class="set-tab-btn active" data-stab="personal" data-i18n="tabPersonal">Đội ngũ &amp; Hồ sơ</button>
-              <button class="set-tab-btn" data-stab="mcp" id="tab-btn-mcp">⚡ Antigravity MCP</button>
               <button class="set-tab-btn" data-stab="schedule" data-i18n="tabSchedule">Nhắc nhở</button>
               <button class="set-tab-btn" data-stab="visual" data-i18n="tabVisual">Vật lý &amp; Hệ thống</button>
             </div>
@@ -277,6 +263,7 @@
                       <option value="gemini_web">Gemini Web (0đ)</option>
                       <option value="claude_web">Claude Web (claude.ai)</option>
                       <option value="chatgpt_web">ChatGPT Web (chatgpt.com)</option>
+                      <option value="antigravity">Antigravity MCP (Đồng bộ Anti)</option>
                       <option value="ollama">Local Ollama (Offline)</option>
                       <option value="api">Cloud API (SSE)</option>
                     </select>
@@ -334,6 +321,47 @@
                     <input type="password" class="glass-input" id="sq-ed-key" placeholder="API Key..." />
                     <input type="text" class="glass-input" id="sq-ed-api-base" placeholder="Base URL (tùy chọn)" />
                   </div>
+                </div>
+
+                <!-- Antigravity Bot Inline Brain & MCP Controls (ONLY visible on Antigravity bot!) -->
+                <div class="sq-brain-box hidden" id="sq-ed-antigravity-row">
+                  <div class="field-row">
+                    <span class="micro-lbl">✦ Kết nối Antigravity MCP &amp; Biểu cảm</span>
+                    <div style="display:flex;align-items:center;gap:4px;">
+                      <span class="conn-badge" id="adv-anti-badge">...</span>
+                      <button type="button" class="mini-pill-btn" id="btn-adv-mcp-refresh" title="Quét lại MCP Tools">↻</button>
+                    </div>
+                  </div>
+                  <div class="tiny-sub" id="adv-anti-sub">Bật bot này trong danh sách bên trái = tự bật Plugin MCP <code>pateeez</code> &amp; đồng bộ biểu cảm với Antigravity. Tắt bot = tắt kết nối.</div>
+                  <div class="clean-switch-inline">
+                    <span>🎭 Đồng bộ biểu cảm &amp; Phân thân theo Antigravity</span>
+                    <button type="button" class="switch-btn on" id="btn-anti-expr-sync">BẬT</button>
+                  </div>
+                  <div class="clean-switch-inline">
+                    <span>🔔 Báo bong bóng khi Antigravity làm xong việc dài</span>
+                    <button type="button" class="switch-btn on" id="btn-anti-done-notify">BẬT</button>
+                  </div>
+                  <div class="clean-switch-inline">
+                    <span>⚡ Tự động gọi MCP Tools (AutoCAD, SketchUp, Rhino...)</span>
+                    <button type="button" class="switch-btn on" id="btn-mcp-autoroute">BẬT</button>
+                  </div>
+                  <div class="cc-pills-wrap" id="adv-mcp-pills"></div>
+                  <div class="quick-test-row">
+                    <button type="button" class="chip-btn accent" id="btn-anti-sync-plugin">🔄 Đồng bộ Plugin</button>
+                    <button type="button" class="chip-btn" id="btn-anti-test-sync">🎭 Thử biểu cảm</button>
+                    <button type="button" class="chip-btn" id="btn-agy-login">🔑 agy CLI</button>
+                  </div>
+                  <details class="fold-card compact-fold">
+                    <summary>+ Thêm MCP tùy chỉnh (stdio)</summary>
+                    <div class="fold-body">
+                      <div class="grid-3">
+                        <input type="text" class="glass-input" id="inp-mcp-name" placeholder="Tên MCP" />
+                        <input type="text" class="glass-input" id="inp-mcp-cmd" placeholder="Lệnh (node/npx)" />
+                        <input type="text" class="glass-input" id="inp-mcp-args" placeholder="Tham số" />
+                      </div>
+                      <button type="button" class="chip-btn accent" id="btn-mcp-add">+ Lưu &amp; Kết nối MCP</button>
+                    </div>
+                  </details>
                 </div>
 
                 <!-- 3. Per-Bot Orb Morphology (8 Forms), Material, Color & Size -->
@@ -441,74 +469,7 @@
           </div>
         </div>
 
-        <!-- TAB 2: ANTIGRAVITY MCP SUPER-INTELLIGENCE HUB & `agy` CLI BRIDGE -->
-        <div class="stab-pane hidden" id="stab-mcp">
-          <div class="glass-card">
-            <div class="field-row">
-              <span class="field-label">✦ Antigravity Neural Link (Tùy chọn · MCP + Biểu cảm)</span>
-              <div style="display:flex;align-items:center;gap:5px;">
-                <span class="conn-badge" id="adv-anti-badge">...</span>
-                <button type="button" class="switch-btn on" id="btn-anti-link-toggle">BẬT</button>
-              </div>
-            </div>
-            <div class="tiny-sub" id="adv-anti-sub">Tự cài Plugin MCP <code>pateeez</code> vào Antigravity (<code>~/.gemini/config/plugins/pateeez</code>): Antigravity thấy PATEEEZ ngay trong mục MCP, tự đồng bộ 50 biểu cảm + Phân thân khi suy luận/vẽ/chạy lệnh và cho phép dùng <code>/anti</code> trực tiếp.</div>
-            <div class="clean-switch-inline">
-              <span>🎭 Tự đồng bộ biểu cảm &amp; Phân thân theo tiến trình Antigravity</span>
-              <button type="button" class="switch-btn on" id="btn-anti-expr-sync">BẬT</button>
-            </div>
-            <div class="clean-switch-inline">
-              <span>🔔 Báo bong bóng gọn khi Antigravity làm xong tác vụ dài</span>
-              <button type="button" class="switch-btn on" id="btn-anti-done-notify">BẬT</button>
-            </div>
-            <div class="add-note-row">
-              <button type="button" class="chip-btn accent" id="btn-anti-sync-plugin">🔄 Cài / Đồng bộ Plugin Anti</button>
-              <button type="button" class="chip-btn" id="btn-anti-test-sync">🎭 Thử đồng bộ biểu cảm</button>
-            </div>
-          </div>
-
-          <div class="glass-card">
-            <div class="field-row">
-              <span class="field-label">⚡ Kết nối Siêu Trí Tuệ · Antigravity MCP Hub</span>
-              <div style="display:flex;align-items:center;gap:5px;">
-                <span class="conn-badge ok" id="adv-mcp-badge">...</span>
-                <button type="button" class="mini-pill-btn" id="btn-adv-mcp-refresh">↻ Quét Tools</button>
-                <button type="button" class="switch-btn on" id="btn-adv-mcp-toggle">BẬT</button>
-              </div>
-            </div>
-            <div class="tiny-sub">Tự đọc cấu hình MCP từ Antigravity (<code>~/.gemini/config/mcp_config.json</code>). Hoạt động trên mọi bộ não (kể cả Gemini Web 0đ), chỉ nạp tool liên quan, tự ngủ đông sau 5 phút và khóa cứng bảo vệ ổ <code>Z:\</code>.</div>
-            <div class="clean-switch-inline">
-              <span>🧠 Tự động nhận diện &amp; gọi MCP khi hỏi về CAD / SketchUp / Rhino / Windows</span>
-              <button type="button" class="switch-btn on" id="btn-mcp-autoroute">BẬT</button>
-            </div>
-            <div class="mcp-server-list" id="adv-mcp-server-list"></div>
-          </div>
-
-          <div class="glass-card">
-            <div class="field-row">
-              <span class="field-label">🚀 Antigravity CLI Bridge (<code>/agy</code> · Đa Agent)</span>
-              <span class="conn-badge" id="adv-agy-badge">...</span>
-            </div>
-            <div class="tiny-sub" id="adv-agy-sub">Giao các nhiệm vụ đa file / <code>/workfull</code> / <code>/work2D</code> / <code>/work3D</code> trực tiếp sang Antigravity CLI.</div>
-            <div class="add-note-row">
-              <button type="button" class="chip-btn accent" id="btn-agy-login">🔑 Đăng nhập agy CLI (1 lần)</button>
-              <button type="button" class="chip-btn" id="btn-mcp-try-slash">⚡ Thử lệnh /mcp</button>
-            </div>
-          </div>
-
-          <details class="fold-card">
-            <summary>+ Thêm MCP Server tùy chỉnh (stdio)</summary>
-            <div class="fold-body">
-              <div class="grid-3">
-                <input type="text" class="glass-input" id="inp-mcp-name" placeholder="Tên (vd: filesystem)" />
-                <input type="text" class="glass-input" id="inp-mcp-cmd" placeholder="Lệnh (vd: npx, node, python)" />
-                <input type="text" class="glass-input" id="inp-mcp-args" placeholder="Tham số (cách bằng khoảng trắng)" />
-              </div>
-              <button type="button" class="chip-btn accent" id="btn-mcp-add">+ Lưu &amp; Kết nối MCP</button>
-            </div>
-          </details>
-        </div>
-
-        <!-- TAB 3: ROUTINES, WORK HOURS, GREETINGS & BREAK TIMERS -->
+        <!-- TAB 2: ROUTINES, WORK HOURS, GREETINGS & BREAK TIMERS -->
         <div class="stab-pane hidden" id="stab-schedule">
           <div class="glass-card">
             <div class="field-row">

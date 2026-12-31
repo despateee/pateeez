@@ -531,7 +531,9 @@ class AntigravityNeuralLink {
       this.liveState.turnHadBuildOrSubagent = false;
 
       if (wasFissioned) {
-        this.onHookFissionRecall();
+        this.onHookFissionRecall({ immediate: true });
+      } else {
+        this.onHookFissionRecall({ immediate: false, delayMs: 3600 });
       }
 
       if (reason === 'ERROR' || reason === 'MAX_INVOCATIONS' || reason === 'MAX_TOKEN_BUDGET_EXCEEDED') {

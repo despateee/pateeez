@@ -694,6 +694,62 @@
     return makeAstraFaceAura(arr);
   }
 
+  function genLogoAntigravity() {
+    // Antigravity Cosmic Delta Emblem: crisp levitating A-arch + floating orbital ring + suspended core star!
+    const arr = [];
+    // Left & right ascending arch legs curving cleanly to the apex (112 stars)
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 56; k++) {
+        const u = k / 55;
+        const x = side * lerp(48, 0, Math.pow(u, 0.92));
+        const y = lerp(46, -54, Math.pow(u, 0.96));
+        const bow = side * Math.sin(u * Math.PI) * 5;
+        arr.push({
+          x: x + bow,
+          y,
+          z: 42 + Math.sin(u * Math.PI) * 10,
+          b: 1.56 + u * 0.22,
+          logoBrand: 'antigravity',
+          hueOverride: u > 0.72 ? '125, 211, 252' : '167, 139, 250',
+        });
+      }
+    }
+    // Floating tilted zero-gravity orbital ring slicing through the delta (68 stars)
+    for (let k = 0; k < 68; k++) {
+      const a = (k / 68) * Math.PI * 2;
+      const rx = 62;
+      const ry = 20;
+      const tx = Math.cos(a) * rx;
+      const ty = Math.sin(a) * ry;
+      const rot = -0.32;
+      const x = tx * Math.cos(rot) - ty * Math.sin(rot);
+      const y = 8 + tx * Math.sin(rot) + ty * Math.cos(rot);
+      const z = 34 + Math.sin(a) * 26;
+      arr.push({
+        x,
+        y,
+        z,
+        b: 1.48 + (Math.sin(a) > 0 ? 0.2 : -0.15),
+        logoBrand: 'antigravity',
+        hueOverride: '56, 189, 248',
+      });
+    }
+    // Suspended levitating core star inside the arch (26 stars)
+    for (let k = 0; k < 26; k++) {
+      const a = (k / 26) * Math.PI * 2;
+      const r = k < 10 ? 4.5 : 11.5;
+      arr.push({
+        x: Math.cos(a) * r,
+        y: -4 + Math.sin(a) * r,
+        z: 54,
+        b: 1.82,
+        logoBrand: 'antigravity',
+        hueOverride: '240, 249, 255',
+      });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
   function genBlackhole() {
     // High-velocity Drop-to-Orb intake vortex!
     const arr = [];
@@ -2360,11 +2416,12 @@
     lol_ping: genLolPing(),
     lol_defeat: genLolDefeat(),
     lol_penta: genLolPenta(),
-    // --- 4 AI Provider Brand Logos ---
+    // --- 5 AI Provider Brand Logos ---
     logo_gemini: genLogoGemini(),
     logo_claude: genLogoClaude(),
     logo_openai: genLogoOpenAi(),
     logo_ollama: genLogoOllama(),
+    logo_antigravity: genLogoAntigravity(),
   };
 
   function resolveActiveTargets(shapeKey) {
@@ -2453,6 +2510,7 @@
     if (shape === 'logo_claude') return { halo: '224, 122, 85', core: '255, 246, 240', line: '245, 158, 11' };
     if (shape === 'logo_openai') return { halo: '16, 185, 129', core: '236, 253, 245', line: '52, 211, 153' };
     if (shape === 'logo_ollama') return { halo: '186, 230, 253', core: '255, 255, 255', line: '148, 163, 184' };
+    if (shape === 'logo_antigravity') return { halo: '167, 139, 250', core: '240, 249, 255', line: '56, 189, 248' };
     if (shape === 'blackhole' || shape === 'yasuo_q' || shape === 'yasuo_w') return { halo: '56, 189, 248', core: '240, 253, 255', line: '125, 211, 252' };
     if (shape === 'painting' || shape === 'zed_r') return { halo: '192, 132, 252', core: '255, 245, 255', line: '168, 85, 247' };
     if (shape === 'calculating') return { halo: '56, 189, 248', core: '240, 249, 255', line: '14, 165, 233' };
@@ -3959,7 +4017,7 @@
       idle: 'sphere', happy: 'smile', acting: 'spark', watching: 'music', sleep: 'moon', stopped: 'alert',
       bolt: 'spark', crown: 'trophy', eye: 'peek_cursor', question: 'lol_ping', gg: 'trophy',
       exhausted: 'tired', limit: 'tired', fatigue: 'tired',
-      gemini: 'logo_gemini', claude: 'logo_claude', openai: 'logo_openai', chatgpt: 'logo_openai', ollama: 'logo_ollama',
+      gemini: 'logo_gemini', claude: 'logo_claude', openai: 'logo_openai', chatgpt: 'logo_openai', ollama: 'logo_ollama', antigravity: 'logo_antigravity', anti: 'logo_antigravity',
       blush: 'uwu_gaze', nerd: 'calculating', fire: 'spark', rocket: 'spark', shield: 'proud',
       butterfly: 'smile', galaxy: 'sphere', northstar: 'spark', star_eyes: 'uwu_gaze',
       kiss: 'love', angel: 'smile', devil: 'smirk', money: 'proud', ghost: 'shy_peek',

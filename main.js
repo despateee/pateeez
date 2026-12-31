@@ -113,7 +113,7 @@ const HUD_H_BAR = 64;
 const HUD_H_BAR_CTX = 114;
 const HUD_H_MODEL = 278;
 const HUD_H_MODEL_CTX = 328;
-const HUD_H_CONTROL = 476;
+const HUD_H_CONTROL = 386;
 const HUD_H_EXPAND = 540;
 let currentHudMode = 'bar'; // 'bar' | 'bar_ctx' | 'model' | 'model_ctx' | 'control' | 'expand'
 
@@ -144,7 +144,27 @@ let busyBotIds = new Set();
 let botTiredMap = new Map(); // botId -> { until, reason, lastPulseAt }
 let mcpHub = null;
 let antigravityLink = null;
+let antiRecallTimer = null;
+let antiSeqTimer = null;
 let fissionedBots = new Map(); // botId -> { state: 'splitting'|'active'|'merging', spawnedAt, autoMergeAt }
+
+async function syncAntigravityLinkWithSquad() {
+  if (!antigravityLink || !squad) return;
+  const activeAntiBot = squad.getAntigravityBot(true);
+  if (activeAntiBot) {
+    writeJsonSafe(CONFIG_PATH, { ...loadConfig(), antigravityLinkEnabled: true });
+    if (!antigravityLink.enabled) {
+      await antigravityLink.start({ syncPlugin: true }).catch(() => {});
+    }
+  } else {
+    writeJsonSafe(CONFIG_PATH, { ...loadConfig(), antigravityLinkEnabled: false });
+    if (antigravityLink.enabled) {
+      antigravityLink.stop({ disablePlugin: true });
+    } else {
+      antigravityLink.setPluginEnabledInAntigravity(false);
+    }
+  }
+}
 let lastAmbientFissionAt = Date.now();
 let toastWin = null;
 let toastWin2 = null;
@@ -5039,6 +5059,83 @@ async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScr
 
   let reply = '';
   const brain = bot.brain || 'gemini_web';
+  if (brain === 'antigravity') {
+    const antiTargetPrompt = debateContext
+      ? `[Bối cảnh thảo luận: ${debateContext.prevBotName} vừa nói: "${String(debateContext.prevReply || '').slice(0, 320)}"]\n${promptBody}`
+      : promptBody;
+    // 1. Auto-run matching local MCP tools (AutoCAD, SketchUp, Rhino, Desktop Pilot, CUA) if relevant
+    if (mcpHub && cfg.mcpEnabled !== false) {
+      const explicitCmd = superAgent.parseExplicitCommand(promptBody);
+      const shouldTryMcp = explicitCmd?.kind === 'mcp' || (cfg.mcpAutoRoute !== false && !validAttach.length);
+      if (shouldTryMcp) {
+        const superRes = await superAgent.runSuperAgentLoop({
+          userText: explicitCmd?.kind === 'mcp' ? explicitCmd.prompt : promptBody,
+          mcpHub,
+          activeWindowTitle: cachedForegroundApp || '',
+          forcedServer: explicitCmd?.kind === 'mcp' ? explicitCmd.serverHint : '',
+          lang: isEn ? 'en' : 'vi',
+          maxSteps: 4,
+          onStep: (st) => {
+            if (st.shape) sendBotState(bot.id, st.shape, { durationMs: 4200, burst: st.phase === 'call' });
+            if (st.statusText) sendHudStatus(st.statusText);
+          },
+          askBrainFn: (stepPrompt) =>
+            askGeminiBrain(stepPrompt, {
+              withScreen: false,
+              bubbleReply: false,
+              attachments: [],
+              voiceInput: false,
+              onPartial: null,
+            }),
+        });
+        if (superRes?.handled) {
+          if (Array.isArray(superRes.images) && superRes.images.length) {
+            openOrbMedia(superRes.images.map((fp) => ({ filePath: fp })));
+          }
+          sendBotState(bot.id, superRes.state || 'spark', { durationMs: 4200, burst: true });
+          return { ok: superRes.ok, state: superRes.state || 'spark', reply: superRes.reply, images: superRes.images || [] };
+        }
+      }
+    }
+    // 2. Dispatch directly to live Antigravity desktop session (zero extra login!), then fallback to `agy` CLI
+    sendBotState(bot.id, 'calculating', { durationMs: 0, burst: true });
+    let agyRes = null;
+    if (antigravityLink && antigravityLink.enabled && antigravityLink.getPluginStatus().hasLiveLsSession) {
+      const liveRes = await antigravityLink.askAntigravityLive({
+        prompt: antiTargetPrompt,
+        model: bot.selectedModel || 'flash',
+        onProgress: (ev) => {
+          if (ev.kind === 'tool') sendHudStatus(`✦ ${bot.name}: ${ev.tool}...`);
+          else if (ev.kind === 'status') sendHudStatus(ev.text);
+        },
+      });
+      if (!liveRes.fallbackCli) agyRes = liveRes;
+    }
+    if (!agyRes && mcpHub) {
+      agyRes = await mcpHub.runAntigravityMission({
+        prompt: antiTargetPrompt,
+        onProgress: (ev) => {
+          if (ev.kind === 'tool') {
+            sendHudStatus(`⚡ ${bot.name}: ${ev.tool}...`);
+            sendBotState(bot.id, 'scanning', { durationMs: 2800 });
+          } else if (ev.kind === 'text' && onPartial) {
+            onPartial(ev.text);
+          }
+        },
+      });
+    }
+    const okAnti = Boolean(agyRes?.ok);
+    sendBotState(bot.id, okAnti ? 'spark' : 'alert', { durationMs: 3600, burst: true });
+    return {
+      ok: okAnti,
+      state: okAnti ? 'spark' : 'alert',
+      reply:
+        agyRes?.reply ||
+        (isEn
+          ? 'Antigravity is not connected yet — reload Antigravity once (plugin `pateeez` is ready) or click **Login agy CLI** inside this bot settings.'
+          : 'Antigravity chưa đồng bộ phiên live — hãy tải lại cửa sổ Antigravity 1 lần (plugin `pateeez` đã cài sẵn) hoặc bấm **Đăng nhập agy CLI** trong cài đặt bot này nhé!'),
+    };
+  }
   if (brain === 'claude_web' || brain === 'chatgpt_web') {
     if (!webSquad) throw new Error('Web Squad Bridge not ready.');
     const res = await webSquad.sendAndWait(brain, `${sysPrefix}${promptBody}`, {
@@ -6121,25 +6218,28 @@ ipcMain.handle('squad:save-bot', (_e, rawBot) => {
     refreshTrayIdentity();
   }
   syncSquadWindows();
-  return { ...res, squad: getEnrichedSquadSnapshot() };
+  syncAntigravityLinkWithSquad().catch(() => {});
+  return { ...res, squad: getEnrichedSquadSnapshot(), antiStatus: antigravityLink ? antigravityLink.getPluginStatus() : null };
 });
 
-ipcMain.handle('squad:toggle-bot', (_e, payload) => {
+ipcMain.handle('squad:toggle-bot', async (_e, payload) => {
   if (!squad) return { ok: false };
   const res = squad.toggleBot(payload?.id, typeof payload?.enabled === 'boolean' ? payload.enabled : null);
   syncSquadWindows();
+  await syncAntigravityLinkWithSquad().catch(() => {});
   if (res.ok && res.bot?.enabled && !res.bot.isPrimary) {
     setTimeout(() => fireBotToBotStream('pateeez-prime', res.bot.id), 320);
   }
-  return { ...res, squad: getEnrichedSquadSnapshot() };
+  return { ...res, squad: getEnrichedSquadSnapshot(), antiStatus: antigravityLink ? antigravityLink.getPluginStatus() : null };
 });
 
-ipcMain.handle('squad:delete-bot', (_e, id) => {
+ipcMain.handle('squad:delete-bot', async (_e, id) => {
   if (!squad) return { ok: false };
   botTiredMap.delete(id);
   const res = squad.deleteBot(id);
   syncSquadWindows();
-  return { ...res, squad: getEnrichedSquadSnapshot() };
+  await syncAntigravityLinkWithSquad().catch(() => {});
+  return { ...res, squad: getEnrichedSquadSnapshot(), antiStatus: antigravityLink ? antigravityLink.getPluginStatus() : null };
 });
 
 ipcMain.handle('squad:set-options', async (_e, opts) => {
@@ -6218,20 +6318,24 @@ ipcMain.handle('antigravity:status', () => {
 
 ipcMain.handle('antigravity:toggle', async (_e, { enabled } = {}) => {
   const next = Boolean(enabled);
-  saveConfig({ antigravityLinkEnabled: next });
-  if (!antigravityLink) return { ok: false };
-  if (next) {
-    const res = await antigravityLink.start({ syncPlugin: true });
-    return { ok: res.ok, error: res.error, status: antigravityLink.getPluginStatus() };
+  if (squad) {
+    const ab = squad.getAntigravityBot(false);
+    if (ab && !ab.isPrimary) {
+      squad.toggleBot(ab.id, next);
+      syncSquadWindows();
+      if (hudWin && !hudWin.isDestroyed()) {
+        hudWin.webContents.send('hud:squad-updated', getEnrichedSquadSnapshot());
+      }
+    }
   }
-  antigravityLink.stop({ disablePlugin: true });
-  return { ok: true, status: antigravityLink.getPluginStatus() };
+  await syncAntigravityLinkWithSquad().catch(() => {});
+  return { ok: true, status: antigravityLink ? antigravityLink.getPluginStatus() : null, squad: getEnrichedSquadSnapshot() };
 });
 
 ipcMain.handle('antigravity:sync-plugin', async () => {
   if (!antigravityLink) return { ok: false, error: 'Bridge chưa sẵn sàng.' };
-  const cfgNow = loadConfig();
-  const enable = cfgNow.antigravityLinkEnabled !== false;
+  const activeAntiBot = squad ? squad.getAntigravityBot(true) : null;
+  const enable = Boolean(activeAntiBot);
   const res = antigravityLink.installOrSyncPlugin({ enable });
   if (enable && !antigravityLink.enabled) {
     await antigravityLink.start({ syncPlugin: false });
@@ -6241,22 +6345,29 @@ ipcMain.handle('antigravity:sync-plugin', async () => {
 
 ipcMain.handle('antigravity:test-sync', async () => {
   if (!antigravityLink) return { ok: false };
-  const wasOff = !antigravityLink.enabled;
-  if (wasOff) return { ok: false, error: 'Hãy bật Antigravity Neural Link trước nhé!' };
-  // Choreographed 4-stage Antigravity sync preview: Thinking -> CAD Compass -> Spark -> Trophy!
+  if (!antigravityLink.enabled && squad) {
+    const ab = squad.getAntigravityBot(false);
+    if (ab && !ab.enabled) {
+      squad.toggleBot(ab.id, true);
+      syncSquadWindows();
+      await syncAntigravityLinkWithSquad().catch(() => {});
+    }
+  }
+  if (!antigravityLink.enabled) return { ok: false, error: 'Hãy bật bot ANTIGRAVITY trước nhé!' };
+  // Choreographed 4-stage Antigravity sync preview on the Antigravity bot: Thinking -> CAD Compass -> Render Paint -> Trophy + Fusion!
   antigravityLink.handleHookEvent({ hookEventName: 'PreInvocation', invocationNum: 0, modelName: 'antigravity-preview' });
   setTimeout(() => {
     if (!antigravityLink?.enabled) return;
     antigravityLink.handleHookEvent({ hookEventName: 'PreToolUse', toolCall: { name: 'autocad-pro', args: { action: 'preview' } } });
-  }, 950);
+  }, 1100);
   setTimeout(() => {
     if (!antigravityLink?.enabled) return;
-    antigravityLink.handleHookEvent({ hookEventName: 'PreToolUse', toolCall: { name: 'invoke_subagent', args: { Role: 'AA Architect' } } });
-  }, 1900);
+    antigravityLink.handleHookEvent({ hookEventName: 'PreToolUse', toolCall: { name: 'image-generator', args: { prompt: 'render' } } });
+  }, 2150);
   setTimeout(() => {
     if (!antigravityLink?.enabled) return;
     antigravityLink.handleHookEvent({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL' });
-  }, 3400);
+  }, 3250);
   return { ok: true };
 });
 
@@ -6446,6 +6557,15 @@ ipcMain.handle('hud:list-models', async (_e, arg) => {
 
   // Non-primary companion bot -> read real models from THAT bot's specific brain!
   if (activeBot && !activeBot.isPrimary) {
+    if (activeBot.brain === 'antigravity') {
+      const cur = activeBot.selectedModel || 'flash';
+      const presets = [
+        { name: 'flash', label: 'Antigravity Flash', desc: isEn ? 'Fast live Antigravity + MCP tools' : 'Nhanh · Antigravity live + MCP' },
+        { name: 'pro', label: 'Antigravity Pro', desc: isEn ? 'Deep reasoning & multi-agent' : 'Suy luận sâu & đa Agent' },
+        { name: 'flash_lite', label: 'Antigravity Lite', desc: isEn ? 'Ultra-light instant reply' : 'Siêu nhẹ · phản hồi tức thì' },
+      ];
+      return { ok: true, mode: 'antigravity', currentModel: cur, hasEffort: false, models: presets.map((m) => ({ ...m, selected: m.name === cur })) };
+    }
     if (activeBot.brain === 'claude_web' || activeBot.brain === 'chatgpt_web') {
       if (!webSquad) return { ok: false, mode: activeBot.brain, models: [], currentModel: '', hasEffort: false };
       return await webSquad.listModels(activeBot.brain, { force });
@@ -6647,6 +6767,20 @@ ipcMain.handle('hud:get-status', async (_e, botIdArg) => {
     return { ready: n >= 2, mode: 'squad', currentModel: `Squad (${n})`, browser: { running: true, ready: true } };
   }
   if (activeBot && !activeBot.isPrimary) {
+    if (activeBot.brain === 'antigravity') {
+      const antiSt = antigravityLink ? antigravityLink.getPluginStatus() : {};
+      const mcpSnap = mcpHub ? mcpHub.getSnapshot() : { enabledCount: 0 };
+      const lbl = antiSt.liveConnected
+        ? 'Anti · Live'
+        : antiSt.pluginInstalled
+        ? 'Anti · MCP'
+        : (activeBot.selectedModel || 'Antigravity');
+      return {
+        ready: Boolean(antiSt.linkEnabled && (antiSt.liveConnected || antiSt.pluginInstalled || mcpSnap.enabledCount > 0)),
+        mode: 'antigravity',
+        currentModel: lbl,
+      };
+    }
     if (activeBot.brain === 'claude_web' || activeBot.brain === 'chatgpt_web') {
       const st = webSquad ? await webSquad.status(activeBot.brain).catch(() => ({ ready: false })) : { ready: false };
       return {
@@ -6955,15 +7089,47 @@ app.whenReady().then(async () => {
     isAntigravityFocused: () => /antigravity|agy/i.test(`${cachedForegroundApp} ${cachedForegroundTitle}`),
     isQuietMode: () => Boolean(isInGame || isStealthHidden || (proactive && Date.now() < (proactive.snoozeUntilMs || 0))),
     onExpress: (args = {}) => {
-      const targetId = String(args.botId || 'pateeez-prime');
+      const antiBot = squad ? squad.getAntigravityBot(true) : null;
+      const defaultTarget = antiBot ? antiBot.id : 'pateeez-prime';
+      const targetId = String(args.botId || defaultTarget);
       const shape = String(args.shape || 'spark');
       const durationMs = args.hold ? 0 : (Number.isFinite(Number(args.durationMs)) ? Number(args.durationMs) : 4500);
       const burst = Boolean(args.burst);
       if (args.sfx) sendOrbSfx(String(args.sfx));
+
+      // Cancel any pending auto-fusion recall when fresh Antigravity activity arrives
+      if (shape !== 'sphere') clearTimeout(antiRecallTimer);
+
       if (targetId !== 'pateeez-prime' && squad && squad.getBot(targetId)) {
-        sendBotState(targetId, shape, { durationMs: durationMs || 4500, burst });
+        const applyOnCompanion = () => {
+          clearTimeout(antiSeqTimer);
+          if (Array.isArray(args.sequence) && args.sequence.length) {
+            let idx = 0;
+            const runNext = () => {
+              if (idx >= args.sequence.length) {
+                sendBotState(targetId, 'sphere', { durationMs: 0, burst: false });
+                return;
+              }
+              const step = args.sequence[idx++];
+              sendBotState(targetId, step.shape || 'spark', { durationMs: 0, burst: Boolean(step.burst) });
+              antiSeqTimer = setTimeout(runNext, Math.max(400, Number(step.ms) || 1800));
+            };
+            runNext();
+          } else {
+            sendBotState(targetId, shape, { durationMs: args.hold ? 0 : (durationMs || 4500), burst });
+          }
+        };
+        // In Fission mode, split the Antigravity bot out of Prime automatically when it wakes up!
+        if (isFissionMode() && !isStealthHidden && shape !== 'sphere' && !fissionedBots.has(targetId)) {
+          materializeFissionBot(targetId, { slotIdx: 0, totalSlots: 1, holdMs: 60000, showLogo: false })
+            .then(() => applyOnCompanion())
+            .catch(() => applyOnCompanion());
+        } else {
+          applyOnCompanion();
+        }
         return { ok: true, botId: targetId, shape };
       }
+
       if (Array.isArray(args.sequence) && args.sequence.length && life) {
         life.playSequence(args.sequence, { priority: 4, tag: args.source || 'antigravity' });
         return { ok: true, botId: 'pateeez-prime', sequence: args.sequence.map((s) => s.shape) };
@@ -6978,12 +7144,19 @@ app.whenReady().then(async () => {
     onNotify: (args = {}) => {
       const txt = String(args.text || '').trim();
       if (!txt) return { ok: false, error: 'Missing notification text.' };
+      const antiBot = squad ? squad.getAntigravityBot(true) : null;
+      const anchorId = args.botId || (antiBot ? antiBot.id : null);
       const shape = String(args.shape || 'spark');
-      const badge = String(args.badge || 'ANTIGRAVITY · PATEEEZ').toUpperCase().slice(0, 36);
+      const badge = String(args.badge || `${antiBot ? antiBot.name : 'ANTIGRAVITY'} · MCP`).toUpperCase().slice(0, 36);
       const speak = Boolean(args.speak);
       const durationMs = clamp(Number(args.durationMs) || 10500, 3000, 45000);
-      if (life) life.setManualShape(shape, { durationMs: Math.min(durationMs, 6500), burst: true, priority: 4 });
-      else sendOrbState(shape, { durationMs: Math.min(durationMs, 6500), burst: true });
+      if (anchorId && anchorId !== 'pateeez-prime') {
+        sendBotState(anchorId, shape, { durationMs: Math.min(durationMs, 6500), burst: true });
+      } else if (life) {
+        life.setManualShape(shape, { durationMs: Math.min(durationMs, 6500), burst: true, priority: 4 });
+      } else {
+        sendOrbState(shape, { durationMs: Math.min(durationMs, 6500), burst: true });
+      }
       if (!speak) sendOrbSfx('summon');
       showWhisperToast({
         text: txt,
@@ -6996,11 +7169,11 @@ app.whenReady().then(async () => {
         forceSpeak: speak,
         dockSideEdge: true,
         allowOverBar: true,
-        anchorBotId: args.botId || null,
+        anchorBotId: anchorId,
         durationMs,
         approachCursor: false,
       });
-      return { ok: true, shown: true, shape, speak };
+      return { ok: true, shown: true, shape, speak, botId: anchorId || 'pateeez-prime' };
     },
     onShowMedia: (args = {}) => {
       const list = Array.isArray(args.filePaths) ? args.filePaths.filter((p) => p && fs.existsSync(String(p))) : [];
@@ -7070,13 +7243,25 @@ app.whenReady().then(async () => {
     },
     onHookFissionSplit: () => {
       if (!squad || !isFissionMode() || isInGame || isStealthHidden) return;
+      const antiBot = squad.getAntigravityBot(true);
       const subs = squad.getActiveBots().filter((b) => !b.isPrimary);
       if (!subs.length) return;
-      const idleSub = subs.find((b) => !fissionedBots.has(b.id)) || subs[0];
-      materializeFissionBot(idleSub.id, { slotIdx: 0, totalSlots: 1, holdMs: 45000, showLogo: false }).catch(() => {});
+      // Prefer splitting Antigravity bot first, then an extra helper companion when subagents fan out!
+      const target = (antiBot && !fissionedBots.has(antiBot.id))
+        ? antiBot
+        : (subs.find((b) => !fissionedBots.has(b.id)) || subs[0]);
+      materializeFissionBot(target.id, { slotIdx: fissionedBots.size, totalSlots: Math.max(1, fissionedBots.size + 1), holdMs: 60000, showLogo: false }).catch(() => {});
     },
-    onHookFissionRecall: () => {
-      if (fissionedBots.size > 0) recallAllFissionBots();
+    onHookFissionRecall: ({ immediate = false, delayMs = 3600 } = {}) => {
+      clearTimeout(antiRecallTimer);
+      if (fissionedBots.size === 0) return;
+      if (immediate) {
+        recallAllFissionBots();
+      } else {
+        antiRecallTimer = setTimeout(() => {
+          if (fissionedBots.size > 0) recallAllFissionBots();
+        }, Math.max(1200, Number(delayMs) || 3600));
+      }
     },
     onStatusChanged: (st) => {
       if (hudWin && !hudWin.isDestroyed()) {
@@ -7085,15 +7270,8 @@ app.whenReady().then(async () => {
     },
   });
 
-  // Start Antigravity Neural Link ONLY if enabled (or first-time auto-detect on Antigravity machines)
-  const wantAntiLink = cfg.antigravityLinkEnabled === null || cfg.antigravityLinkEnabled === undefined
-    ? antigravityLink.hasAntigravityInstalled()
-    : Boolean(cfg.antigravityLinkEnabled);
-  if (wantAntiLink) {
-    antigravityLink.start({ syncPlugin: true }).catch(() => {});
-  } else {
-    antigravityLink.stop({ disablePlugin: false });
-  }
+  // Single Source of Truth: Antigravity Neural Link follows whether the optional ANTIGRAVITY bot is enabled!
+  syncAntigravityLinkWithSquad().catch(() => {});
 
   timerManager = new TimerManager({
     onTick: (st) => {
