@@ -262,6 +262,7 @@ class SquadManager {
     this.getMainConfig = typeof getMainConfig === 'function' ? getMainConfig : () => ({});
     this.state = {
       activeBotId: 'pateeez-prime',
+      displayMode: 'fission', // 'fission' (1 prime orb, clones split on demand/banter) | 'parallel' (all visible)
       banterEnabled: true,
       streamsEnabled: true,
       avoidWorkArea: true,
@@ -293,6 +294,7 @@ class SquadManager {
         }
         this.state = {
           activeBotId: String(raw?.activeBotId || 'pateeez-prime'),
+          displayMode: raw?.displayMode === 'parallel' ? 'parallel' : 'fission',
           banterEnabled: raw?.banterEnabled !== false,
           streamsEnabled: raw?.streamsEnabled !== false,
           avoidWorkArea: raw?.avoidWorkArea !== false,
@@ -306,6 +308,7 @@ class SquadManager {
     } catch (_) {}
     this.state = {
       activeBotId: 'pateeez-prime',
+      displayMode: 'fission',
       banterEnabled: true,
       streamsEnabled: true,
       avoidWorkArea: true,
@@ -381,10 +384,11 @@ class SquadManager {
     return this.state.activeBotId;
   }
 
-  setOptions({ banterEnabled, streamsEnabled, avoidWorkArea } = {}) {
+  setOptions({ banterEnabled, streamsEnabled, avoidWorkArea, displayMode } = {}) {
     if (typeof banterEnabled === 'boolean') this.state.banterEnabled = banterEnabled;
     if (typeof streamsEnabled === 'boolean') this.state.streamsEnabled = streamsEnabled;
     if (typeof avoidWorkArea === 'boolean') this.state.avoidWorkArea = avoidWorkArea;
+    if (displayMode === 'parallel' || displayMode === 'fission') this.state.displayMode = displayMode;
     this.save();
     return this.snapshot();
   }
@@ -446,6 +450,7 @@ class SquadManager {
   snapshot() {
     return {
       activeBotId: this.getActiveTargetId(),
+      displayMode: this.state.displayMode === 'parallel' ? 'parallel' : 'fission',
       banterEnabled: this.state.banterEnabled,
       streamsEnabled: this.state.streamsEnabled,
       avoidWorkArea: this.state.avoidWorkArea !== false,

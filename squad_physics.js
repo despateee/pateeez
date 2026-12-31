@@ -16,6 +16,41 @@ function easeInOutQuad(t) {
   return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
 }
 
+function rectContainsPt(r, x, y, pad = 0) {
+  if (!r) return false;
+  return x >= r.x - pad && x <= r.x + r.width + pad && y >= r.y - pad && y <= r.y + r.height + pad;
+}
+
+// Liang-Barsky exact line-segment vs AABB intersection test (prevents diagonal flight paths crossing a blocked game monitor!)
+function segmentIntersectsRect(x0, y0, x1, y1, r, pad = 0) {
+  if (!r) return false;
+  const minX = r.x - pad;
+  const maxX = r.x + r.width + pad;
+  const minY = r.y - pad;
+  const maxY = r.y + r.height + pad;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  const p = [-dx, dx, -dy, dy];
+  const q = [x0 - minX, maxX - x0, y0 - minY, maxY - y0];
+  for (let i = 0; i < 4; i++) {
+    if (Math.abs(p[i]) < 1e-8) {
+      if (q[i] < 0) return false;
+    } else {
+      const t = q[i] / p[i];
+      if (p[i] < 0) {
+        if (t > t1) return false;
+        if (t > t0) t0 = t;
+      } else {
+        if (t < t0) return false;
+        if (t < t1) t1 = t;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
 class SquadPhysics {
   constructor() {
     this.bodies = new Map(); // id -> body state
@@ -36,6 +71,55 @@ class SquadPhysics {
 
   all() {
     return Array.from(this.bodies.values());
+  }
+
+  setDormant(id, dormant) {
+    const b = this.bodies.get(id);
+    if (!b || b.isPrimary) return;
+    b.dormant = Boolean(dormant);
+    if (b.dormant) {
+      b.vx = 0;
+      b.vy = 0;
+      b.thrown = false;
+      b.flyBy = null;
+      b.orbit = null;
+      b.gravDrop = null;
+      b.train = null;
+      b.fissionFlight = null;
+    }
+  }
+
+  startFissionFlight(id, { mode = 'split', sx, sy, ex, ey, dur = 620, holdMs = 18000 } = {}) {
+    const b = this.bodies.get(id);
+    if (!b || b.isPrimary) return null;
+    const now = Date.now();
+    b.dormant = false;
+    b.docked = false;
+    b.thrown = false;
+    b.flyBy = null;
+    b.orbit = null;
+    b.gravDrop = null;
+    b.train = null;
+    const startX = Number.isFinite(sx) ? sx : b.x;
+    const startY = Number.isFinite(sy) ? sy : b.y;
+    b.x = startX;
+    b.y = startY;
+    b.tx = Number.isFinite(ex) ? ex : startX;
+    b.ty = Number.isFinite(ey) ? ey : startY;
+    b.vx = 0;
+    b.vy = 0;
+    b.fissionFlight = {
+      mode,
+      startAt: now,
+      dur: Math.max(260, Number(dur) || 620),
+      sx: startX,
+      sy: startY,
+      ex: b.tx,
+      ey: b.ty,
+      holdMs: Math.max(3000, Number(holdMs) || 18000),
+    };
+    b.speechHoldUntil = now + (mode === 'split' ? b.fissionFlight.holdMs : b.fissionFlight.dur + 200);
+    return b.fissionFlight;
   }
 
   resolveZonePoint(zone, wa, r = 52, slotIdx = 0, homeRx = null, homeRy = null) {
@@ -507,42 +591,113 @@ class SquadPhysics {
     });
   }
 
-  // Pick a quiet work-safe perimeter perch OUTSIDE the active window/monitor!
-  pickSafeEdgeTarget(body, cursorPt, workArea, { allWorkAreas = null, activeWorkRect = null, avoidWorkArea = true } = {}) {
-    const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+  // Evacuate any orbs currently inside a blocked display (e.g. game monitor) INSTANTLY onto safe secondary monitor(s)!
+  evacuateDisplay(blockedWa, safeWorkAreas = [], now = Date.now()) {
+    if (!blockedWa || !Array.isArray(safeWorkAreas) || !safeWorkAreas.length) return false;
+    let movedAny = false;
+    const list = this.all();
+    list.forEach((b, idx) => {
+      if (b.dragging) return;
+      const pad = Math.max(56, (b.r || 48) + 12);
+      const onBlocked =
+        rectContainsPt(blockedWa, b.x, b.y, pad) ||
+        rectContainsPt(blockedWa, b.tx, b.ty, pad) ||
+        segmentIntersectsRect(b.x, b.y, b.tx, b.ty, blockedWa, pad);
+      if (!onBlocked) return;
+      const dstWa = safeWorkAreas[idx % safeWorkAreas.length];
+      const padX = Math.max(64, (b.r || 48) + 18);
+      const padY = Math.max(64, (b.r || 48) + 18);
+      // Land nicely toward the inner-center region of the safe display so it stays clearly visible while gaming
+      const nearBlockedRight = dstWa.x + dstWa.width <= blockedWa.x + 40;
+      const nearBlockedLeft = dstWa.x >= blockedWa.x + blockedWa.width - 40;
+      const rx = nearBlockedRight ? 0.68 : nearBlockedLeft ? 0.32 : 0.62;
+      const ry = clamp(0.36 + (idx % 3) * 0.16, 0.24, 0.72);
+      this._clearManeuvers(b);
+      b.docked = false;
+      b.thrown = false;
+      b.tx = clamp(Math.round(dstWa.x + dstWa.width * rx), dstWa.x + padX, dstWa.x + dstWa.width - padX);
+      b.ty = clamp(Math.round(dstWa.y + dstWa.height * ry), dstWa.y + padY, dstWa.y + dstWa.height - padY);
+      // Immediately clear the blocked game monitor in 1 frame (enter smoothly from the safe monitor's edge)
+      if (rectContainsPt(blockedWa, b.x, b.y, pad)) {
+        b.x = clamp(b.x, dstWa.x + padX, dstWa.x + dstWa.width - padX);
+        b.y = clamp(b.y, dstWa.y + padY, dstWa.y + dstWa.height - padY);
+        b.vx = 0;
+        b.vy = 0;
+      }
+      b.fastFlyUntil = now + 1600;
+      b.nextRoamAt = now + 16000 + idx * 5000;
+      movedAny = true;
+    });
+    return movedAny;
+  }
+
+  // Pick a safe roaming target across ALL connected displays without EVER crossing any blocked game monitor!
+  pickSafeEdgeTarget(body, cursorPt, workArea, { allWorkAreas = null, activeWorkRect = null, avoidWorkArea = true, blockedRects = null } = {}) {
+    const waList = Array.isArray(allWorkAreas) && allWorkAreas.length ? allWorkAreas.filter(Boolean) : [workArea || { x: 0, y: 0, width: 1920, height: 1040 }];
+    const blocked = Array.isArray(blockedRects) ? blockedRects.filter(Boolean) : [];
+    const wa = workArea || waList[0];
     const padX = Math.max(58, (body.r || 48) + 12);
     const padY = Math.max(60, (body.r || 48) + 14);
+    const blockPad = Math.max(52, (body.r || 48) + 10);
+    const pathIsClear = (x1, y1) =>
+      !blocked.some((br) => rectContainsPt(br, x1, y1, blockPad) || segmentIntersectsRect(body.x, body.y, x1, y1, br, blockPad));
 
     // 1. Respect explicit user-chosen home zone (except temporary cursor dodge)
     if (body.homeZone && body.homeZone !== 'auto') {
       const hp = this.resolveZonePoint(body.homeZone, wa, body.r || 48, body.zoneSlot || 0, body.homeRx, body.homeRy);
-      body.tx = hp.x;
-      body.ty = hp.y;
-      return;
-    }
-
-    // 2. Multi-Monitor Escape: if user has 2+ monitors & avoidWorkArea is ON, pick quiet secondary monitor!
-    let targetWa = wa;
-    let secondaryEdgeX = null;
-    if (avoidWorkArea && Array.isArray(allWorkAreas) && allWorkAreas.length >= 2) {
-      const others = allWorkAreas.filter((d) => d && (d.x !== wa.x || d.y !== wa.y));
-      if (others.length) {
-        const sec = others[0];
-        targetWa = sec;
-        // Sit near the inner edge closest to the working monitor so they feel nearby without touching work screen!
-        secondaryEdgeX = sec.x >= wa.x + wa.width - 20 ? sec.x + padX + 8 : sec.x + sec.width - padX - 8;
+      if (pathIsClear(hp.x, hp.y)) {
+        body.tx = hp.x;
+        body.ty = hp.y;
+        return;
       }
     }
 
-    let candidates = [];
-    if (secondaryEdgeX !== null) {
-      candidates = [
-        { x: secondaryEdgeX, y: targetWa.y + padY + 24 },
-        { x: secondaryEdgeX, y: targetWa.y + Math.round(targetWa.height * 0.36) },
-        { x: secondaryEdgeX, y: targetWa.y + Math.round(targetWa.height * 0.62) },
-        { x: secondaryEdgeX, y: targetWa.y + targetWa.height - padY - 18 },
-      ];
-    } else {
+    // 2. Multi-Monitor Free Roaming: explore ALL reachable safe monitors without cutting across any blocked game monitor!
+    const candidates = [];
+    if (waList.length >= 2) {
+      const curWa = waList.find((d) => body.x >= d.x && body.x <= d.x + d.width && body.y >= d.y && body.y <= d.y + d.height) || wa;
+      const reachableOthers = waList.filter((d) => {
+        if (d === curWa) return false;
+        if (!blocked.length) return true;
+        const cx = d.x + d.width * 0.5;
+        const cy = d.y + d.height * 0.5;
+        return !blocked.some((br) => segmentIntersectsRect(body.x, body.y, cx, cy, br, blockPad));
+      });
+      // 68% chance to hop onto another reachable monitor so the bot roams across ALL safe screens
+      const targetWa =
+        reachableOthers.length && Math.random() < 0.68
+          ? reachableOthers[Math.floor(Math.random() * reachableOthers.length)]
+          : curWa;
+      const isWorkScreen = targetWa.x === wa.x && targetWa.y === wa.y;
+      const innerX = [0.14, 0.34, 0.66, 0.86];
+      const innerY = [0.18, 0.44, 0.72, 0.86];
+      if (!isWorkScreen || !avoidWorkArea) {
+        // Free exploration across secondary monitors (edges + upper/mid spots)
+        for (const rx of innerX) {
+          for (const ry of innerY) {
+            const cx = clamp(Math.round(targetWa.x + targetWa.width * rx), targetWa.x + padX, targetWa.x + targetWa.width - padX);
+            const cy = clamp(Math.round(targetWa.y + targetWa.height * ry), targetWa.y + padY, targetWa.y + targetWa.height - padY);
+            if (pathIsClear(cx, cy)) {
+              candidates.push({ x: cx, y: cy, outsideBonus: 180 + (isWorkScreen ? 0 : 90) });
+            }
+          }
+        }
+      } else {
+        // On the active work monitor, keep to outer perimeter so it doesn't cover work center
+        const perim = [
+          { x: targetWa.x + targetWa.width - padX, y: targetWa.y + padY + 18, outsideBonus: 100 },
+          { x: targetWa.x + targetWa.width - padX, y: targetWa.y + Math.round(targetWa.height * 0.42), outsideBonus: 90 },
+          { x: targetWa.x + targetWa.width - padX, y: targetWa.y + targetWa.height - padY - 14, outsideBonus: 100 },
+          { x: targetWa.x + padX, y: targetWa.y + padY + 18, outsideBonus: 80 },
+          { x: targetWa.x + padX, y: targetWa.y + targetWa.height - padY - 14, outsideBonus: 80 },
+          { x: targetWa.x + Math.round(targetWa.width * 0.52), y: targetWa.y + padY + 14, outsideBonus: 70 },
+        ];
+        for (const c of perim) {
+          if (pathIsClear(c.x, c.y)) candidates.push(c);
+        }
+      }
+    }
+    if (!candidates.length) {
       // 3. Single-Monitor Smart Margin Detection: prefer open desktop strips OUTSIDE activeWorkRect!
       if (avoidWorkArea && activeWorkRect && activeWorkRect.w >= 160 && activeWorkRect.h >= 120) {
         const rightGap = (wa.x + wa.width) - (activeWorkRect.x + activeWorkRect.w);
@@ -569,7 +724,7 @@ class SquadPhysics {
         }
       }
 
-      // Maximized-app fallback: tight outermost perimeter rail (keeps 100% of center canvas clear!)
+      // Maximized-app fallback: perimeter rail
       candidates.push(
         { x: wa.x + wa.width - padX, y: wa.y + padY + 18, outsideBonus: 80 },
         { x: wa.x + wa.width - padX, y: wa.y + Math.round(wa.height * 0.34), outsideBonus: 60 },
@@ -583,6 +738,7 @@ class SquadPhysics {
     let best = candidates[0];
     let bestScore = -Infinity;
     for (const c of candidates) {
+      const distSelf = Math.hypot(c.x - body.x, c.y - body.y);
       const distCursor = cursorPt ? Math.hypot(c.x - cursorPt.x, c.y - cursorPt.y) : 500;
       let minBuddy = 999;
       for (const other of this.bodies.values()) {
@@ -590,10 +746,11 @@ class SquadPhysics {
         minBuddy = Math.min(minBuddy, Math.hypot(c.x - other.x, c.y - other.y));
       }
       const score =
-        Math.min(distCursor, 560) * 0.78 +
+        Math.min(distCursor, 560) * 0.68 +
+        Math.min(distSelf, 640) * 0.35 +
         Math.min(minBuddy, 240) * 1.45 +
         (c.outsideBonus || 0) +
-        Math.random() * 32;
+        Math.random() * 140;
       if (score > bestScore) {
         bestScore = score;
         best = c;
@@ -612,6 +769,7 @@ class SquadPhysics {
     cursorSpeed = 0,
     workArea = { x: 0, y: 0, width: 1920, height: 1040 },
     allWorkAreas = null,
+    blockedRects = null,
     activeWorkRect = null,
     roamMode = 'smart',
     edgeDockEnabled = true,
@@ -627,6 +785,7 @@ class SquadPhysics {
     const list = this.all();
     if (!list.length) return events;
     const tSec = now * 0.001;
+    const blocked = Array.isArray(blockedRects) ? blockedRects.filter(Boolean) : [];
 
     // 1. Integrate movement, playful fly-bys, cursor slipstream wake, work avoidance & elastic wall bounces
     for (const b of list) {
@@ -642,7 +801,62 @@ class SquadPhysics {
       b.spinVel = (b.spinVel || 0) * 0.94;
 
       if (b.isPrimary && skipPrimaryIntegration) continue;
+      if (b.dormant) {
+        const prim = this.bodies.get('pateeez-prime');
+        if (prim) { b.x = prim.x; b.y = prim.y; b.tx = prim.x; b.ty = prim.y; }
+        continue;
+      }
       if (b.dragging) continue;
+
+      // A0. Quantum Fission / Fusion Guided Trajectory (Silky Elastic Mitosis & Gravity Recall!)
+      if (b.fissionFlight) {
+        const ff = b.fissionFlight;
+        const el = now - ff.startAt;
+        const u = clamp(el / ff.dur, 0, 1);
+        const prim = this.bodies.get('pateeez-prime');
+        let nx, ny;
+        if (ff.mode === 'merge') {
+          const goalX = prim ? prim.x : ff.ex;
+          const goalY = prim ? prim.y : ff.ey;
+          const easeIn = u * u * (1.35 - 0.35 * u);
+          const dx = goalX - ff.sx;
+          const dy = goalY - ff.sy;
+          const dist = Math.max(1, Math.hypot(dx, dy));
+          // Graceful gravitational spiral arc pulling into Prime's core
+          const swirl = Math.sin(u * Math.PI) * Math.min(34, dist * 0.16);
+          nx = ff.sx + dx * easeIn + (-dy / dist) * swirl;
+          ny = ff.sy + dy * easeIn + (dx / dist) * swirl;
+        } else {
+          // Spring-overshoot cubic ease-out burst from Prime's exact center
+          const easeOut = 1 - Math.pow(1 - u, 3);
+          const overshoot = Math.sin(u * Math.PI) * 0.08 * (1 - u);
+          const k = easeOut + overshoot;
+          nx = ff.sx + (ff.ex - ff.sx) * k;
+          ny = ff.sy + (ff.ey - ff.sy) * k;
+        }
+        b.vx = clamp(nx - b.x, -44, 44);
+        b.vy = clamp(ny - b.y, -44, 44);
+        b.x = nx;
+        b.y = ny;
+        b.tx = nx;
+        b.ty = ny;
+        if (u >= 1) {
+          const finishedMode = ff.mode;
+          b.fissionFlight = null;
+          b.vx *= 0.2;
+          b.vy *= 0.2;
+          if (finishedMode === 'merge') {
+            b.dormant = true;
+            events.push({ type: 'fission_merged', id: b.id });
+          } else {
+            b.tx = ff.ex;
+            b.ty = ff.ey;
+            b.nextRoamAt = now + Math.max(12000, ff.holdMs);
+            events.push({ type: 'fission_arrived', id: b.id });
+          }
+        }
+        continue;
+      }
 
       const distToCursor = Math.hypot(cursor.x - b.x, cursor.y - b.y);
       const holding = now < (b.speechHoldUntil || 0);
@@ -683,7 +897,7 @@ class SquadPhysics {
         const el = now - ob.startAt;
         if (el >= ob.dur) {
           b.orbit = null;
-          this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
+          this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea, blockedRects: blocked });
           b.fastFlyUntil = now + 900;
         } else {
           const u = el / ob.dur;
@@ -725,7 +939,7 @@ class SquadPhysics {
             b.gravDrop = null;
             b.thrown = false;
             b.vy = -3.5;
-            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
+            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea, blockedRects: blocked });
             b.fastFlyUntil = now + 1100;
           }
         }
@@ -751,16 +965,20 @@ class SquadPhysics {
           b.ty = b.y;
           if (el >= tr.dur) {
             b.train = null;
-            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
+            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea, blockedRects: blocked });
           }
           continue;
         }
       }
 
-      // B. Edge-Dock Ambient Crescent (only for auto / right-edge bots, never overrides user's left/top/custom pin!)
-      const allowEdgeDock = edgeDockEnabled && (b.homeZone === 'auto' || b.homeZone === 'mid-right' || b.homeZone === 'bottom-right' || b.homeZone === 'top-right');
-      if (distToCursor < 125 || isHudOpen || holding || isBusyThinking) {
-        b.lastInteractAt = now;
+      // B. Edge-Dock Ambient Crescent (single-monitor outer bezel only; NEVER auto-dock on multi-monitor or while gaming!)
+      const allowEdgeDock =
+        edgeDockEnabled &&
+        blocked.length === 0 &&
+        (!Array.isArray(allWorkAreas) || allWorkAreas.length < 2) &&
+        (b.homeZone === 'auto' || b.homeZone === 'mid-right' || b.homeZone === 'bottom-right' || b.homeZone === 'top-right');
+      if (!allowEdgeDock || distToCursor < 125 || isHudOpen || holding || isBusyThinking) {
+        if (distToCursor < 125 || isHudOpen || holding || isBusyThinking) b.lastInteractAt = now;
         if (b.docked) {
           b.docked = false;
           b.tx = Math.min(b.x, workArea.x + workArea.width - Math.max(76, b.r + 22));
@@ -774,8 +992,7 @@ class SquadPhysics {
         !b.thrown &&
         !isInGame &&
         !isZenActive &&
-        now - b.lastInteractAt > 42000 &&
-        (!Array.isArray(allWorkAreas) || allWorkAreas.length < 2 || !avoidWorkArea)
+        now - b.lastInteractAt > 42000
       ) {
         const idx = list.indexOf(b);
         const maxR = list.reduce((m, it) => Math.max(m, it.r || 48), 48);
@@ -821,7 +1038,7 @@ class SquadPhysics {
           b.thrown = false;
           b.nextRoamAt = now + 22000;
           if (avoidWorkArea && b.homeZone === 'auto') {
-            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
+            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea, blockedRects: blocked });
           } else if (b.homeZone && b.homeZone !== 'auto' && b.homeZone !== 'custom') {
             const hp = this.resolveZonePoint(b.homeZone, workArea, b.r, b.zoneSlot || 0);
             b.tx = hp.x;
@@ -861,7 +1078,7 @@ class SquadPhysics {
             b.yieldUntil = now + 3500;
             b.fastFlyUntil = now + 1100;
           } else {
-            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
+            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea, blockedRects: blocked });
             b.fastFlyUntil = now + 1100;
             b.nextRoamAt = now + 26000;
           }
@@ -887,12 +1104,14 @@ class SquadPhysics {
             b.ty < activeWorkRect.y + activeWorkRect.h - 12;
 
           if (insideCenter || insideActiveWin || now > b.nextRoamAt) {
-            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea });
-            b.nextRoamAt = now + 28000 + Math.random() * 18000;
+            this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea, blockedRects: blocked });
+            const multi = Array.isArray(allWorkAreas) && allWorkAreas.length >= 2;
+            b.nextRoamAt = now + (multi ? 13000 + Math.random() * 11000 : 24000 + Math.random() * 16000);
           }
         } else if (now > b.nextRoamAt) {
-          this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea: false });
-          b.nextRoamAt = now + 28000 + Math.random() * 18000;
+          this.pickSafeEdgeTarget(b, cursor, workArea, { allWorkAreas, activeWorkRect, avoidWorkArea: false, blockedRects: blocked });
+          const multi = Array.isArray(allWorkAreas) && allWorkAreas.length >= 2;
+          b.nextRoamAt = now + (multi ? 13000 + Math.random() * 11000 : 24000 + Math.random() * 16000);
         }
       }
 
@@ -929,6 +1148,7 @@ class SquadPhysics {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i];
         const b = list[j];
+        if (a.dormant || b.dormant || a.fissionFlight || b.fissionFlight) continue;
         if (a.docked && b.docked) continue;
         let dx = b.x - a.x;
         let dy = b.y - a.y;
@@ -1066,16 +1286,82 @@ class SquadPhysics {
       this.nextSocialAt = now + 54000 + Math.random() * 40000;
     }
 
-    // Final multi-monitor-safe clamp
+    // Final multi-monitor-safe clamp + STRICT No-Fly Zone barrier against blocked game monitors!
+    const areas = Array.isArray(allWorkAreas) && allWorkAreas.length ? allWorkAreas : [workArea];
+    let vMinX = Infinity, vMinY = Infinity, vMaxX = -Infinity, vMaxY = -Infinity;
+    for (const d of areas) {
+      if (!d) continue;
+      vMinX = Math.min(vMinX, d.x);
+      vMinY = Math.min(vMinY, d.y);
+      vMaxX = Math.max(vMaxX, d.x + d.width);
+      vMaxY = Math.max(vMaxY, d.y + d.height);
+    }
+    const pickNearestSafeWa = (x, y) => {
+      let best = areas[0] || workArea;
+      let bestDist = Infinity;
+      for (const d of areas) {
+        if (!d) continue;
+        const cx = clamp(x, d.x, d.x + d.width);
+        const cy = clamp(y, d.y, d.y + d.height);
+        const dist = Math.hypot(x - cx, y - cy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = d;
+        }
+      }
+      return best;
+    };
     for (const b of list) {
+      if (blocked.length && b.docked) {
+        b.docked = false;
+        events.push({ type: 'dock', id: b.id, docked: false });
+      }
       if (!b.docked && !b.dragging) {
-        const hostWa =
-          (Array.isArray(allWorkAreas) &&
-            allWorkAreas.find((d) => b.x >= d.x - 60 && b.x <= d.x + d.width + 60 && b.y >= d.y - 60 && b.y <= d.y + d.height + 60)) ||
-          workArea;
         const pad = Math.min(b.r + 6, 76);
-        b.x = clamp(b.x, hostWa.x + pad, hostWa.x + hostWa.width - pad);
-        b.y = clamp(b.y, hostWa.y + pad, hostWa.y + hostWa.height - pad);
+        const blockPad = Math.max(52, (b.r || 48) + 10);
+
+        // Hard No-Fly Zone guard: NEVER allow position or target inside or crossing any blocked game monitor!
+        if (blocked.length) {
+          const curInBlocked = blocked.some((br) => rectContainsPt(br, b.x, b.y, blockPad));
+          const tgtInBlocked = blocked.some((br) => rectContainsPt(br, b.tx, b.ty, blockPad));
+          const pathBlocked = blocked.some((br) => segmentIntersectsRect(b.x, b.y, b.tx, b.ty, br, blockPad));
+          if (curInBlocked || tgtInBlocked || pathBlocked) {
+            const safeWa = pickNearestSafeWa(b.x, b.y);
+            const sPad = Math.max(pad, 60);
+            if (curInBlocked) {
+              this._clearManeuvers(b);
+              b.thrown = false;
+              const prevX = b.x;
+              const prevY = b.y;
+              b.x = clamp(b.x, safeWa.x + sPad, safeWa.x + safeWa.width - sPad);
+              b.y = clamp(b.y, safeWa.y + sPad, safeWa.y + safeWa.height - sPad);
+              if (b.x !== prevX) b.vx = -b.vx * 0.5;
+              if (b.y !== prevY) b.vy = -b.vy * 0.5;
+            }
+            if (tgtInBlocked || pathBlocked) {
+              b.tx = clamp(b.tx, safeWa.x + sPad, safeWa.x + safeWa.width - sPad);
+              b.ty = clamp(b.ty, safeWa.y + sPad, safeWa.y + safeWa.height - sPad);
+            }
+          }
+        }
+
+        const targetWa =
+          areas.find((d) => b.tx >= d.x && b.tx <= d.x + d.width && b.ty >= d.y && b.ty <= d.y + d.height) || null;
+        const curWa =
+          areas.find((d) => b.x >= d.x && b.x <= d.x + d.width && b.y >= d.y && b.y <= d.y + d.height) || null;
+        const transitCrossesBlocked =
+          blocked.length > 0 &&
+          blocked.some((br) => segmentIntersectsRect(b.x, b.y, b.tx, b.ty, br, blockPad));
+        const inTransitAcrossDisplays = Boolean(areas.length >= 2 && targetWa && targetWa !== curWa && !transitCrossesBlocked);
+        if (inTransitAcrossDisplays) {
+          // Only clamp to outer union of allowed displays while crossing between adjacent non-blocked monitors!
+          b.x = clamp(b.x, vMinX + pad, vMaxX - pad);
+          b.y = clamp(b.y, vMinY + pad, vMaxY - pad);
+        } else {
+          const hostWa = curWa || targetWa || workArea;
+          b.x = clamp(b.x, hostWa.x + pad, hostWa.x + hostWa.width - pad);
+          b.y = clamp(b.y, hostWa.y + pad, hostWa.y + hostWa.height - pad);
+        }
       }
     }
 

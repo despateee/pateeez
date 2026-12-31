@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   onOrbSurface: (cb) => ipcRenderer.on('orb:surface', (_e, data) => cb(data)),
   onOrbDock: (cb) => ipcRenderer.on('orb:dock', (_e, data) => cb(data)),
   onOrbPause: (cb) => ipcRenderer.on('orb:pause', (_e, data) => cb(data)),
+  onOrbFission: (cb) => ipcRenderer.on('orb:fission', (_e, data) => cb(data)),
 
   // Starlight Data Stream Overlay APIs (0% CPU when idle)
   streamIdle: () => ipcRenderer.send('stream:idle'),
@@ -53,7 +54,16 @@ contextBridge.exposeInMainWorld('pateeez', {
   squadPreviewLook: (payload) => ipcRenderer.send('squad:preview-look', payload),
   squadPreviewPosition: (botId, zone, rx = null, ry = null) => ipcRenderer.send('squad:preview-position', { botId, zone, rx, ry }),
   squadCapturePosition: (botId) => ipcRenderer.invoke('squad:capture-position', botId),
+  squadFissionRecall: () => ipcRenderer.invoke('squad:fission-recall'),
   onHudSquadUpdated: (cb) => ipcRenderer.on('hud:squad-updated', (_e, data) => cb(data)),
+
+  // Antigravity MCP Hub & Super-Intelligence Bridge
+  mcpGetStatus: () => ipcRenderer.invoke('mcp:status'),
+  mcpRefresh: (force = false) => ipcRenderer.invoke('mcp:refresh', force),
+  mcpToggleServer: (name, enabled) => ipcRenderer.invoke('mcp:toggle-server', { name, enabled }),
+  mcpAddServer: (payload) => ipcRenderer.invoke('mcp:add-server', payload),
+  mcpRemoveServer: (name) => ipcRenderer.invoke('mcp:remove-server', name),
+  mcpOpenAgyLogin: () => ipcRenderer.invoke('mcp:agy-login'),
 
   // Region Snipping Overlay APIs (Alt+S)
   snipDone: (data) => ipcRenderer.send('snip:done', data),
@@ -68,8 +78,11 @@ contextBridge.exposeInMainWorld('pateeez', {
   toastAiPolish: () => ipcRenderer.send('toast:ai-polish'),
   pasteToLastApp: (text) => ipcRenderer.invoke('win:paste-back', text),
   notifySpeaking: (speaking) => ipcRenderer.send('voice:speaking', Boolean(speaking)),
+  ttsSynthesize: (payload) => ipcRenderer.invoke('tts:synthesize', payload),
+  ttsVoices: () => ipcRenderer.invoke('tts:voices'),
   onToastShow: (cb) => ipcRenderer.on('toast:show', (_e, data) => cb(data)),
   onToastStream: (cb) => ipcRenderer.on('toast:stream', (_e, data) => cb(data)),
+  onToastTail: (cb) => ipcRenderer.on('toast:tail', (_e, data) => cb(data)),
   onToastConfig: (cb) => ipcRenderer.on('toast:config', (_e, cfg) => cb(cfg)),
   onToastSurface: (cb) => ipcRenderer.on('toast:surface', (_e, data) => cb(data)),
 
@@ -130,6 +143,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   onHudStreamChunk: (cb) => ipcRenderer.on('hud:stream-chunk', (_e, data) => cb(data)),
   onHudStageContext: (cb) => ipcRenderer.on('hud:stage-context', (_e, data) => cb(data)),
   onHudToggleVoice: (cb) => ipcRenderer.on('hud:toggle-voice', (_e, data) => cb(data)),
+  onHudVoicePtt: (cb) => ipcRenderer.on('hud:voice-ptt', (_e, data) => cb(data)),
   onHudMemoryUpdated: (cb) => ipcRenderer.on('hud:memory-updated', (_e, data) => cb(data)),
   onHudSurface: (cb) => ipcRenderer.on('hud:surface', (_e, data) => cb(data)),
 });

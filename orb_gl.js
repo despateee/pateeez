@@ -48,9 +48,9 @@
 
     void main() {
       vec2 p = (vUv - uCenter) * 2.0;
-      // Gently stretch vertically when docked as an Edge Ambient Crescent
-      p.x *= mix(1.0, 2.35, uDockMix);
-      p.y *= mix(1.0, 0.72, uDockMix);
+      // Gently narrow when docked as an Edge Ambient Crescent at the outer bezel
+      p.x *= mix(1.0, 1.60, uDockMix);
+      p.y *= mix(1.0, 0.90, uDockMix);
       float r = length(p) / max(0.08, uRadius);
       if (r > 1.38) discard;
 

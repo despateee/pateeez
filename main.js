@@ -58,6 +58,12 @@ const {
 } = require('./smart_core');
 const { SquadManager, getBotAccentHex, getBotAccentRgb, getBotBrandLogoShape } = require('./squad_manager');
 const { SquadPhysics } = require('./squad_physics');
+const { TTS_VOICES, LEGACY_VOICE_ALIAS, synthesizeSpeech } = require('./tts_engine');
+const { AntigravityMcpHub } = require('./mcp_bridge');
+const superAgent = require('./super_agent');
+
+// Allow background speech-bubble BrowserWindows (toastWin / toastWin2) to play TTS audio without requiring a prior user click
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 // Prevent multiple instances
 const gotLock = app.requestSingleInstanceLock();
@@ -106,8 +112,9 @@ const HUD_H_BAR = 64;
 const HUD_H_BAR_CTX = 114;
 const HUD_H_MODEL = 278;
 const HUD_H_MODEL_CTX = 328;
+const HUD_H_CONTROL = 476;
 const HUD_H_EXPAND = 540;
-let currentHudMode = 'bar'; // 'bar' | 'bar_ctx' | 'model' | 'model_ctx' | 'expand'
+let currentHudMode = 'bar'; // 'bar' | 'bar_ctx' | 'model' | 'model_ctx' | 'control' | 'expand'
 
 let USER_DATA = '';
 let MEMORY_PATH = '';
@@ -128,8 +135,15 @@ let botWinSizes = new Map(); // botId -> current window side px (116..300)
 let orbLightMap = new Map(); // botId -> boolean (independent per-orb light surface detection)
 let surfaceProbeIdx = 0;
 let activeToastBotId = 'pateeez-prime';
+let activeToast2BotId = null;
+let lastToastBounds = { x: NaN, y: NaN, tailSide: '' };
+let lastToast2Bounds = { x: NaN, y: NaN, tailSide: '' };
+let toastArrivalPoll = null;
 let busyBotIds = new Set();
 let botTiredMap = new Map(); // botId -> { until, reason, lastPulseAt }
+let mcpHub = null;
+let fissionedBots = new Map(); // botId -> { state: 'splitting'|'active'|'merging', spawnedAt, autoMergeAt }
+let lastAmbientFissionAt = Date.now();
 let toastWin = null;
 let toastWin2 = null;
 let toast2HideTimer = null;
@@ -165,6 +179,10 @@ let companionCore = null;
 let cachedForegroundTitle = '';
 
 let isInGame = false;
+let isStealthHidden = false;
+let fullscreenDisplayId = null;
+let blockedGameDisplayId = null;
+let lastGameDisplayId = null;
 let activeGameSession = null;
 let cachedRunningGames = { lolInGame: false, lolClientRunning: false, activeGameProc: '', activeGameName: '', activeLauncher: '', anyRunning: false };
 let cachedGameContext = '';
@@ -196,6 +214,7 @@ let isZenActive = false;
 let manualZenOverride = false;
 let edgeDockEnabled = true;
 let isOrbEdgeDocked = false;
+const companionEdgeDockedMap = new Map();
 let lastOrbInteractAt = Date.now();
 let lastOrbLumaProbeAt = 0;
 let lastOrbLumaPos = { x: -999, y: -999 };
@@ -204,6 +223,10 @@ let cachedForegroundApp = '';
 let activeWorkRect = null; // DIP rect { x, y, w, h } of user's active working window
 let activeWorkDisplayWa = null; // workArea of the monitor currently containing the active working window
 let ttsPulseTimer = null;
+let voicePttWatcher = null;
+let voicePttActive = false;
+let voicePttStartedAt = 0;
+let lastGeminiSeedKey = '';
 let roamMode = 'smart';
 let nextRoamAt = Date.now() + 30000;
 let isSleeping = false;
@@ -498,6 +521,8 @@ function loadConfig() {
   const inferredBrain =
     saved.brainMode ||
     (saved.geminiApiKey && String(saved.geminiApiKey).trim().length > 12 ? 'api' : 'web');
+  const rawVoice = saved.ttsVoice || 'gtts_vi';
+  const normalizedVoice = LEGACY_VOICE_ALIAS[rawVoice] || rawVoice;
   return {
     brainMode: inferredBrain, // 'web' | 'ollama' | 'api'
     ollamaUrl: 'http://127.0.0.1:11434',
@@ -515,6 +540,8 @@ function loadConfig() {
     edgeDockEnabled: true,
     sfxEnabled: true,
     autoSpeak: false,
+    proactiveSpeak: false,
+    ttsVoice: 'gtts_vi',
     zenFullscreen: true,
     gameCoachEnabled: true,
     smartVisionEnabled: false,
@@ -525,8 +552,12 @@ function loadConfig() {
     scatterStrength: 1.0,
     autoMood: true,
     autoLaunch: true,
+    mcpEnabled: true,
+    mcpAutoRoute: true,
+    fissionAmbientBanter: true,
     customSearchDirs: [],
     ...saved,
+    ttsVoice: normalizedVoice,
     hotkeys: {
       ...DEFAULT_HOTKEYS,
       ...(saved.hotkeys || {}),
@@ -551,15 +582,18 @@ function sendOrbSfx(kind) {
 }
 
 // --- Bug #3 Fixed: Multi-Monitor Mixed-DPI Screen Capture (`display_id` + display index fallback) ---
-async function captureScreenJpeg(targetWidth = 1280, targetHeight = 720, asPng = false) {
+async function captureScreenJpeg(targetWidth = 1280, targetHeight = 720, asPng = false, targetDisplayId = null) {
   try {
     const sources = await desktopCapturer.getSources({
       types: ['screen'],
       thumbnailSize: { width: targetWidth, height: targetHeight },
     });
     if (!sources.length) return null;
-    const curDisp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) || screen.getPrimaryDisplay();
     const allDisps = screen.getAllDisplays();
+    const curDisp =
+      (targetDisplayId != null ? allDisps.find((d) => d.id === targetDisplayId) : null) ||
+      screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) ||
+      screen.getPrimaryDisplay();
     const dispIdx = allDisps.findIndex((d) => d.id === curDisp.id);
     const matched =
       sources.find((s) => String(s.display_id) === String(curDisp.id)) ||
@@ -763,7 +797,39 @@ async function triggerMagicSelection() {
   }, 60);
 }
 
+function acceleratorToVks(accel) {
+  const parts = String(accel || '').split('+').map((p) => p.trim().toLowerCase()).filter(Boolean);
+  const vks = [];
+  for (const p of parts) {
+    if (p === 'alt' || p === 'option') vks.push(0x12);
+    else if (p === 'ctrl' || p === 'control' || p === 'commandorcontrol' || p === 'cmdorctrl') vks.push(0x11);
+    else if (p === 'shift') vks.push(0x10);
+    else if (p === 'space') vks.push(0x20);
+    else if (p === 'tab') vks.push(0x09);
+    else if (p === 'enter' || p === 'return') vks.push(0x0d);
+    else if (/^[a-z]$/.test(p)) vks.push(p.toUpperCase().charCodeAt(0));
+    else if (/^[0-9]$/.test(p)) vks.push(p.charCodeAt(0));
+    else if (/^f([1-9]|1[0-2])$/.test(p)) vks.push(0x6f + parseInt(p.slice(1), 10));
+  }
+  return [...new Set(vks)];
+}
+
+function stopVoicePttWatcher() {
+  if (voicePttWatcher) {
+    clearInterval(voicePttWatcher);
+    voicePttWatcher = null;
+  }
+  voicePttActive = false;
+}
+
 function triggerVoiceHotkey() {
+  // Ignore OS key-repeat while user is holding push-to-talk
+  if (voicePttActive) return;
+
+  const hks = { ...DEFAULT_HOTKEYS, ...(loadConfig().hotkeys || {}) };
+  const vks = acceleratorToVks(hks.voice || 'Alt+V');
+  const canPollPtt = Boolean(winDaemon && vks.length > 0);
+
   if (!isHudOpen) {
     const near = computeNearCursorOrbPos();
     isSleeping = false;
@@ -773,15 +839,51 @@ function triggerVoiceHotkey() {
     fastFlyUntil = Date.now() + 1400;
     sendOrbState('music', { durationMs: 0, burst: true });
     openHud();
-    setTimeout(() => {
-      if (hudWin && !hudWin.isDestroyed()) {
-        hudWin.webContents.send('hud:toggle-voice', {});
-      }
-    }, 170);
   } else if (hudWin && !hudWin.isDestroyed()) {
     hudWin.focus();
-    hudWin.webContents.send('hud:toggle-voice', {});
   }
+
+  // Send start IMMEDIATELY (hudWin is preloaded in memory — zero 170ms lag)
+  if (hudWin && !hudWin.isDestroyed()) {
+    hudWin.webContents.send('hud:voice-ptt', { action: 'start', ptt: canPollPtt });
+  }
+
+  if (!canPollPtt) return;
+
+  voicePttActive = true;
+  voicePttStartedAt = Date.now();
+  let polling = false;
+  voicePttWatcher = setInterval(async () => {
+    if (!voicePttActive || polling) return;
+    const elapsed = Date.now() - voicePttStartedAt;
+    if (elapsed < 120) return;
+    if (elapsed > 60000) {
+      stopVoicePttWatcher();
+      if (hudWin && !hudWin.isDestroyed()) {
+        hudWin.webContents.send('hud:voice-ptt', { action: 'stop', shouldSend: true });
+      }
+      return;
+    }
+    polling = true;
+    try {
+      const stillDown = await winDaemon.areKeysDown(vks);
+      if (!stillDown && voicePttActive) {
+        const heldMs = Date.now() - voicePttStartedAt;
+        stopVoicePttWatcher();
+        if (hudWin && !hudWin.isDestroyed()) {
+          if (heldMs >= 200) {
+            hudWin.webContents.send('hud:voice-ptt', { action: 'stop', shouldSend: true });
+          } else {
+            // Super quick tap (<200ms): keep hands-free mic active so silence or 2nd press sends
+            hudWin.webContents.send('hud:voice-ptt', { action: 'release-tap' });
+          }
+        }
+      }
+    } catch (_) {
+    } finally {
+      polling = false;
+    }
+  }, 40);
 }
 
 // =========================================================================
@@ -1148,18 +1250,6 @@ async function askGeminiBrain(
   const isCalcRequest =
     /(tính|cộng|trừ|nhân|chia|diện tích|m2|m²|khối lượng|boq|code|script|lập trình|calculate|compute|equation|formula|\d+\s*[\+\-\*\/x]\s*\d+)/i.test(promptBody);
 
-  // Sync 2-way with real disk folder (%APPDATA%\pateeez\Memory\KY_UC_TU_DONG.md + extra .txt/.md files!)
-  let extraVaultDocs = '';
-  if (memoryVault && proactive) {
-    const synced = memoryVault.syncNotesWithDisk(prof.notes || [], lang);
-    if (synced.length !== (prof.notes || []).length) {
-      proactive.profile.notes = synced;
-      proactive.saveProfile();
-      prof.notes = synced;
-    }
-    extraVaultDocs = memoryVault.readExtraVaultDocs().summary;
-  }
-
   // Bug #5 Fixed: Inject compact 3-turn context when resuming a switched older session in Gemini Web!
   let sessionContext = '';
   if (mode === 'web' && needsSessionContextSync) {
@@ -1172,11 +1262,34 @@ async function askGeminiBrain(
     }
   }
 
-  const activeApp = await detectActiveWorkApp();
-  const soulHint = companionCore ? companionCore.getSilentPromptBlock(lang) : '';
-  const personaPrefix = isImageRequest
-    ? ''
-    : buildPersonaSystemPrompt(prof, memNotes, { bubbleReply, activeApp, gameContext: cachedGameContext, voiceInput, extraVaultDocs, sessionContext, soulHint });
+  const seedSig = `${lang}|${prof.persona || 'bua'}|${id.botName}|${id.selfRef}|${id.userCall}`;
+  const isWarmWebTurn = mode === 'web' && !sessionContext && lastGeminiSeedKey && lastGeminiSeedKey.startsWith(`${seedSig}|`);
+
+  // Skip synchronous vault disk I/O & PowerShell foreground IPC on warm follow-up turns for instant dispatch!
+  let extraVaultDocs = '';
+  if (!isWarmWebTurn && memoryVault && proactive) {
+    const synced = memoryVault.syncNotesWithDisk(prof.notes || [], lang);
+    if (synced.length !== (prof.notes || []).length) {
+      proactive.profile.notes = synced;
+      proactive.saveProfile();
+      prof.notes = synced;
+    }
+    extraVaultDocs = memoryVault.readExtraVaultDocs().summary;
+  }
+
+  const activeApp = cachedForegroundApp || '';
+  if (!activeApp) detectActiveWorkApp().catch(() => {});
+  const soulHint = !isWarmWebTurn && companionCore ? companionCore.getSilentPromptBlock(lang) : '';
+  let personaPrefix = '';
+  if (!isImageRequest) {
+    if (isWarmWebTurn) {
+      personaPrefix = isEn
+        ? `(${id.botName}, use "${id.selfRef}"/"${id.userCall}"${bubbleReply ? ', 1-3 crisp sentences' : ''}${activeApp ? `, app: ${activeApp}` : ''})\n`
+        : `(${id.botName}, xưng "${id.selfRef}", gọi "${id.userCall}", tiếng Việt tự nhiên${bubbleReply ? ', ngắn gọn 1-3 câu' : ''}${activeApp ? `, đang mở ${activeApp}` : ''})\n`;
+    } else {
+      personaPrefix = buildPersonaSystemPrompt(prof, memNotes, { bubbleReply, activeApp, gameContext: cachedGameContext, voiceInput, extraVaultDocs, sessionContext, soulHint });
+    }
+  }
 
   if (life) {
     life.onAiStart(autoLook ? 'vision' : isImageRequest ? 'image' : isCalcRequest ? 'calc' : 'chat');
@@ -1280,6 +1393,9 @@ async function askGeminiBrain(
       };
     }
     clearBotTired('pateeez-prime');
+    if (res.url && /\/app\/[^/?#]+/i.test(res.url)) {
+      lastGeminiSeedKey = `${seedSig}|${res.url}`;
+    }
     reply = String(res.reply || '').trim();
     generatedImages = Array.isArray(res.images) ? res.images : [];
     if (!generatedImages.length && /mô hình ngôn ngữ.*nằm ngoài mục đích|as a language model/i.test(reply)) {
@@ -1492,7 +1608,7 @@ async function fireNaturalReminder(rem, { manualTest = false } = {}) {
     badge: `${id.botUpper} · ${id.lang === 'en' ? 'REMINDER' : 'NHẮC VIỆC'}`,
     proactiveFlag: true,
     compact: true,
-    speakNow: Boolean(cfg.autoSpeak) || manualTest,
+    speakNow: Boolean(cfg.proactiveSpeak),
     dockSideEdge: true,
     allowOverBar: true,
     durationMs: 14000,
@@ -1536,14 +1652,7 @@ function applyBotWindowSize(botId = 'pateeez-prime', scale = 1.0) {
     if (b.width === sz && b.height === sz) return sz;
   }
   const c = getBotOrbCenter(k);
-  try {
-    win.setBounds({
-      x: Math.round(c.x - sz / 2),
-      y: Math.round(c.y - sz / 2),
-      width: sz,
-      height: sz,
-    }, false);
-  } catch (_) {}
+  moveWindowPreserveSize(win, Math.round(c.x - sz / 2), Math.round(c.y - sz / 2), sz, sz);
   return sz;
 }
 
@@ -1722,7 +1831,7 @@ async function runSuperSmartObservation({ manual = false, botId = null } = {}) {
         anchorBotId: effectiveBotId,
         proactiveFlag: true,
         compact: true,
-        speakNow: Boolean(cfg.autoSpeak),
+        speakNow: Boolean(cfg.proactiveSpeak),
         dockSideEdge: isPrimaryBot,
         allowOverBar: true,
         durationMs: 14000,
@@ -1929,6 +2038,75 @@ async function executeCommand(rawText, opts = {}) {
     };
   }
 
+  // --- SUPER-INTELLIGENCE LAYER: ANTIGRAVITY CLI (`/agy`) & LIVE MCP TOOL LOOP ---
+  const cfgNow = loadConfig();
+  if (mcpHub && cfgNow.mcpEnabled !== false) {
+    const explicitCmd = superAgent.parseExplicitCommand(text);
+    if (explicitCmd?.kind === 'agy') {
+      if (life) life.onAiThinking('calculating');
+      else sendOrbState('calculating', { durationMs: 0, burst: true });
+      if (hudWin && !hudWin.isDestroyed()) {
+        hudWin.webContents.send('hud:status', {
+          text: isEn ? '⚡ Delegating mission to Antigravity CLI...' : '⚡ Đang chuyển nhiệm vụ sang Antigravity CLI...',
+        });
+      }
+      const agyRes = await mcpHub.runAntigravityMission({
+        prompt: explicitCmd.prompt,
+        agent: explicitCmd.agent || '',
+        onProgress: (ev) => {
+          if (ev.kind === 'tool' && hudWin && !hudWin.isDestroyed()) {
+            hudWin.webContents.send('hud:status', { text: `⚡ Antigravity: ${ev.tool}...` });
+            sendOrbState('scanning', { durationMs: 2800 });
+          } else if (ev.kind === 'text' && opts.onPartial) {
+            opts.onPartial(ev.text);
+          }
+        },
+      });
+      if (life) life.onAiComplete(agyRes.ok ? 'spark' : 'alert', { ok: agyRes.ok });
+      else sendOrbState(agyRes.ok ? 'spark' : 'alert', { durationMs: 3600, burst: true });
+      return { ok: agyRes.ok, state: agyRes.ok ? 'spark' : 'alert', reply: agyRes.reply };
+    }
+
+    const shouldTryMcp = explicitCmd?.kind === 'mcp' || (cfgNow.mcpAutoRoute !== false && !attachments.length);
+    if (shouldTryMcp) {
+      const superRes = await superAgent.runSuperAgentLoop({
+        userText: explicitCmd?.kind === 'mcp' ? explicitCmd.prompt : text,
+        mcpHub,
+        activeWindowTitle: cachedForegroundApp || '',
+        forcedServer: explicitCmd?.kind === 'mcp' ? explicitCmd.serverHint : '',
+        lang: isEn ? 'en' : 'vi',
+        maxSteps: 4,
+        onStep: (st) => {
+          if (st.shape) sendOrbState(st.shape, { durationMs: 4200, burst: st.phase === 'call' });
+          if (st.statusText && hudWin && !hudWin.isDestroyed()) {
+            hudWin.webContents.send('hud:status', { text: st.statusText });
+          }
+        },
+        askBrainFn: (stepPrompt) =>
+          askGeminiBrain(stepPrompt, {
+            withScreen: false,
+            bubbleReply: false,
+            attachments: [],
+            voiceInput: false,
+            onPartial: null,
+          }),
+      });
+      if (superRes?.handled) {
+        if (Array.isArray(superRes.images) && superRes.images.length) {
+          openOrbMedia(superRes.images.map((fp) => ({ filePath: fp })));
+        }
+        if (life) life.onAiComplete(superRes.state || 'spark', { ok: superRes.ok });
+        else sendOrbState(superRes.state || 'spark', { durationMs: 4200, burst: true });
+        return {
+          ok: superRes.ok,
+          state: superRes.state || 'spark',
+          reply: superRes.reply,
+          images: superRes.images || [],
+        };
+      }
+    }
+  }
+
   return await askGeminiBrain(text, {
     withScreen: Boolean(opts.withScreen),
     bubbleReply: Boolean(opts.bubbleReply),
@@ -1978,6 +2156,7 @@ function commandPrimaryFlight(tx, ty, { fastMs = 1400, holdMs = 0 } = {}) {
   orbTarget.x = tx;
   orbTarget.y = ty;
   isThrown = false;
+  setOrbEdgeDocked(false);
   const now = Date.now();
   if (fastMs > 0) fastFlyUntil = now + fastMs;
   if (holdMs > 0) speechHoldUntil = Math.max(speechHoldUntil, now + holdMs);
@@ -1997,6 +2176,138 @@ function getAllDisplayWorkAreas() {
   return screen.getAllDisplays().map((d) => d.workArea).filter(Boolean);
 }
 
+function getDisplayForRect(dipRect) {
+  const all = screen.getAllDisplays();
+  if (!all.length) return screen.getPrimaryDisplay();
+  if (dipRect && Number.isFinite(dipRect.x) && Number.isFinite(dipRect.w) && dipRect.w > 0) {
+    const cx = Math.round(dipRect.x + dipRect.w / 2);
+    const cy = Math.round(dipRect.y + dipRect.h / 2);
+    return screen.getDisplayNearestPoint({ x: cx, y: cy }) || screen.getPrimaryDisplay();
+  }
+  return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) || screen.getPrimaryDisplay();
+}
+
+function getBlockedDisplayIds() {
+  const ids = new Set();
+  if (fullscreenDisplayId != null) ids.add(fullscreenDisplayId);
+  if (blockedGameDisplayId != null) ids.add(blockedGameDisplayId);
+  return ids;
+}
+
+function isDisplayBlocked(disp) {
+  if (!disp) return false;
+  return getBlockedDisplayIds().has(disp.id);
+}
+
+function getSafeDisplays(excludeId = null) {
+  const all = screen.getAllDisplays();
+  const blocked = getBlockedDisplayIds();
+  if (excludeId != null) blocked.add(excludeId);
+  if (!blocked.size) return all;
+  return all.filter((d) => !blocked.has(d.id));
+}
+
+function getBlockedDisplayRects() {
+  const safe = getSafeDisplays();
+  if (!safe.length) return []; // Single-monitor fallback has no alternate screen
+  const blocked = getBlockedDisplayIds();
+  if (!blocked.size) return [];
+  return screen.getAllDisplays()
+    .filter((d) => blocked.has(d.id) && d.bounds)
+    .map((d) => d.bounds);
+}
+
+function getRoamWorkAreas() {
+  const safe = getSafeDisplays();
+  const list = safe.length ? safe : screen.getAllDisplays();
+  return list.map((d) => d.workArea).filter(Boolean);
+}
+
+function getPreferredSafeDisplay() {
+  const safe = getSafeDisplays();
+  const hasBlocked = getBlockedDisplayIds().size > 0;
+  if (hasBlocked && safe.length) {
+    // Pick the largest free monitor when any monitor is gaming / fullscreen
+    return [...safe].sort((a, b) => (b.workArea.width * b.workArea.height) - (a.workArea.width * a.workArea.height))[0];
+  }
+  const nearOrb = screen.getDisplayNearestPoint({ x: Math.round(orbPos.x), y: Math.round(orbPos.y) });
+  if (nearOrb && !isDisplayBlocked(nearOrb)) return nearOrb;
+  const nearCur = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  if (nearCur && !isDisplayBlocked(nearCur)) return nearCur;
+  return safe[0] || screen.getPrimaryDisplay();
+}
+
+// Bulletproof Windows Per-Monitor DPI Move: prevents WS_POPUP windows from ballooning/stretching across 100% <-> 150% DPI monitors!
+function moveWindowPreserveSize(win, x, y, width, height) {
+  if (!win || win.isDestroyed()) return;
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const rw = Math.max(40, Math.round(width));
+  const rh = Math.max(40, Math.round(height));
+  if (!Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(rw) || !Number.isFinite(rh)) return;
+  try {
+    if (win._lockedW !== rw || win._lockedH !== rh) {
+      win._lockedW = rw;
+      win._lockedH = rh;
+      win.setMinimumSize(rw, rh);
+      win.setMaximumSize(rw, rh);
+    }
+    win.setBounds({ x: rx, y: ry, width: rw, height: rh }, false);
+    const after = win.getBounds();
+    if (Math.abs(after.width - rw) > 1 || Math.abs(after.height - rh) > 1) {
+      win.setResizable(true);
+      win.setBounds({ x: rx, y: ry, width: rw, height: rh }, false);
+      win.setContentSize(rw, rh, false);
+      win.setBounds({ x: rx, y: ry, width: rw, height: rh }, false);
+      win.setResizable(false);
+    }
+  } catch (_) {}
+}
+
+function computeSpeakingStagePos() {
+  const disp = getPreferredSafeDisplay();
+  const wa = (disp && disp.workArea) || { x: 0, y: 0, width: 1920, height: 1040 };
+  const pt = screen.getCursorScreenPoint();
+  const cursorOnSameDisp = pt.x >= wa.x && pt.x <= wa.x + wa.width && pt.y >= wa.y && pt.y <= wa.y + wa.height;
+  // Jump out toward mid-screen (slightly offset right or left of center so speech bubble fits cleanly!)
+  const preferLeft = cursorOnSameDisp && pt.x > wa.x + wa.width * 0.54;
+  const rx = preferLeft ? 0.36 : 0.64;
+  const ry = cursorOnSameDisp && pt.y > wa.y + wa.height * 0.56 ? 0.38 : 0.46;
+  return {
+    x: clamp(Math.round(wa.x + wa.width * rx), wa.x + 120, wa.x + wa.width - 120),
+    y: clamp(Math.round(wa.y + wa.height * ry), wa.y + 120, wa.y + wa.height - 120),
+  };
+}
+
+function syncVisibleToastsToOrbs() {
+  if (isToastVisible && toastWin && !toastWin.isDestroyed() && toastWin.isVisible()) {
+    const center = getBotOrbCenter(activeToastBotId || 'pateeez-prime');
+    const pos = computeSpeechBubblePos(TOAST_W, TOAST_H, center);
+    if (!Number.isFinite(lastToastBounds.x) || Math.abs(pos.x - lastToastBounds.x) >= 2 || Math.abs(pos.y - lastToastBounds.y) >= 2) {
+      lastToastBounds.x = pos.x;
+      lastToastBounds.y = pos.y;
+      moveWindowPreserveSize(toastWin, pos.x, pos.y, TOAST_W, TOAST_H);
+    }
+    if (lastToastBounds.tailSide !== pos.tailSide) {
+      lastToastBounds.tailSide = pos.tailSide;
+      try { toastWin.webContents.send('toast:tail', { tailSide: pos.tailSide }); } catch (_) {}
+    }
+  }
+  if (isToast2Visible && toastWin2 && !toastWin2.isDestroyed() && toastWin2.isVisible() && activeToast2BotId) {
+    const center2 = getBotOrbCenter(activeToast2BotId);
+    const pos2 = computeSpeechBubblePos(TOAST_W, TOAST_H, center2);
+    if (!Number.isFinite(lastToast2Bounds.x) || Math.abs(pos2.x - lastToast2Bounds.x) >= 2 || Math.abs(pos2.y - lastToast2Bounds.y) >= 2) {
+      lastToast2Bounds.x = pos2.x;
+      lastToast2Bounds.y = pos2.y;
+      moveWindowPreserveSize(toastWin2, pos2.x, pos2.y, TOAST_W, TOAST_H);
+    }
+    if (lastToast2Bounds.tailSide !== pos2.tailSide) {
+      lastToast2Bounds.tailSide = pos2.tailSide;
+      try { toastWin2.webContents.send('toast:tail', { tailSide: pos2.tailSide }); } catch (_) {}
+    }
+  }
+}
+
 function recoverOrbPosSafe() {
   const disp = screen.getPrimaryDisplay();
   const wa = (disp && disp.workArea) || { x: 0, y: 0, width: 1920, height: 1040 };
@@ -2007,6 +2318,7 @@ function recoverOrbPosSafe() {
   orbVel.x = 0;
   orbVel.y = 0;
   isThrown = false;
+  setOrbEdgeDocked(false);
   if (squadPhysics) {
     squadPhysics.setPrimaryPosition(orbPos.x, orbPos.y, orbPos.x, orbPos.y, 0, 0, { thrown: false, docked: false });
   }
@@ -2025,14 +2337,12 @@ function setOrbPosition(cx, cy) {
   const px = Math.round(cx - w / 2);
   const py = Math.round(cy - h / 2);
   if (!Number.isFinite(px) || !Number.isFinite(py)) return;
-  try {
-    orbWin.setPosition(px, py, false);
-  } catch (_) {}
+  moveWindowPreserveSize(orbWin, px, py, w, h);
 }
 
 function reassertTopmostWindows() {
   if (process.platform !== 'win32') return;
-  if (isInGame && !isHudOpen) return;
+  if (isStealthHidden && !isHudOpen) return;
   const wins = [];
   if (orbWin && !orbWin.isDestroyed() && orbWin.isVisible()) {
     try { orbWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
@@ -2148,9 +2458,7 @@ function setCompanionPosition(botId, cx, cy) {
   const cw = companionWins.get(botId);
   if (!cw || cw.isDestroyed() || !Number.isFinite(cx) || !Number.isFinite(cy)) return;
   const sz = getBotWindowSize(botId);
-  try {
-    cw.setPosition(Math.round(cx - sz / 2), Math.round(cy - sz / 2), false);
-  } catch (_) {}
+  moveWindowPreserveSize(cw, Math.round(cx - sz / 2), Math.round(cy - sz / 2), sz, sz);
 }
 
 function pushBotConfigToWin(bot) {
@@ -2178,11 +2486,186 @@ function pushBotConfigToWin(bot) {
   }
 }
 
+function isFissionMode() {
+  return Boolean(squad && squad.state.displayMode !== 'parallel');
+}
+
+function sendBotFissionFx(botId, payload) {
+  const win = botId === 'pateeez-prime' ? orbWin : companionWins.get(botId);
+  if (win && !win.isDestroyed()) {
+    try { win.webContents.send('orb:fission', payload); } catch (_) {}
+  }
+}
+
+function computeFissionTarget(slotIdx = 0, totalSlots = 1) {
+  const disp = getPreferredSafeDisplay() || screen.getPrimaryDisplay();
+  const wa = disp?.workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+  const px = Number.isFinite(orbPos.x) ? orbPos.x : wa.x + wa.width - 115;
+  const py = Number.isFinite(orbPos.y) ? orbPos.y : wa.y + wa.height - 120;
+  // Choose open side away from nearest monitor edges so clones never clip offscreen!
+  const spaceLeft = px - wa.x;
+  const spaceRight = wa.x + wa.width - px;
+  const spaceTop = py - wa.y;
+  const spaceBottom = wa.y + wa.height - py;
+  const baseDirX = spaceLeft >= spaceRight ? -1 : 1;
+  const baseDirY = spaceTop >= spaceBottom ? -1 : 1;
+  const baseAngle = Math.atan2(baseDirY * 0.42, baseDirX);
+  const spread = totalSlots <= 1 ? 0 : 0.72;
+  const offsetA = totalSlots <= 1 ? 0 : ((slotIdx / (totalSlots - 1)) - 0.5) * spread * 2;
+  const ang = baseAngle + offsetA;
+  const radius = totalSlots >= 3 ? 178 : 162;
+  const tx = clamp(Math.round(px + Math.cos(ang) * radius), wa.x + 84, wa.x + wa.width - 84);
+  const ty = clamp(Math.round(py + Math.sin(ang) * radius), wa.y + 84, wa.y + wa.height - 84);
+  return { x: tx, y: ty, angle: Math.atan2(ty - py, tx - px) };
+}
+
+function materializeFissionBot(botId, { slotIdx = 0, totalSlots = 1, holdMs = 20000, showLogo = false, force = false } = {}) {
+  return new Promise((resolve) => {
+    if (!squad || !squadPhysics || botId === 'pateeez-prime') return resolve(false);
+    if (!force && !isFissionMode()) return resolve(true);
+    const bot = squad.getBot(botId);
+    if (!bot || !bot.enabled) return resolve(false);
+
+    const existing = fissionedBots.get(botId);
+    if (existing && (existing.state === 'active' || existing.state === 'splitting')) {
+      existing.autoMergeAt = Math.max(existing.autoMergeAt, Date.now() + holdMs);
+      return resolve(true);
+    }
+
+    let cw = companionWins.get(botId);
+    if (!cw || cw.isDestroyed()) {
+      syncSquadWindows();
+      cw = companionWins.get(botId);
+    }
+    if (!cw || cw.isDestroyed()) return resolve(false);
+
+    const primeBot = squad.getBot('pateeez-prime');
+    const primeRgb = getBotAccentRgb(primeBot);
+    const cloneRgb = getBotAccentRgb(bot);
+    const target = computeFissionTarget(slotIdx, totalSlots);
+
+    fissionedBots.set(botId, {
+      state: 'splitting',
+      spawnedAt: Date.now(),
+      autoMergeAt: Date.now() + Math.max(5500, holdMs),
+    });
+
+    // Phase 1 (0 -> 320ms): Prime Core Charge & Chromatic Harmonic Vibration!
+    setOrbEdgeDocked(false);
+    sendBotFissionFx('pateeez-prime', {
+      kind: 'charge',
+      angle: target.angle,
+      colorRgb: cloneRgb,
+      durationMs: 340,
+      sfx: slotIdx === 0 ? 'fission' : '',
+    });
+
+    // Phase 2 (320ms -> 980ms): Dipole Mitosis Stretch + Clone Quantum Birth + Elastic Plasma Tether!
+    setTimeout(() => {
+      if (!cw || cw.isDestroyed() || isStealthHidden) return resolve(false);
+      const sx = orbPos.x;
+      const sy = orbPos.y;
+      const ang = Math.atan2(target.y - sy, target.x - sx);
+      setCompanionPosition(botId, sx, sy);
+      try { cw.webContents.send('orb:pause', { paused: false }); } catch (_) {}
+      sendBotFissionFx(botId, { kind: 'split_child', angle: ang, colorRgb: cloneRgb, durationMs: 780 });
+      try { cw.showInactive(); } catch (_) {}
+      reassertTopmostWindows();
+
+      sendBotFissionFx('pateeez-prime', { kind: 'split_host', angle: ang, colorRgb: cloneRgb, durationMs: 680 });
+      fireStarlightStreams([
+        {
+          type: 'mitosis',
+          x0: sx,
+          y0: sy,
+          x1: target.x,
+          y1: target.y,
+          colorFrom: primeRgb,
+          colorTo: cloneRgb,
+          durationMs: 640,
+        },
+      ]);
+      squadPhysics.startFissionFlight(botId, {
+        mode: 'split',
+        sx,
+        sy,
+        ex: target.x,
+        ey: target.y,
+        dur: 640,
+        holdMs: Math.max(8000, holdMs),
+      });
+
+      setTimeout(() => {
+        const st = fissionedBots.get(botId);
+        if (st && st.state === 'splitting') st.state = 'active';
+        if (showLogo) {
+          sendBotState(botId, getBotBrandLogoShape(bot), { durationMs: 4200, burst: true });
+        }
+        resolve(true);
+      }, 420);
+    }, 320);
+  });
+}
+
+function recallFissionBot(botId) {
+  if (!squad || !squadPhysics || botId === 'pateeez-prime') return false;
+  const cw = companionWins.get(botId);
+  if (!cw || cw.isDestroyed() || !cw.isVisible()) {
+    fissionedBots.delete(botId);
+    squadPhysics.setDormant(botId, true);
+    return false;
+  }
+  const st = fissionedBots.get(botId);
+  if (st && st.state === 'merging') return false;
+  fissionedBots.set(botId, { state: 'merging', spawnedAt: st?.spawnedAt || Date.now(), autoMergeAt: 0 });
+
+  const bot = squad.getBot(botId);
+  const primeBot = squad.getBot('pateeez-prime');
+  const cloneRgb = getBotAccentRgb(bot);
+  const primeRgb = getBotAccentRgb(primeBot);
+  const cur = getBotOrbCenter(botId);
+  const ang = Math.atan2(orbPos.y - cur.y, orbPos.x - cur.x);
+
+  sendBotFissionFx(botId, { kind: 'merge_child', angle: ang, colorRgb: cloneRgb, durationMs: 540 });
+  fireStarlightStreams([
+    {
+      type: 'fusion',
+      x0: cur.x,
+      y0: cur.y,
+      x1: orbPos.x,
+      y1: orbPos.y,
+      colorFrom: cloneRgb,
+      colorTo: primeRgb,
+      durationMs: 560,
+    },
+  ]);
+  squadPhysics.startFissionFlight(botId, {
+    mode: 'merge',
+    sx: cur.x,
+    sy: cur.y,
+    ex: orbPos.x,
+    ey: orbPos.y,
+    dur: 520,
+  });
+  return true;
+}
+
+function recallAllFissionBots() {
+  if (!squad) return 0;
+  let count = 0;
+  for (const b of squad.getActiveBots()) {
+    if (b.isPrimary) continue;
+    if (recallFissionBot(b.id)) count += 1;
+  }
+  return count;
+}
+
 function syncSquadWindows() {
   if (!squad || !squadPhysics) return;
   const disp = screen.getPrimaryDisplay();
   const wa = (disp && disp.workArea) || { x: 0, y: 0, width: 1920, height: 1040 };
   const activeBots = squad.getActiveBots();
+  const fissionOn = isFissionMode();
   squadPhysics.syncActiveBots(activeBots, wa);
   squadPhysics.setPrimaryPosition(orbPos.x, orbPos.y, orbTarget.x, orbTarget.y, orbVel.x, orbVel.y, {
     dragging: isDragging,
@@ -2195,6 +2678,8 @@ function syncSquadWindows() {
     if (!activeNonPrimaryIds.has(id)) {
       try { if (win && !win.isDestroyed()) win.destroy(); } catch (_) {}
       companionWins.delete(id);
+      companionEdgeDockedMap.delete(id);
+      fissionedBots.delete(id);
     }
   }
 
@@ -2205,14 +2690,30 @@ function syncSquadWindows() {
     }
     const body = squadPhysics.get(bot.id);
     const existing = companionWins.get(bot.id);
+    const isMaterialized = fissionedBots.has(bot.id);
     if (existing && !existing.isDestroyed()) {
       pushBotConfigToWin(bot);
+      if (fissionOn && !isMaterialized) {
+        squadPhysics.setDormant(bot.id, true);
+        try { existing.webContents.send('orb:pause', { paused: true }); } catch (_) {}
+        if (existing.isVisible()) {
+          try { existing.hide(); } catch (_) {}
+        }
+      } else if (!fissionOn) {
+        squadPhysics.setDormant(bot.id, false);
+        try { existing.webContents.send('orb:pause', { paused: isStealthHidden }); } catch (_) {}
+        if (!isStealthHidden && !existing.isVisible()) {
+          try { existing.showInactive(); } catch (_) {}
+        }
+      }
       continue;
     }
     const sz = computeOrbWinSize(bot.scale || 0.85);
     botWinSizes.set(bot.id, sz);
     const startX = Math.round((body ? body.x : wa.x + wa.width - 108) - sz / 2);
     const startY = Math.round((body ? body.y : wa.y + wa.height - 240) - sz / 2);
+    const showInitially = !isInGame && !fissionOn;
+    if (fissionOn) squadPhysics.setDormant(bot.id, true);
     const cw = new BrowserWindow({
       title: '',
       x: startX,
@@ -2231,7 +2732,7 @@ function syncSquadWindows() {
       skipTaskbar: true,
       hasShadow: false,
       focusable: false,
-      show: !isInGame,
+      show: showInitially,
       backgroundColor: '#00000000',
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
@@ -2246,11 +2747,15 @@ function syncSquadWindows() {
     cw.webContents.on('did-finish-load', () => {
       hardenWindowsNative([cw]);
       pushBotConfigToWin(bot);
-      cw.webContents.send('orb:state', { shape: getBotBrandLogoShape(bot), durationMs: 3200, burst: true });
       cw.webContents.send('orb:surface', { light: Boolean(orbLightMap.get(bot.id) ?? lastOrbLightSurface) });
-      const bNow = squadPhysics ? squadPhysics.get(bot.id) : null;
-      if (bNow) setTimeout(() => probeOrbSurface(bot.id, bNow.x, bNow.y, true), 260);
-      if (isInGame) cw.webContents.send('orb:pause', { paused: true });
+      if (isFissionMode() && !fissionedBots.has(bot.id)) {
+        cw.webContents.send('orb:pause', { paused: true });
+      } else {
+        cw.webContents.send('orb:state', { shape: getBotBrandLogoShape(bot), durationMs: 3200, burst: true });
+        const bNow = squadPhysics ? squadPhysics.get(bot.id) : null;
+        if (bNow) setTimeout(() => probeOrbSurface(bot.id, bNow.x, bNow.y, true), 260);
+        if (isInGame) cw.webContents.send('orb:pause', { paused: true });
+      }
       reassertTopmostWindows();
     });
     companionWins.set(bot.id, cw);
@@ -2264,7 +2769,7 @@ function syncSquadWindows() {
 
   if (hudWin && !hudWin.isDestroyed()) {
     if (isHudOpen) applyHudBounds(currentHudMode);
-    hudWin.webContents.send('hud:squad-updated', squad.snapshot());
+    hudWin.webContents.send('hud:squad-updated', getEnrichedSquadSnapshot());
   }
 }
 
@@ -2329,7 +2834,7 @@ function fireStarlightStreams(beams = []) {
     clearTimeout(streamHideTimer);
     streamHideTimer = setTimeout(() => {
       if (streamWin && !streamWin.isDestroyed()) streamWin.hide();
-    }, 2400);
+    }, 3000);
   };
   if (win.webContents.isLoading()) {
     win.webContents.once('did-finish-load', dispatch);
@@ -2357,11 +2862,13 @@ function fireHudToBotsStream(botIds = []) {
       y1: dst.y,
       colorFrom: '224, 242, 254',
       colorTo: rgb,
-      durationMs: 880 + idx * 75,
+      durationMs: 1120 + idx * 90,
       delayMs: idx * 85,
       arcSign: idx % 2 === 0 ? -1 : 1,
     });
-    setTimeout(() => sendBotState(id, 'thinking', { durationMs: 0, burst: true }), 680 + idx * 85);
+    if (id !== 'pateeez-prime') {
+      setTimeout(() => sendBotState(id, 'thinking', { durationMs: 0, burst: false }), 720 + idx * 85);
+    }
   });
   fireStarlightStreams(beams);
 }
@@ -2428,11 +2935,13 @@ function ensureToastWin2() {
 function hideSecondaryToast() {
   clearTimeout(toast2HideTimer);
   isToast2Visible = false;
+  activeToast2BotId = null;
+  lastToast2Bounds = { x: NaN, y: NaN, tailSide: '' };
   if (toastWin2 && !toastWin2.isDestroyed()) toastWin2.hide();
 }
 
-function showSecondaryToast({ text, state = 'wink', badge = 'CLAUDE', anchorBotId = null, compact = true, isAnswer = false, durationMs = 11000 }) {
-  if (isInGame && !isAnswer) return;
+function showSecondaryToast({ text, state = 'wink', badge = 'CLAUDE', anchorBotId = null, compact = true, isAnswer = false, speakNow = false, forceSpeak = false, durationMs = 11000 }) {
+  if (isStealthHidden && !isAnswer) return;
   const w2 = ensureToastWin2();
   const refCenter = getBotOrbCenter(anchorBotId);
   const pos = computeSpeechBubblePos(TOAST_W, TOAST_H, refCenter);
@@ -2447,8 +2956,10 @@ function showSecondaryToast({ text, state = 'wink', badge = 'CLAUDE', anchorBotI
       pos.y = above >= wa.y + 12 ? above : clamp(below, wa.y + 12, wa.y + wa.height - TOAST_H - 12);
     }
   }
-  w2.setPosition(pos.x, pos.y, false);
+  moveWindowPreserveSize(w2, pos.x, pos.y, TOAST_W, TOAST_H);
   isToast2Visible = true;
+  activeToast2BotId = anchorBotId || null;
+  lastToast2Bounds = { x: pos.x, y: pos.y, tailSide: pos.tailSide };
   clearTimeout(toast2HideTimer);
 
   const push = () => {
@@ -2463,7 +2974,9 @@ function showSecondaryToast({ text, state = 'wink', badge = 'CLAUDE', anchorBotI
       isAnswer,
       lang: getCurrentLang(),
       streaming: false,
-      speakNow: false,
+      speakNow,
+      forceSpeak,
+      ttsVoice: loadConfig().ttsVoice,
       light: lastOrbLightSurface,
     });
     w2.showInactive();
@@ -2551,18 +3064,17 @@ function openOrbMedia(images) {
   orbVel.y = 0;
   isThrown = false;
   orbMediaOpen = true;
+  setOrbEdgeDocked(false);
   if (life) life.cancelSequence();
   speechHoldUntil = Date.now() + 600000;
   hideWhisperToast(false);
 
-  orbWin.setBounds(
-    {
-      x: Math.round(orbPos.x - ORB_MEDIA_W / 2),
-      y: Math.round(orbPos.y - ORB_MEDIA_H / 2),
-      width: ORB_MEDIA_W,
-      height: ORB_MEDIA_H,
-    },
-    false
+  moveWindowPreserveSize(
+    orbWin,
+    Math.round(orbPos.x - ORB_MEDIA_W / 2),
+    Math.round(orbPos.y - ORB_MEDIA_H / 2),
+    ORB_MEDIA_W,
+    ORB_MEDIA_H
   );
   orbWin.showInactive();
   orbWin.webContents.send('orb:media', { open: true, images: readyImgs });
@@ -2580,14 +3092,12 @@ function closeOrbMedia() {
   orbPos.y = clamp(orbPos.y, wa.y + sz / 2 + 12, wa.y + wa.height - sz / 2 - 12);
   orbTarget.x = orbPos.x;
   orbTarget.y = orbPos.y;
-  orbWin.setBounds(
-    {
-      x: Math.round(orbPos.x - sz / 2),
-      y: Math.round(orbPos.y - sz / 2),
-      width: sz,
-      height: sz,
-    },
-    false
+  moveWindowPreserveSize(
+    orbWin,
+    Math.round(orbPos.x - sz / 2),
+    Math.round(orbPos.y - sz / 2),
+    sz,
+    sz
   );
   if (life) life.setManualShape('sphere', { burst: false, priority: 5 });
   else sendOrbState('sphere', { durationMs: 0 });
@@ -2609,7 +3119,7 @@ function pickNextRoamTarget(avoidPt = null) {
   const corners = getSafeCorners();
   if (!corners.length) return;
   if (roamMode === 'dock') {
-    const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) || screen.getPrimaryDisplay();
+    const d = getPreferredSafeDisplay();
     orbTarget.x = d.workArea.x + d.workArea.width - 115;
     orbTarget.y = d.workArea.y + d.workArea.height - 110;
     return;
@@ -2618,11 +3128,15 @@ function pickNextRoamTarget(avoidPt = null) {
 
   const pBody = squadPhysics ? squadPhysics.get('pateeez-prime') : null;
   if (pBody && squadPhysics) {
-    const workWa = activeWorkDisplayWa || (screen.getDisplayNearestPoint(avoidPt || screen.getCursorScreenPoint()) || screen.getPrimaryDisplay()).workArea;
+    const hasBlocked = getBlockedDisplayIds().size > 0;
+    const workWa = hasBlocked
+      ? (getPreferredSafeDisplay()?.workArea || { x: 0, y: 0, width: 1920, height: 1040 })
+      : (activeWorkDisplayWa || (screen.getDisplayNearestPoint(avoidPt || screen.getCursorScreenPoint()) || screen.getPrimaryDisplay()).workArea);
     squadPhysics.pickSafeEdgeTarget(pBody, avoidPt, workWa, {
-      allWorkAreas: getAllDisplayWorkAreas(),
-      activeWorkRect,
-      avoidWorkArea: squad ? squad.state.avoidWorkArea !== false : true,
+      allWorkAreas: getRoamWorkAreas(),
+      blockedRects: getBlockedDisplayRects(),
+      activeWorkRect: hasBlocked ? null : activeWorkRect,
+      avoidWorkArea: hasBlocked ? false : (squad ? squad.state.avoidWorkArea !== false : true),
     });
     orbTarget.x = pBody.tx;
     orbTarget.y = pBody.ty;
@@ -2642,6 +3156,7 @@ function pickNextRoamTarget(avoidPt = null) {
 function computeNearCursorOrbPos() {
   const pt = screen.getCursorScreenPoint();
   const disp = screen.getDisplayNearestPoint(pt) || screen.getPrimaryDisplay();
+  if (isDisplayBlocked(disp)) return computeSpeakingStagePos();
   const wa = disp.workArea;
   const spaceRight = wa.x + wa.width - pt.x;
   const sideOffset = spaceRight > 260 ? 145 : -145;
@@ -2786,6 +3301,7 @@ function showWhisperToast({
   ttsLang = '',
   streaming = false,
   speakNow = false,
+  forceSpeak = false,
   allowOverBar = false,
   parkRightMiddle = false,
   dockSideEdge = false,
@@ -2794,10 +3310,11 @@ function showWhisperToast({
   approachCursor = false,
 }) {
   if (!toastWin || toastWin.isDestroyed()) return;
-  if (isInGame && !isGameReview && !isAnswer) return;
+  if (isStealthHidden && !isGameReview && !isAnswer) return;
   if (isHudOpen && !allowOverBar && !['bar', 'bar_ctx'].includes(currentHudMode)) return;
   clearTimeout(toastHideTimer);
   clearTimeout(toastRevealTimer);
+  if (toastArrivalPoll) { clearInterval(toastArrivalPoll); toastArrivalPoll = null; }
   clearTimeout(returnCornerTimer);
 
   const intervalSec = proactive?.profile?.talkIntervalSec || 300;
@@ -2808,40 +3325,59 @@ function showWhisperToast({
       ? Math.max(3600, Math.min(durationMs, intervalSec * 820))
       : durationMs;
 
+  const alreadyShowingSameAnchor = Boolean(
+    isToastVisible &&
+    toastWin.isVisible() &&
+    activeToastBotId === (anchorBotId || 'pateeez-prime')
+  );
   let anchorRef = anchorBotId ? getBotOrbCenter(anchorBotId) : { x: orbPos.x, y: orbPos.y };
   const isAnchorPrimary = !anchorBotId || anchorBotId === 'pateeez-prime';
-  if (isAnchorPrimary && dockSideEdge && !isDragging) {
-    anchorRef = computeSafeEdgeDockPos();
-    commandPrimaryFlight(anchorRef.x, anchorRef.y, { fastMs: 1400, holdMs: Math.max(effDuration || 60000, 4500) + 1200 });
-  } else if (isAnchorPrimary && parkRightMiddle && !isDragging) {
-    anchorRef = computeRightMiddleDockPos();
-    commandPrimaryFlight(anchorRef.x, anchorRef.y, { fastMs: 1800, holdMs: Math.max(effDuration || 60000, 4500) + 1200 });
+  let needArrivalFlight = false;
+  if (isAnchorPrimary && !isDragging && (dockSideEdge || parkRightMiddle || proactiveFlag || isGameReview || (isAnswer && !approachCursor))) {
+    // Jump out toward near-center of the safe monitor before showing the speech bubble (skip re-hiding if already parked & streaming!)
+    if (alreadyShowingSameAnchor && isAnswer) {
+      anchorRef = { x: orbPos.x, y: orbPos.y };
+      speechHoldUntil = Date.now() + Math.max(effDuration || 60000, 4500) + 1600;
+    } else {
+      anchorRef = computeSpeakingStagePos();
+      commandPrimaryFlight(anchorRef.x, anchorRef.y, { fastMs: 1400, holdMs: Math.max(effDuration || 60000, 4500) + 1600 });
+      needArrivalFlight = !streaming && Math.hypot(anchorRef.x - orbPos.x, anchorRef.y - orbPos.y) > 48;
+    }
   } else if (approachCursor && !isDragging) {
     const pt = screen.getCursorScreenPoint();
-    const disp = screen.getDisplayNearestPoint(pt) || screen.getPrimaryDisplay();
+    const disp = getPreferredSafeDisplay();
     if (isAnchorPrimary) {
-      anchorRef = computeNearCursorOrbPos();
-      commandPrimaryFlight(anchorRef.x, anchorRef.y, { fastMs: 1800, holdMs: Math.max(effDuration || 60000, 4500) + 1200 });
+      anchorRef = getBlockedDisplayIds().size > 0 ? computeSpeakingStagePos() : computeNearCursorOrbPos();
+      commandPrimaryFlight(anchorRef.x, anchorRef.y, { fastMs: 1600, holdMs: Math.max(effDuration || 60000, 4500) + 1600 });
+      needArrivalFlight = Math.hypot(anchorRef.x - orbPos.x, anchorRef.y - orbPos.y) > 42;
     } else if (squadPhysics) {
-      const moved = squadPhysics.approachForSpeech(anchorBotId, pt, disp?.workArea, Math.max(effDuration || 60000, 4500) + 1200);
-      if (moved) anchorRef = moved;
+      const moved = squadPhysics.approachForSpeech(anchorBotId, pt, disp?.workArea, Math.max(effDuration || 60000, 4500) + 1600);
+      if (moved) {
+        anchorRef = moved;
+        const curC = getBotOrbCenter(anchorBotId);
+        needArrivalFlight = Math.hypot(anchorRef.x - curC.x, anchorRef.y - curC.y) > 42;
+      }
     }
   } else if (squadPhysics && anchorBotId) {
     const bHold = squadPhysics.get(anchorBotId);
     if (bHold) {
-      bHold.speechHoldUntil = Date.now() + Math.max(effDuration || 60000, 4500) + 1200;
+      bHold.speechHoldUntil = Date.now() + Math.max(effDuration || 60000, 4500) + 1600;
       bHold.docked = false;
     }
   }
 
-  speechHoldUntil = Date.now() + Math.max(effDuration || 60000, 4500) + 1200;
+  speechHoldUntil = Date.now() + Math.max(effDuration || 60000, 4500) + 1600;
   isToastVisible = true;
   activeToastBotId = anchorBotId || 'pateeez-prime';
 
-  const pos = computeSpeechBubblePos(TOAST_W, TOAST_H, anchorRef);
-  toastWin.setPosition(pos.x, pos.y, false);
-  const sendPayload = (isLight) => {
-    if (!toastWin || toastWin.isDestroyed()) return;
+  const revealBubbleNow = () => {
+    if (toastArrivalPoll) { clearInterval(toastArrivalPoll); toastArrivalPoll = null; }
+    if (!toastWin || toastWin.isDestroyed() || !isToastVisible) return;
+    if (isHudOpen && !allowOverBar && !['bar', 'bar_ctx'].includes(currentHudMode)) return;
+    const liveCenter = getBotOrbCenter(activeToastBotId);
+    const pos = computeSpeechBubblePos(TOAST_W, TOAST_H, liveCenter);
+    lastToastBounds = { x: pos.x, y: pos.y, tailSide: pos.tailSide };
+    moveWindowPreserveSize(toastWin, pos.x, pos.y, TOAST_W, TOAST_H);
     toastWin.webContents.send('toast:show', {
       text,
       state,
@@ -2858,42 +3394,56 @@ function showWhisperToast({
       lang: getCurrentLang(),
       streaming,
       speakNow,
-      light: isLight,
+      forceSpeak,
+      ttsVoice: loadConfig().ttsVoice,
+      light: false,
     });
-  };
-  sendPayload(false);
-  if (winDaemon) {
-    captureDipBackdrop({ x: pos.x, y: pos.y, width: TOAST_W, height: TOAST_H }, 220).then((res) => {
-      if (toastWin && !toastWin.isDestroyed()) {
-        toastWin.webContents.send('toast:surface', { light: res.luma >= 145, backdrop: res.dataUrl });
-      }
-    }).catch(() => {});
-  }
-
-  const revealDelay =
-    (dockSideEdge || parkRightMiddle || approachCursor) && Math.hypot(anchorRef.x - orbPos.x, anchorRef.y - orbPos.y) > 90 ? 170 : 0;
-  toastRevealTimer = setTimeout(() => {
-    if (!toastWin || toastWin.isDestroyed()) return;
-    if (isHudOpen && !allowOverBar && !['bar', 'bar_ctx'].includes(currentHudMode)) return;
+    if (winDaemon) {
+      captureDipBackdrop({ x: pos.x, y: pos.y, width: TOAST_W, height: TOAST_H }, 220).then((res) => {
+        if (toastWin && !toastWin.isDestroyed()) {
+          toastWin.webContents.send('toast:surface', { light: res.luma >= 145, backdrop: res.dataUrl });
+        }
+      }).catch(() => {});
+    }
     toastWin.showInactive();
     startToastClickAwayWatcher();
     reassertTopmostWindows();
-  }, revealDelay);
+    if (effDuration > 0 && !streaming) {
+      toastHideTimer = setTimeout(
+        () => hideWhisperToast(intervalSec > 20 && !parkRightMiddle),
+        effDuration
+      );
+    }
+  };
 
-  if (effDuration > 0 && !streaming) {
-    toastHideTimer = setTimeout(
-      () => hideWhisperToast(intervalSec > 20 && !parkRightMiddle && !dockSideEdge),
-      effDuration + revealDelay
-    );
+  // Arrive-then-pop: let the orb physically glide to its speaking spot before popping the bubble!
+  if (needArrivalFlight && !streaming) {
+    if (toastWin.isVisible()) toastWin.hide();
+    const waitStart = Date.now();
+    toastArrivalPoll = setInterval(() => {
+      if (!isToastVisible || !toastWin || toastWin.isDestroyed()) {
+        if (toastArrivalPoll) { clearInterval(toastArrivalPoll); toastArrivalPoll = null; }
+        return;
+      }
+      const curCenter = getBotOrbCenter(activeToastBotId);
+      const dist = Math.hypot(curCenter.x - anchorRef.x, curCenter.y - anchorRef.y);
+      if (dist <= 36 || Date.now() - waitStart >= 760) {
+        revealBubbleNow();
+      }
+    }, 30);
+  } else {
+    revealBubbleNow();
   }
 }
 
 function hideWhisperToast(glideBackToCorner = false) {
   clearTimeout(toastHideTimer);
   clearTimeout(toastRevealTimer);
+  if (toastArrivalPoll) { clearInterval(toastArrivalPoll); toastArrivalPoll = null; }
   hideSecondaryToast();
   stopToastClickAwayWatcher();
   isToastVisible = false;
+  lastToastBounds = { x: NaN, y: NaN, tailSide: '' };
   speechHoldUntil = 0;
   if (squadPhysics) {
     for (const b of squadPhysics.all()) b.speechHoldUntil = 0;
@@ -2919,6 +3469,7 @@ function computeBottomCenterHudBounds(mode = 'bar') {
     bar_ctx: HUD_H_BAR_CTX,
     model: HUD_H_MODEL,
     model_ctx: HUD_H_MODEL_CTX,
+    control: HUD_H_CONTROL,
     expand: HUD_H_EXPAND,
   };
   const squadExtra = squad && squad.getActiveBots().length >= 2 ? 32 : 0;
@@ -2984,6 +3535,38 @@ function setOrbEdgeDocked(nextDocked) {
   if (orbWin && !orbWin.isDestroyed()) {
     orbWin.webContents.send('orb:dock', { docked: val, side: 'right' });
   }
+}
+
+function setCompanionEdgeDocked(botId, nextDocked) {
+  const val = Boolean(nextDocked);
+  if (Boolean(companionEdgeDockedMap.get(botId)) === val) return;
+  companionEdgeDockedMap.set(botId, val);
+  const cw = companionWins.get(botId);
+  if (cw && !cw.isDestroyed()) {
+    cw.webContents.send('orb:dock', { docked: val, side: 'right' });
+  }
+}
+
+// Single source of truth for visual edge-crescent compression: ONLY when docked AND physically parked on a true outer right monitor edge (never mid-screen or on monitor seams!)
+function shouldBotRenderDocked(body) {
+  if (!body || !body.docked || body.dragging || body.thrown || isHudOpen || isInGame || isStealthHidden || orbMediaOpen) return false;
+  if (getBlockedDisplayIds().size > 0) return false;
+  const all = screen.getAllDisplays();
+  const d = screen.getDisplayNearestPoint({ x: Math.round(body.x), y: Math.round(body.y) });
+  if (!d || !d.workArea || !d.bounds) return false;
+  const rightEdge = d.workArea.x + d.workArea.width;
+  if (Math.abs(rightEdge - body.x) > 28) return false;
+  // Never compress along an internal seam adjoining another display on the right!
+  const hasDisplayOnRight = all.some(
+    (o) =>
+      o.id !== d.id &&
+      o.bounds &&
+      o.bounds.x >= d.bounds.x + d.bounds.width - 24 &&
+      o.bounds.x <= d.bounds.x + d.bounds.width + 80 &&
+      o.bounds.y < d.bounds.y + d.bounds.height &&
+      o.bounds.y + o.bounds.height > d.bounds.y
+  );
+  return !hasDisplayOnRight;
 }
 
 function openHud(opts = {}) {
@@ -3190,7 +3773,7 @@ function createWindows() {
     // Independent Per-Orb Surface Luma Probe (round-robin every ~1.1s so EVERY orb adapts cleanly to white vs dark apps!)
     if (
       winDaemon &&
-      !isInGame &&
+      !isStealthHidden &&
       !isDragging &&
       !orbMediaOpen &&
       orbWin.isVisible() &&
@@ -3229,8 +3812,14 @@ function createWindows() {
 
     // Unified 30Hz Living Physics Engine (Primary + Companions: Mass Billiards, Work-Area Avoidance, Slipstream Wake & Fly-Bys!)
     if (squad && squadPhysics && squad.getActiveBots().length >= 1) {
-      const allWas = getAllDisplayWorkAreas();
-      const dispNow = activeWorkDisplayWa || (screen.getDisplayNearestPoint(pt) || screen.getPrimaryDisplay()).workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+      const allWas = getRoamWorkAreas();
+      const blockedRects = getBlockedDisplayRects();
+      const hasBlocked = getBlockedDisplayIds().size > 0;
+      const prefDisp = getPreferredSafeDisplay();
+      const dispNow =
+        hasBlocked
+          ? (prefDisp && prefDisp.workArea) || allWas[0] || { x: 0, y: 0, width: 1920, height: 1040 }
+          : activeWorkDisplayWa || (screen.getDisplayNearestPoint(pt) || screen.getPrimaryDisplay()).workArea || { x: 0, y: 0, width: 1920, height: 1040 };
       const pBefore = squadPhysics.get('pateeez-prime');
       if (pBefore && orbMediaOpen) {
         squadPhysics.setPrimaryPosition(orbPos.x, orbPos.y, orbTarget.x, orbTarget.y, orbVel.x, orbVel.y, {
@@ -3248,13 +3837,14 @@ function createWindows() {
         cursorSpeed,
         workArea: dispNow,
         allWorkAreas: allWas,
-        activeWorkRect,
+        blockedRects,
+        activeWorkRect: hasBlocked ? null : activeWorkRect,
         roamMode,
         edgeDockEnabled,
         banterEnabled: squad.state.banterEnabled,
-        avoidWorkArea: squad.state.avoidWorkArea !== false,
+        avoidWorkArea: hasBlocked ? false : squad.state.avoidWorkArea !== false,
         isHudOpen,
-        isInGame,
+        isInGame: isStealthHidden,
         isZenActive,
         isBusyThinking,
         skipPrimaryIntegration: orbMediaOpen,
@@ -3280,6 +3870,7 @@ function createWindows() {
         isThrown = Boolean(pBody.thrown);
         if (moved && !isDragging) setOrbPosition(orbPos.x, orbPos.y);
       }
+      setOrbEdgeDocked(shouldBotRenderDocked(pBody));
 
       // Send cursor + motion stretch + impact squash to Primary Orb
       const cdx = pt.x - orbPos.x;
@@ -3311,8 +3902,9 @@ function createWindows() {
       for (const [cid, cw] of companionWins.entries()) {
         if (!cw || cw.isDestroyed()) continue;
         const cb = squadPhysics.get(cid);
-        if (!cb) continue;
+        if (!cb || cb.dormant) continue;
         setCompanionPosition(cid, cb.x, cb.y);
+        setCompanionEdgeDocked(cid, shouldBotRenderDocked(cb));
         const cImp = impactByBot.get(cid);
         if (cImp || cursorSpeed > 0.5 || Math.hypot(cb.vx, cb.vy) > 0.20) {
           cw.webContents.send('orb:cursor', {
@@ -3327,14 +3919,27 @@ function createWindows() {
         }
       }
 
-      // Dispatch physics/social events (Collisions, Wall Bounces, Edge-Dock, Playful Fly-Bys & Teases)
+      // Dispatch physics/social events (Collisions, Wall Bounces, Playful Fly-Bys, Fission/Fusion & Teases)
       for (const ev of sqEvents) {
-        if (ev.type === 'dock') {
+        if (ev.type === 'fission_merged') {
+          fissionedBots.delete(ev.id);
+          const cw = companionWins.get(ev.id);
+          if (cw && !cw.isDestroyed()) {
+            try { cw.webContents.send('orb:pause', { paused: true }); } catch (_) {}
+            try { cw.hide(); } catch (_) {}
+          }
+          const mergedBot = squad.getBot(ev.id);
+          sendBotFissionFx('pateeez-prime', {
+            kind: 'merge_host',
+            colorRgb: getBotAccentRgb(mergedBot),
+            durationMs: 620,
+            sfx: 'fusion',
+          });
+        } else if (ev.type === 'dock') {
           if (ev.id === 'pateeez-prime') {
-            setOrbEdgeDocked(ev.docked);
+            setOrbEdgeDocked(shouldBotRenderDocked(pBody));
           } else {
-            const cw = companionWins.get(ev.id);
-            if (cw && !cw.isDestroyed()) cw.webContents.send('orb:dock', { docked: ev.docked, side: 'right' });
+            setCompanionEdgeDocked(ev.id, shouldBotRenderDocked(squadPhysics.get(ev.id)));
           }
         } else if (ev.type === 'bounce') {
           sendBotSfx(ev.id, 'bounce');
@@ -3388,6 +3993,8 @@ function createWindows() {
           }
         }
       }
+      // Keep speech bubbles dynamically glued to their speaking orb!
+      syncVisibleToastsToOrbs();
     }
   }, 33);
 }
@@ -3559,6 +4166,7 @@ ipcMain.on('orb:drag', (_e, data) => {
     const cb = squadPhysics.get(botId);
     if (cb) {
       setCompanionPosition(botId, cb.x, cb.y);
+      syncVisibleToastsToOrbs();
       if (!data.dragging) persistIfCustom(botId, cb.x, cb.y, Math.hypot(Number(data.vx) || 0, Number(data.vy) || 0));
     }
     return;
@@ -3571,6 +4179,7 @@ ipcMain.on('orb:drag', (_e, data) => {
       orbPos.x = pb.x; orbPos.y = pb.y; orbTarget.x = pb.tx; orbTarget.y = pb.ty;
       orbVel.x = pb.vx; orbVel.y = pb.vy; isThrown = Boolean(pb.thrown);
       setOrbPosition(orbPos.x, orbPos.y);
+      syncVisibleToastsToOrbs();
       const spd = Math.hypot(Number(data.vx) || 0, Number(data.vy) || 0);
       if (!isDragging) {
         if (spd > 3.2 && life) life.onThrowLaunched(spd);
@@ -3588,6 +4197,7 @@ ipcMain.on('orb:drag', (_e, data) => {
       orbTarget.x = orbPos.x;
       orbTarget.y = orbPos.y;
       setOrbPosition(orbPos.x, orbPos.y);
+      syncVisibleToastsToOrbs();
     }
   } else {
     const rawVx = Number(data.vx);
@@ -3774,6 +4384,17 @@ ipcMain.on('voice:speaking', (_e, speaking) => {
     }
     if (currentShape === 'music') sendOrbState('smile', { durationMs: 2500 });
   }
+});
+
+ipcMain.handle('tts:voices', () => ({ ok: true, voices: TTS_VOICES }));
+
+ipcMain.handle('tts:synthesize', async (_e, payload) => {
+  const cfg = loadConfig();
+  return await synthesizeSpeech({
+    text: payload?.text || '',
+    voiceId: payload?.voiceId || cfg.ttsVoice || 'gtts_vi',
+    lang: payload?.lang || getCurrentLang(),
+  });
 });
 
 ipcMain.handle('win:paste-back', async (_e, text) => {
@@ -4277,6 +4898,7 @@ ipcMain.handle('hud:preview-persona', async (_e, botIdArg) => {
     anchorBotId: anchorId,
     isAnswer: true,
     speakNow: true,
+    forceSpeak: true,
     allowOverBar: true,
     parkRightMiddle: anchorId === 'pateeez-prime',
     durationMs: 11000,
@@ -4293,6 +4915,7 @@ ipcMain.handle('hud:session-new', async () => {
   data.sessions.unshift({ id, title: defaultSessionTitle(), updatedAt: Date.now(), messages: [] });
   data.activeId = id;
   needsSessionContextSync = false;
+  lastGeminiSeedKey = '';
   saveSessionsData(data);
   if (geminiBrowser) await geminiBrowser.newChat({ onlyIfRunning: true }).catch(() => {});
   sendOrbState('spark', { durationMs: 1400, burst: true });
@@ -4428,7 +5051,7 @@ async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScr
 // =========================================================================
 // MAIN COMMAND EXECUTION WITH CONCURRENT MULTI-BOT CHAT & REAL-TIME STREAMING
 // =========================================================================
-function showConcurrentAnswerBubble({ botId, text, state, badge, speakNow = false, durationMs = 34000 }) {
+function showConcurrentAnswerBubble({ botId, text, state, badge, speakNow = false, forceSpeak = false, durationMs = 34000 }) {
   const targetId = botId || 'pateeez-prime';
   // If bot was resting on a secondary monitor or far away due to avoidWorkArea, glide closer to user when speaking!
   const pt = screen.getCursorScreenPoint();
@@ -4438,7 +5061,7 @@ function showConcurrentAnswerBubble({ botId, text, state, badge, speakNow = fals
   // If another bot's bubble is already visible on screen, show this bot's answer in toastWin2 simultaneously!
   if (isToastVisible && activeToastBotId && activeToastBotId !== targetId) {
     if (farFromUser && squadPhysics) {
-      const disp = screen.getDisplayNearestPoint(pt) || screen.getPrimaryDisplay();
+      const disp = getPreferredSafeDisplay();
       squadPhysics.approachForSpeech(targetId, pt, disp?.workArea, durationMs);
     }
     showSecondaryToast({
@@ -4448,6 +5071,8 @@ function showConcurrentAnswerBubble({ botId, text, state, badge, speakNow = fals
       anchorBotId: targetId,
       compact: false,
       isAnswer: true,
+      speakNow,
+      forceSpeak,
       durationMs,
     });
     return;
@@ -4460,6 +5085,7 @@ function showConcurrentAnswerBubble({ botId, text, state, badge, speakNow = fals
     isAnswer: true,
     streaming: false,
     speakNow,
+    forceSpeak,
     allowOverBar: true,
     parkRightMiddle: false,
     dockSideEdge: false,
@@ -4511,6 +5137,28 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
   }
   speechHoldUntil = Date.now() + 180000;
 
+  // Pre-glide primary orb toward speaking stage WHILE Gemini thinks so bubble pops with 0ms arrival lag!
+  if (bubbleReply && !isDragging && (isDebateMode || !targetBot || targetBot.isPrimary)) {
+    const stagePt = computeSpeakingStagePos();
+    if (Math.hypot(stagePt.x - orbPos.x, stagePt.y - orbPos.y) > 48) {
+      commandPrimaryFlight(stagePt.x, stagePt.y, { fastMs: 1200, holdMs: 180000 });
+    }
+  }
+
+  // Quantum Fission Mode: materialize target companion(s) straight out of Prime with mitosis animation!
+  if (isFissionMode() && !isStealthHidden) {
+    if (isDebateMode) {
+      const subs = activeBots.filter((b) => !b.isPrimary).slice(0, 3);
+      if (subs.length) {
+        await Promise.all(
+          subs.map((b, idx) => materializeFissionBot(b.id, { slotIdx: idx, totalSlots: subs.length, holdMs: 42000 }))
+        );
+      }
+    } else if (targetBot && !targetBot.isPrimary) {
+      await materializeFissionBot(targetBot.id, { slotIdx: 0, totalSlots: 1, holdMs: 32000 });
+    }
+  }
+
   // Fire Starlight Data Stream beam(s) from HUD Spotlight right into target orb(s)!
   if (isDebateMode) {
     fireHudToBotsStream(activeBots.slice(0, 3).map((b) => b.id));
@@ -4519,10 +5167,13 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
   }
 
   let lastStreamPush = 0;
+  let bubbleStreamOpened = false;
+  const streamBotId = targetBot?.id || 'pateeez-prime';
+  const streamBadge = targetBot && !targetBot.isPrimary ? targetBot.name.toUpperCase() : `${id.botUpper} · ${pLabel}`;
   const handlePartial = (partialRaw) => {
     const stripped = extractAndStripAiMemory(String(partialRaw || '').replace(/\[TIMER\s*:[^\]]*\]?/gi, '')).cleanText;
     const cleanPartial = stripped.trim();
-    if (!cleanPartial || cleanPartial.length < 6) return;
+    if (!cleanPartial || cleanPartial.length < 4) return;
     if (
       /^(?:đang tạo hình ảnh|đang vẽ|creating.*image|generating.*image|loading.*image|đang tư duy|thinking)/i.test(cleanPartial) ||
       (/nano banana|imagen/i.test(cleanPartial) && cleanPartial.length < 130)
@@ -4530,11 +5181,29 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
       return;
     }
     const now = Date.now();
-    if (now - lastStreamPush < 110) return;
+    if (now - lastStreamPush < 85) return;
     lastStreamPush = now;
 
     if (hudWin && !hudWin.isDestroyed()) {
       hudWin.webContents.send('hud:stream-chunk', { text: cleanPartial, botId: lockKey });
+    }
+    if (bubbleReply && !isDebateMode && toastWin && !toastWin.isDestroyed()) {
+      if (!bubbleStreamOpened) {
+        bubbleStreamOpened = true;
+        showWhisperToast({
+          text: cleanPartial,
+          state: 'smile',
+          badge: streamBadge,
+          anchorBotId: streamBotId,
+          isAnswer: true,
+          streaming: true,
+          speakNow: false,
+          allowOverBar: true,
+          durationMs: 60000,
+        });
+      } else {
+        toastWin.webContents.send('toast:stream', { text: cleanPartial });
+      }
     }
   };
 
@@ -4583,7 +5252,8 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
                 badge: `${b.name.toUpperCase()} · SQUAD`,
                 anchorBotId: b.id,
                 isAnswer: true,
-                speakNow: false,
+                speakNow: voiceInput || Boolean(loadConfig().autoSpeak),
+                forceSpeak: voiceInput,
                 allowOverBar: true,
                 durationMs: 36000,
               });
@@ -4611,7 +5281,7 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
     // --- NON-PRIMARY COMPANION BOT SINGLE CHAT ---
     if (targetBot && !targetBot.isPrimary) {
       if (squadPhysics) {
-        const disp = screen.getPrimaryDisplay();
+        const disp = getPreferredSafeDisplay();
         squadPhysics.huddleNearSpeaker(targetBot.id, disp?.workArea);
       }
       const res = await askCompanionBotBrain(targetBot, userText, {
@@ -4630,7 +5300,8 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
           text: res.reply,
           state: res.state || 'wink',
           badge: `${targetBot.name.toUpperCase()}`,
-          speakNow: Boolean(loadConfig().autoSpeak),
+          speakNow: voiceInput || Boolean(loadConfig().autoSpeak),
+          forceSpeak: voiceInput,
           durationMs: 34000,
         });
       }
@@ -4669,7 +5340,8 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
           text: res.reply,
           state: res.state || 'smile',
           badge,
-          speakNow: true,
+          speakNow: voiceInput || Boolean(loadConfig().autoSpeak),
+          forceSpeak: voiceInput,
           durationMs: 34000,
         });
       }
@@ -4847,14 +5519,14 @@ async function runPostMatchEvaluation({
     let mood = 'gaming';
     if (lolMeta?.multikillMax >= 3 && finalOutcome !== 'loss') mood = 'lol_penta';
     else if (finalOutcome === 'win') mood = /league of legends/i.test(gameName) ? champShape : 'trophy';
-    else if (finalOutcome === 'loss') mood = /league of legends/i.test(gameName) && (lolMeta?.deaths || 0) >= 6 ? 'lol_ping' : 'cry';
+    else if (finalOutcome === 'loss') mood = 'lol_defeat';
     else if (/league of legends/i.test(gameName)) mood = champShape;
 
     const badgeTag =
       finalOutcome === 'win'
         ? isEn ? '🏆 VICTORY REVIEW' : '🏆 CHÚC MỪNG CHIẾN THẮNG'
         : finalOutcome === 'loss'
-        ? isEn ? '⚔️ POST-MATCH DEBRIEF' : '⚔️ ĐÁNH GIÁ & CỔ VŨ'
+        ? isEn ? '💔 DEFEAT COMFORT' : '💔 CHIA BUỒN & CỔ VŨ'
         : isEn ? '🎮 MATCH COACH' : '🎮 ĐÁNH GIÁ TRẬN ĐẤU';
 
     if (life) life.onPostMatch({ gameName, outcome: finalOutcome, lolStats: lolMeta, champShape });
@@ -4947,8 +5619,11 @@ async function handleGameMonitorTick(fg) {
   }
 
   if (cfgNow.gameCoachEnabled === false) {
-    if (isInGame) {
+    if (isInGame || isStealthHidden || blockedGameDisplayId != null) {
       isInGame = false;
+      isStealthHidden = false;
+      fullscreenDisplayId = null;
+      blockedGameDisplayId = null;
       if (orbWin && !orbWin.isDestroyed() && !orbWin.isVisible()) orbWin.showInactive();
     }
     return;
@@ -4960,7 +5635,7 @@ async function handleGameMonitorTick(fg) {
     const sessSnap = { ...activeGameSession };
     const durMin = Math.max(1, Math.round((sessSnap.lolStats.gameTimeSec || (now - sessSnap.startedAt) / 1000) / 60));
     setTimeout(async () => {
-      const shot = await captureScreenJpeg(1280, 720, false);
+      const shot = await captureScreenJpeg(1280, 720, false, lastGameDisplayId);
       await runPostMatchEvaluation({
         gameName: 'League of Legends',
         outcome: sessSnap.lolStats.outcome,
@@ -4971,13 +5646,58 @@ async function handleGameMonitorTick(fg) {
     }, 2200);
   }
 
-  // --- CASE 1: USER IS FOCUSED INSIDE AN ACTIVE GAME WINDOW -> STEALTH SHIELD ON! ---
+  // --- CASE 1: USER IS FOCUSED INSIDE AN ACTIVE GAME WINDOW ---
+  // Multi-monitor: HOP orbs onto a free monitor & keep them alive cheering! Single-monitor: Stealth Hide!
   if (gInfo.isGame) {
     clearTimeout(gameExitGraceTimer);
     gameExitGraceTimer = null;
 
-    if (!isInGame) {
-      isInGame = true;
+    const gameDisp = getDisplayForRect(activeWorkRect);
+    if (gameDisp) {
+      lastGameDisplayId = gameDisp.id;
+      blockedGameDisplayId = gameDisp.id;
+    }
+    const safeDisps = screen.getAllDisplays().filter((d) => !gameDisp || d.id !== gameDisp.id);
+    const hasSideMonitor = safeDisps.length >= 1;
+    const enteringGame = !isInGame;
+    isInGame = true;
+
+    if (hasSideMonitor) {
+      isStealthHidden = false;
+      fullscreenDisplayId = gameDisp ? gameDisp.id : null;
+      // Ensure orb stays alive and immediately evacuates off the game monitor in 1 frame!
+      if (orbWin && !orbWin.isDestroyed() && !orbWin.isVisible()) {
+        orbWin.webContents.send('orb:pause', { paused: false });
+        orbWin.showInactive();
+      }
+      for (const cw of companionWins.values()) {
+        if (cw && !cw.isDestroyed() && !cw.isVisible()) {
+          cw.webContents.send('orb:pause', { paused: false });
+          cw.showInactive();
+        }
+      }
+      if (squadPhysics && gameDisp?.bounds) {
+        const safeWas = safeDisps.map((d) => d.workArea).filter(Boolean);
+        const evacuated = squadPhysics.evacuateDisplay(gameDisp.bounds, safeWas, now);
+        if (evacuated || enteringGame) {
+          const pBody = squadPhysics.get('pateeez-prime');
+          if (pBody) {
+            orbPos.x = pBody.x;
+            orbPos.y = pBody.y;
+            orbTarget.x = pBody.tx;
+            orbTarget.y = pBody.ty;
+            setOrbPosition(orbPos.x, orbPos.y);
+            fastFlyUntil = now + 1800;
+          }
+          if (enteringGame && !isToastVisible && !isHudOpen) {
+            if (life) life.setManualShape(lolProcessActive ? 'yasuo_q' : 'gaming', { burst: true, priority: 4 });
+            else sendOrbState(lolProcessActive ? 'yasuo_q' : 'gaming', { durationMs: 0, burst: true });
+          }
+        }
+      }
+    } else if (!isStealthHidden) {
+      isStealthHidden = true;
+      fullscreenDisplayId = gameDisp ? gameDisp.id : null;
       hideWhisperToast(false);
       if (orbWin && !orbWin.isDestroyed() && orbWin.isVisible() && !isHudOpen && !orbMediaOpen) {
         orbWin.webContents.send('orb:pause', { paused: true });
@@ -5006,10 +5726,10 @@ async function handleGameMonitorTick(fg) {
     const sess = activeGameSession;
     const elapsedSec = (now - sess.startedAt) / 1000;
 
-    // Local 0-cost Windows OCR for Victory / Defeat / Chicken Dinner / Top 1 across ALL games!
+    // Local 0-cost Windows OCR for Victory / Defeat / Chicken Dinner / Top 1 across ALL games (explicitly capturing the game monitor!)
     if (!sess.celebrated && elapsedSec >= 90 && now - sess.lastOcrAt >= 10000 && winDaemon) {
       sess.lastOcrAt = now;
-      const shot = await captureScreenJpeg(1280, 720, false);
+      const shot = await captureScreenJpeg(1280, 720, false, gameDisp?.id || lastGameDisplayId);
       if (shot?.filePath) {
         const ocrTxt = await winDaemon.ocrFile(shot.filePath).catch(() => '');
         const parsed = detectOutcomeFromOcr(ocrTxt);
@@ -5030,11 +5750,21 @@ async function handleGameMonitorTick(fg) {
     return;
   }
 
+  // Keep game monitor strictly blocked even if user briefly Alt-Tabs to Discord/browser on another screen while the match is still running!
+  const activeGameStillOpen = Boolean(cachedRunningGames.lolInGame || cachedRunningGames.activeGameProc);
+  if (activeGameStillOpen && lastGameDisplayId != null) {
+    blockedGameDisplayId = lastGameDisplayId;
+  } else if (!activeGameStillOpen) {
+    blockedGameDisplayId = null;
+  }
+
   // --- CASE 2: USER LEFT ACTIVE GAME FOCUS (POST-GAME LOBBY, ALT-TAB, OR GAME CLOSED) ---
   if (isInGame) {
     isInGame = false;
+    isStealthHidden = false;
+    fullscreenDisplayId = null;
     if (orbWin && !orbWin.isDestroyed() && !orbWin.isVisible()) {
-      const dock = computeSafeEdgeDockPos();
+      const dock = computeSpeakingStagePos();
       orbPos.x = dock.x;
       orbPos.y = dock.y;
       orbTarget.x = dock.x;
@@ -5061,7 +5791,7 @@ async function handleGameMonitorTick(fg) {
         activeGameSession = null;
         const durMin = Math.max(1, Math.round((finishedSess.lolStats?.gameTimeSec || elapsedSec) / 60));
         setTimeout(async () => {
-          const shot = await captureScreenJpeg(1280, 720, false);
+          const shot = await captureScreenJpeg(1280, 720, false, lastGameDisplayId);
           const ocrTxt = shot?.filePath && winDaemon ? await winDaemon.ocrFile(shot.filePath).catch(() => '') : '';
           const parsed = detectOutcomeFromOcr(ocrTxt);
           await runPostMatchEvaluation({
@@ -5086,7 +5816,7 @@ async function handleGameMonitorTick(fg) {
           if (activeGameSession && activeGameSession.startedAt === snapshotSess.startedAt) {
             activeGameSession = null;
           }
-          const shot = await captureScreenJpeg(1280, 720, false);
+          const shot = await captureScreenJpeg(1280, 720, false, lastGameDisplayId);
           const ocrTxt = shot?.filePath && winDaemon ? await winDaemon.ocrFile(shot.filePath).catch(() => '') : '';
           const parsed = detectOutcomeFromOcr(ocrTxt);
           await runPostMatchEvaluation({
@@ -5128,6 +5858,7 @@ async function handleGameMonitorTick(fg) {
           badge: `${id.botUpper} · ${(activeGameSession.lolStats.champion || 'LOL').toUpperCase()}`,
           proactiveFlag: true,
           compact: true,
+          speakNow: Boolean(loadConfig().proactiveSpeak),
           dockSideEdge: true,
           durationMs: 8500,
           approachCursor: false,
@@ -5154,6 +5885,7 @@ async function handleGameMonitorTick(fg) {
           badge: `${id.botUpper} · LEAGUE OF LEGENDS`,
           proactiveFlag: true,
           compact: true,
+          speakNow: Boolean(loadConfig().proactiveSpeak),
           dockSideEdge: true,
           durationMs: 9000,
           approachCursor: false,
@@ -5178,6 +5910,7 @@ async function handleGameMonitorTick(fg) {
           badge: `${id.botUpper} · ${String(gLabel).toUpperCase().slice(0, 18)}`,
           proactiveFlag: true,
           compact: true,
+          speakNow: Boolean(loadConfig().proactiveSpeak),
           dockSideEdge: true,
           durationMs: 8000,
           approachCursor: false,
@@ -5352,12 +6085,70 @@ ipcMain.handle('squad:delete-bot', (_e, id) => {
   return { ...res, squad: getEnrichedSquadSnapshot() };
 });
 
-ipcMain.handle('squad:set-options', (_e, opts) => {
+ipcMain.handle('squad:set-options', async (_e, opts) => {
   if (!squad) return null;
+  const prevMode = squad.state.displayMode;
   squad.setOptions(opts || {});
+  const nextMode = squad.state.displayMode;
+  if (prevMode !== nextMode) {
+    if (nextMode === 'fission') {
+      recallAllFissionBots();
+    } else {
+      // Transitioning Fission -> Parallel: fan out all sleeping companions with Quantum Mitosis!
+      const subs = squad.getActiveBots().filter((b) => !b.isPrimary);
+      subs.forEach((b, idx) => {
+        if (!fissionedBots.has(b.id)) {
+          materializeFissionBot(b.id, { slotIdx: idx, totalSlots: subs.length, holdMs: 60000, showLogo: true, force: true });
+        }
+      });
+      setTimeout(() => {
+        fissionedBots.clear();
+        syncSquadWindows();
+      }, 950);
+    }
+  }
   const snap = getEnrichedSquadSnapshot();
   if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.send('hud:squad-updated', snap);
   return snap;
+});
+
+ipcMain.handle('squad:fission-recall', () => {
+  const count = recallAllFissionBots();
+  return { ok: true, recalled: count };
+});
+
+// =========================================================================
+// ANTIGRAVITY MCP HUB & `agy` CLI IPC HANDLERS
+// =========================================================================
+ipcMain.handle('mcp:status', () => {
+  if (!mcpHub) return { servers: [], enabledCount: 0, runningCount: 0, totalCachedTools: 0, agyAvailable: false, agyAgents: [] };
+  mcpHub.reloadRegistry();
+  return mcpHub.getSnapshot();
+});
+
+ipcMain.handle('mcp:refresh', async (_e, force = false) => {
+  if (!mcpHub) return { servers: [], enabledCount: 0, runningCount: 0, totalCachedTools: 0 };
+  return await mcpHub.discoverAllEnabled(Boolean(force));
+});
+
+ipcMain.handle('mcp:toggle-server', (_e, { name, enabled } = {}) => {
+  if (!mcpHub) return { ok: false };
+  return mcpHub.setServerEnabled(String(name || ''), Boolean(enabled));
+});
+
+ipcMain.handle('mcp:add-server', (_e, payload) => {
+  if (!mcpHub) return { ok: false };
+  return mcpHub.addCustomServer(payload || {});
+});
+
+ipcMain.handle('mcp:remove-server', (_e, name) => {
+  if (!mcpHub) return { ok: false };
+  return mcpHub.removeCustomServer(String(name || ''));
+});
+
+ipcMain.handle('mcp:agy-login', () => {
+  if (!mcpHub) return { ok: false };
+  return { ok: mcpHub.openAgyLoginTerminal() };
 });
 
 ipcMain.handle('squad:login-web', async (_e, provider) => {
@@ -5380,17 +6171,61 @@ ipcMain.handle('squad:login-web', async (_e, provider) => {
   return { ok: false, error: 'Unsupported provider.' };
 });
 
-ipcMain.handle('squad:demo', (_e, action) => {
+ipcMain.handle('squad:demo', async (_e, action) => {
   if (!squad || !squadPhysics) return { ok: false };
   const active = squad.getActiveBots();
   const disp = screen.getPrimaryDisplay();
   const wa = disp?.workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+  if (action === 'fission') {
+    closeHud();
+    const subs = active.filter((b) => !b.isPrimary);
+    if (!subs.length) return { ok: false, error: 'Need at least 2 active bots.' };
+    // Full 4-phase Quantum Fission Showcase: Split -> Brand Logo Flex -> Merge back!
+    const wasParallel = !isFissionMode();
+    if (wasParallel) {
+      subs.forEach((b) => {
+        const cw = companionWins.get(b.id);
+        if (cw && !cw.isDestroyed()) { try { cw.hide(); } catch (_) {} }
+        squadPhysics.setDormant(b.id, true);
+      });
+    }
+    await Promise.all(
+      subs.map((b, idx) => materializeFissionBot(b.id, { slotIdx: idx, totalSlots: subs.length, holdMs: 5200, showLogo: true, force: true }))
+    );
+    if (subs.length >= 1) {
+      const prof = proactive ? proactive.loadProfile() : {};
+      const banter = squad.pickLocalBanter('brand_flex', active[0], subs[0], { lang: getCurrentLang(), userName: prof.userName });
+      if (banter) setTimeout(() => playBanterRelay(active[0], subs[0], banter, { force: true }), 550);
+    }
+    if (!wasParallel) {
+      setTimeout(() => {
+        subs.forEach((b) => {
+          if (!busyBotIds.has(b.id)) recallFissionBot(b.id);
+        });
+      }, 6200);
+    } else {
+      setTimeout(() => {
+        fissionedBots.clear();
+        syncSquadWindows();
+      }, 4800);
+    }
+    return { ok: true };
+  }
+  if (action === 'fusion') {
+    recallAllFissionBots();
+    return { ok: true };
+  }
+  // Ensure clones are materialized before running multi-bot physics demos while in Fission mode
+  if (isFissionMode() && ['brand_flex', 'orbit', 'gravity', 'train', 'scatter', 'flyby', 'collision', 'banter'].includes(action)) {
+    const subs = active.filter((b) => !b.isPrimary);
+    if (subs.length) {
+      await Promise.all(
+        subs.map((b, idx) => materializeFissionBot(b.id, { slotIdx: idx, totalSlots: subs.length, holdMs: 12000 }))
+      );
+    }
+  }
   if (action === 'dock') {
     squadPhysics.forceEdgeFormation(wa);
-    setOrbEdgeDocked(true);
-    for (const cw of companionWins.values()) {
-      if (cw && !cw.isDestroyed()) cw.webContents.send('orb:dock', { docked: true, side: 'right' });
-    }
     return { ok: true };
   }
   if (action === 'stream') {
@@ -5682,6 +6517,7 @@ ipcMain.handle('hud:gemini-logout', async () => {
 });
 
 ipcMain.handle('hud:gemini-new', async () => {
+  lastGeminiSeedKey = '';
   if (!geminiBrowser) return { ok: false };
   try {
     await geminiBrowser.newChat({ onlyIfRunning: true });
@@ -5912,13 +6748,29 @@ app.whenReady().then(async () => {
     profilePath: PROFILE_PATH,
     defaultLocale: app.getLocale ? app.getLocale() : 'vi',
     getActiveAppHint: detectActiveWorkApp,
+    getGameState: () => {
+      const fgGame = Boolean(cachedForegroundApp && /league|valorant|cs2|dota|pubg|genshin|steam|epic|riot|overwatch|apex|minecraft|roblox|game/i.test(cachedForegroundApp));
+      const active = Boolean(isInGame || cachedRunningGames.anyRunning || cachedRunningGames.lolClientRunning || fgGame);
+      const gameName =
+        activeGameSession?.gameName ||
+        cachedRunningGames.activeGameName ||
+        (cachedRunningGames.lolClientRunning ? 'League of Legends' : '') ||
+        cachedRunningGames.activeLauncher ||
+        (fgGame ? cachedForegroundApp : '');
+      return {
+        active,
+        inMatch: Boolean(isInGame || cachedRunningGames.lolInGame),
+        gameName,
+        lolStats: activeGameSession?.lolStats || null,
+      };
+    },
     aiNews,
     askQuickLine: askQuickProactiveLine,
     getSilentSeeds: (botUpper) => (companionCore ? companionCore.getSilentBanterSeeds(botUpper) : []),
     onProactiveMessage: (msg) => {
-      if ((isZenActive || isInGame) && !isHudOpen) return;
-      // Only trigger mouse-tug break on genuine 2-hour stretch (not regular reminders or chatter)
-      if (msg.kind === 'move_2h' && !isHudOpen) {
+      if ((isZenActive || isStealthHidden) && !isHudOpen) return;
+      // Only trigger mouse-tug break on genuine 2-hour stretch (NEVER during a game!)
+      if (msg.kind === 'move_2h' && !isHudOpen && !isInGame) {
         playRestHandTug(msg);
         return;
       }
@@ -5933,6 +6785,7 @@ app.whenReady().then(async () => {
           urlLabel: msg.urlLabel || '',
           proactiveFlag: true,
           compact: true,
+          speakNow: Boolean(loadConfig().proactiveSpeak),
           dockSideEdge: true,
           allowOverBar: true,
           durationMs: msg.url ? 14000 : 10000,
@@ -5960,6 +6813,11 @@ app.whenReady().then(async () => {
   });
   squad.syncPrimaryFromMain(proactive ? proactive.loadProfile() : {}, cfg);
   syncSquadWindows();
+
+  mcpHub = new AntigravityMcpHub({
+    userDataDir: USER_DATA,
+    tempMediaDir: SCREEN_TMP_DIR,
+  });
 
   timerManager = new TimerManager({
     onTick: (st) => {
@@ -6043,7 +6901,33 @@ app.whenReady().then(async () => {
       }
       if (!manualZenOverride && !isInGame) {
         const cfgNow = loadConfig();
-        const shouldZen = cfgNow.zenFullscreen !== false && Boolean(fg.fullscreen) && !isHudOpen && !orbMediaOpen;
+        const isFs = cfgNow.zenFullscreen !== false && Boolean(fg.fullscreen) && !isHudOpen && !orbMediaOpen;
+        let shouldZen = false;
+        if (isFs) {
+          const fsDisp = getDisplayForRect(activeWorkRect);
+          const freeDisps = screen.getAllDisplays().filter((d) => !fsDisp || d.id !== fsDisp.id);
+          if (freeDisps.length >= 1) {
+            // Multi-monitor fullscreen (video/game): hop orbs onto a free monitor instead of fading out!
+            fullscreenDisplayId = fsDisp ? fsDisp.id : null;
+            if (squadPhysics && fsDisp?.bounds) {
+              squadPhysics.evacuateDisplay(fsDisp.bounds, freeDisps.map((d) => d.workArea).filter(Boolean), Date.now());
+              const pBody = squadPhysics.get('pateeez-prime');
+              if (pBody) {
+                orbPos.x = pBody.x;
+                orbPos.y = pBody.y;
+                orbTarget.x = pBody.tx;
+                orbTarget.y = pBody.ty;
+                setOrbPosition(orbPos.x, orbPos.y);
+              }
+            }
+            shouldZen = false;
+          } else {
+            fullscreenDisplayId = fsDisp ? fsDisp.id : null;
+            shouldZen = true;
+          }
+        } else {
+          fullscreenDisplayId = null;
+        }
         if (shouldZen !== isZenActive) {
           isZenActive = shouldZen;
           orbWin.webContents.send('orb:zen', { zen: isZenActive });
@@ -6054,7 +6938,7 @@ app.whenReady().then(async () => {
       }
     }
     // Keep Orb, Toast & HUD floating ABOVE normal apps (Chrome, AutoCAD, SketchUp, Explorer) — NEVER fights games!
-    if (!isInGame) {
+    if (!isStealthHidden) {
       reassertTopmostWindows();
     }
   }, 2000);
@@ -6077,9 +6961,50 @@ app.whenReady().then(async () => {
     });
   }, 10000);
 
-  // Periodic Rate-Limit Tired Expression Pulse + Custom Natural Reminders & Super-Smart Live Vision Scheduler (every 15s)
+  // Periodic Rate-Limit Tired Expression Pulse, Fission Auto-Recall/Banter, Reminders & Live Vision (every 15s)
   setInterval(async () => {
     const now = Date.now();
+    // -1. Quantum Fission Auto-Recall & Spontaneous Ambient Fission Banter
+    if (isFissionMode() && squad) {
+      for (const [bid, st] of Array.from(fissionedBots.entries())) {
+        if (st.state !== 'active') continue;
+        const holdingToast = (isToastVisible && activeToastBotId === bid) || (isToast2Visible && activeToast2BotId === bid);
+        if (!busyBotIds.has(bid) && !holdingToast && now >= st.autoMergeAt) {
+          recallFissionBot(bid);
+        }
+      }
+      const cfgFis = loadConfig();
+      const subs = squad.getActiveBots().filter((b) => !b.isPrimary);
+      if (
+        subs.length > 0 &&
+        fissionedBots.size === 0 &&
+        squad.state.banterEnabled !== false &&
+        cfgFis.fissionAmbientBanter !== false &&
+        !isInGame &&
+        !isStealthHidden &&
+        !isHudOpen &&
+        !isZenActive &&
+        !isSleeping &&
+        !isToastVisible &&
+        busyBotIds.size === 0 &&
+        now - lastAmbientFissionAt > 270000 + Math.random() * 120000
+      ) {
+        lastAmbientFissionAt = now;
+        const guest = subs[Math.floor(Math.random() * subs.length)];
+        const prime = squad.getBot('pateeez-prime');
+        const prof = proactive ? proactive.loadProfile() : {};
+        materializeFissionBot(guest.id, { slotIdx: 0, totalSlots: 1, holdMs: 11500, showLogo: false }).then((ok) => {
+          if (!ok || !prime) return;
+          const btr = squad.pickLocalBanter('tease', guest, prime, {
+            lang: getCurrentLang(),
+            userName: prof.userName,
+            activeApp: cachedForegroundApp,
+          });
+          if (btr) setTimeout(() => playBanterRelay(guest, prime, btr, { force: false }), 550);
+        });
+      }
+    }
+
     // 0. Rate-limited bots occasionally sigh & show their tired/low-battery face until cooldown finishes!
     if (botTiredMap.size > 0 && !isInGame && !isHudOpen && !isZenActive) {
       let stateChanged = false;
@@ -6146,7 +7071,9 @@ app.whenReady().then(async () => {
 app.on('will-quit', () => {
   if (loopTimer) clearInterval(loopTimer);
   if (ttsPulseTimer) clearInterval(ttsPulseTimer);
+  stopVoicePttWatcher();
   if (timerManager) timerManager.cancel(false);
+  if (mcpHub) mcpHub.shutdownAll();
   if (proactive) proactive.stop();
   if (winDaemon) winDaemon.quit();
   if (geminiBrowser?.win) {

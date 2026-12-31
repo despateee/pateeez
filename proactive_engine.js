@@ -46,6 +46,8 @@ function getIdentity(profile = {}) {
   let addressUser = String(profile.addressUser || defaultAddr).trim() || defaultAddr;
   if (isEn && ['tui', 'tôi', 'tao', 'em', 'mình'].includes(selfRef.toLowerCase())) {
     selfRef = 'I';
+  } else if (!isEn && selfRef.toLowerCase() === 'i') {
+    selfRef = 'tui';
   }
   if (isEn && ['mày', 'anh', 'chị', 'sếp', 'bạn'].includes(addressUser.toLowerCase())) {
     addressUser = addressUser.toLowerCase() === 'sếp' ? 'boss' : 'bro';
@@ -247,10 +249,11 @@ function getQuickGreetingReply(rawText, profile = {}) {
 }
 
 class ProactiveEngine {
-  constructor({ profilePath, defaultLocale = '', getActiveAppHint, onProactiveMessage, aiNews, askQuickLine, getSilentSeeds }) {
+  constructor({ profilePath, defaultLocale = '', getActiveAppHint, getGameState, onProactiveMessage, aiNews, askQuickLine, getSilentSeeds }) {
     this.profilePath = profilePath || path.join(__dirname, 'user_profile.json');
     this.defaultLocale = defaultLocale;
     this.getActiveAppHint = getActiveAppHint;
+    this.getGameState = typeof getGameState === 'function' ? getGameState : null;
     this.onProactiveMessage = onProactiveMessage;
     this.aiNews = aiNews || null;
     this.askQuickLine = askQuickLine || null;
@@ -824,7 +827,65 @@ class ProactiveEngine {
     return pool;
   }
 
+  _pickGamingBanterPool(gameState = {}) {
+    const { lang, botUpper, selfRef, selfCap, userCall } = getIdentity(this.profile);
+    const gName = String(gameState.gameName || 'Game').trim() || 'Game';
+    const isLol = /league of legends/i.test(gName);
+    const stats = gameState.lolStats || null;
+
+    if (lang === 'en') {
+      const enGame = [
+        { id: 'gm_en_1', badge: `${botUpper} · GAMING`, state: 'smirk', fallback: `Firing up ${gName} right now, ${userCall}? Nothing to do today huh?` },
+        { id: 'gm_en_2', badge: `${botUpper} · NO WORK?`, state: 'wink', fallback: `Wait ${userCall} — you sure there's zero work left today, or are we officially dodging tasks for ${gName}?` },
+        { id: 'gm_en_3', badge: `${botUpper} · CHEER`, state: 'gaming', fallback: `Lock in, ${userCall}! I'm parked on the side monitor cheering for a highlight clip!` },
+        { id: 'gm_en_4', badge: `${botUpper} · HYDRATE`, state: 'coffee', fallback: `Gamer check, ${userCall} — grab a sip of water between deaths so your mechanics stay crisp!` },
+        { id: 'gm_en_5', badge: `${botUpper} · TILT CHECK`, state: 'lol_ping', fallback: `Teammates inting again, ${userCall}? Deep breath — keep the keyboard alive!` },
+        { id: 'gm_en_6', badge: `${botUpper} · CARRY`, state: 'trophy', fallback: `This match is yours, ${userCall}! Don't greed under tower and bring home the win!` },
+      ];
+      return enGame;
+    }
+
+    const pool = [
+      { id: 'gm_v1', badge: `${botUpper} · RẢNH QUÁ HA`, state: 'smirk', fallback: `Ê ${userCall}, bật **${gName}** giờ này... nay không có việc gì làm à?` },
+      { id: 'gm_v2', badge: `${botUpper} · SOI KÈO`, state: 'wink', fallback: `Ủa ${userCall}, hôm nay xong hết việc rồi hay đang tạm "quên" deadline để vào chiến **${gName}** đấy?` },
+      { id: 'gm_v3', badge: `${botUpper} · HỎI NHẸ`, state: 'peek_cursor', fallback: `Nay không có việc gì à ${userCall}? Thôi đã vào **${gName}** rồi thì đánh cho tới bến luôn nha!` },
+      { id: 'gm_v4', badge: `${botUpper} · CỔ VŨ`, state: 'gaming', fallback: `${selfCap} né sang góc bên này ngồi cổ vũ ${userCall} chiến **${gName}** nha — làm quả highlight cháy máy coi!` },
+      { id: 'gm_v5', badge: `${botUpper} · ĐỒNG ĐỘI`, state: 'lol_ping', fallback: `Đồng đội ván này ổn áp không ${userCall}, hay lại gặp đội hình "tấu hài" rồi? Bình tĩnh kẻo gãy phím nha!` },
+      { id: 'gm_v6', badge: `${botUpper} · TÂM LÝ`, state: 'laugh', fallback: `Chơi **${gName}** giải trí thôi nha ${userCall}, đừng để tụt huyết áp — thắng thì gáy, thua thì ván sau lật kèo!` },
+      { id: 'gm_v7', badge: `${botUpper} · NẠP NƯỚC`, state: 'coffee', fallback: `Cày **${gName}** hăng quá coi chừng khô họng đó ${userCall}, tranh thủ lúc chờ hồi sinh làm ngụm nước đi!` },
+      { id: 'gm_v8', badge: `${botUpper} · GÁNH TEAM`, state: 'trophy', fallback: `Trận này cảm giác tay đang thơm đấy ${userCall}, giữ cái đầu lạnh là gánh trọn đội hình luôn!` },
+      { id: 'gm_v9', badge: `${botUpper} · CÀ KHỊA`, state: 'smirk', fallback: `Đánh thắng thì nhớ khoe ${selfRef}, còn lỡ thua thì ${selfRef} mở chế độ chia buồn an ủi liền nha ${userCall}!` },
+      { id: 'gm_v10', badge: `${botUpper} · CHILL GAME`, state: 'spark', fallback: `Nhìn ${userCall} try-hard **${gName}** mà ${selfRef} cũng thấy hừng hực luôn — quẩy mạnh tay lên nào!` },
+    ];
+
+    if (isLol) {
+      pool.push(
+        { id: 'gm_lol1', badge: `${botUpper} · LIÊN MINH`, state: 'yasuo_q', fallback: `Đang đánh rank hay ARAM thế ${userCall}? Pick tướng tủ đi, đừng khóa bài dị 0/10 rồi bảo tại rừng nha!` },
+        { id: 'gm_lol2', badge: `${botUpper} · RỪNG ĐÂU`, state: 'lol_ping', fallback: `Ván này mà có kèo khó nhớ nhìn bản đồ nhỏ nha ${userCall}, đừng đẩy cao quá kẻo rừng bạn hỏi thăm!` },
+        { id: 'gm_lol3', badge: `${botUpper} · PENTAKILL`, state: 'lol_mastery', fallback: `Kèo Liên Minh này làm quả Thông Thạo 7 với Pentakill cho ${selfRef} mở mang tầm mắt coi ${userCall}!` },
+        { id: 'gm_lol4', badge: `${botUpper} · ĐỪNG THAM`, state: 'wink', fallback: `Thấy máu yếu đừng có băng trụ liều nha ${userCall}, ăn mục tiêu lớn rồi win gọn đẹp luôn!` }
+      );
+      if (stats?.champion) {
+        const kda = `${stats.kills || 0}/${stats.deaths || 0}/${stats.assists || 0}`;
+        pool.unshift({
+          id: `gm_lol_live_${stats.champion}_${stats.deaths || 0}`,
+          badge: `${botUpper} · ${String(stats.champion).toUpperCase()}`,
+          state: (stats.deaths || 0) >= 6 ? 'lol_ping' : 'lol_mastery',
+          fallback: (stats.deaths || 0) >= 6
+            ? `Cầm **${stats.champion}** đang **${kda}** rồi đó ${userCall} — hít sâu farm lại đồ, lật kèo phút cuối mới ngầu!`
+            : `Cầm **${stats.champion}** (${kda}) trông mượt phết đó ${userCall}! Tiếp tục giữ nhịp này là chốt hạ dễ luôn!`,
+        });
+      }
+    }
+    return pool;
+  }
+
   async triggerScenario(kind, appHint = '') {
+    const gameState = this.getGameState ? this.getGameState() : null;
+    const isGamingNow = Boolean(gameState && gameState.active);
+    if (isGamingNow && kind !== 'banter') {
+      kind = 'banter';
+    }
     if (kind === 'ai_news') {
       const newsRes = await this.triggerAiNews();
       if (newsRes) return newsRes;
@@ -836,19 +897,19 @@ class ProactiveEngine {
     const p = this.profile.persona || 'bua';
 
     if (kind === 'banter') {
-      const pool = this._pickBanterPool(appHint);
+      const pool = isGamingNow ? this._pickGamingBanterPool(gameState) : this._pickBanterPool(appHint);
       const fresh = pool.filter((x) => !this.recentKeys.includes(x.id));
       const list = fresh.length ? fresh : pool;
       const item = list[Math.floor(Math.random() * list.length)];
       this.recentKeys.push(item.id);
       if (this.recentKeys.length > 20) this.recentKeys.shift();
 
-      const useAi = (this.profile.talkIntervalSec || 300) >= 60 && Math.random() < 0.25;
+      const useAi = !isGamingNow && (this.profile.talkIntervalSec || 300) >= 60 && Math.random() < 0.25;
       const text = useAi
         ? await this._tryWittyLine(item.fallback, isEn ? `quick friendly check-in while using ${appHint || 'PC'}` : `hỏi thăm ngắn khi đang dùng ${appHint || 'máy tính'}`)
         : item.fallback;
       this.lastProactiveMs = Date.now();
-      const payload = { kind: 'banter', badge: item.badge || botUpper, state: item.state, text, proactive: true };
+      const payload = { kind: isGamingNow ? 'game_banter' : 'banter', badge: item.badge || botUpper, state: item.state, text, proactive: true };
       this.onProactiveMessage(payload);
       return { ok: true, ...payload };
     }
@@ -1061,6 +1122,11 @@ class ProactiveEngine {
       const min = d.getMinutes();
       const activeMin = (now - this.activeSinceMs) / 60000;
       const appHint = intervalSec <= 15 ? '' : (await this.getActiveAppHint().catch(() => '')) || '';
+      const gameState = this.getGameState ? this.getGameState() : null;
+      if (gameState && gameState.active) {
+        // While gaming, NEVER nag about work/deadlines/eye-breaks — chat casually about the game instead!
+        return await this.triggerScenario('banter', appHint);
+      }
       const sch = this.profile?.schedule || {};
       const greetOn = sch.greetingsEnabled !== false;
 

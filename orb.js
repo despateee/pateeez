@@ -66,7 +66,9 @@
   let dockTarget = 0;
   let dockMix = 0;
   let morphSwirl = 0;
+  let shapeChangedAt = 0;
   let orbPaused = false;
+  let fissionState = null;
   const dropHint = document.getElementById('drop-hint');
 
   function syncOrbLangUI() {
@@ -203,6 +205,15 @@
         note(987.77, 0, 0.11, 0.022, 'sine', 1318.5);
       } else if (kind === 'bounce') {
         note(480, 0, 0.09, 0.016, 'sine', 640);
+      } else if (kind === 'fission') {
+        // Ascending quantum mitosis charge -> crystalline pop!
+        note(392.0, 0, 0.28, 0.022, 'sine', 587.33);
+        note(587.33, 0.14, 0.26, 0.026, 'triangle', 880.0);
+        note(1174.66, 0.28, 0.34, 0.028, 'sine', 1567.98);
+      } else if (kind === 'fusion') {
+        // Warm descending harmonic absorption chime
+        note(1046.5, 0, 0.22, 0.022, 'sine', 659.25);
+        note(659.25, 0.12, 0.30, 0.024, 'triangle', 440.0);
       }
     } catch (_) {}
   }
@@ -1836,6 +1847,45 @@
     return padToN(arr);
   }
 
+  function genLolDefeat() {
+    // Sympathetic Defeat Consolation: gentle droopy eyes + falling tear glints + healing rose-gold cracked heart!
+    const arr = [];
+    for (let i = 0; i < 32; i++) {
+      const u = i / 31;
+      arr.push({ x: lerp(-50, -14, u), y: -32 + Math.sin(u * Math.PI) * -9 + u * 6, z: 38, b: 1.48, hueOverride: '147, 197, 253' });
+    }
+    for (let i = 0; i < 32; i++) {
+      const u = i / 31;
+      arr.push({ x: lerp(14, 50, u), y: -26 + Math.sin(u * Math.PI) * -9 - u * 6, z: 38, b: 1.48, hueOverride: '147, 197, 253' });
+    }
+    for (let i = 0; i < 36; i++) {
+      const side = i % 2 === 0 ? -34 : 34;
+      const u = Math.floor(i / 2) / 17;
+      arr.push({ x: side + ((i % 3) - 1) * 2.5, y: -18 + u * 44, z: 40, b: 1.42 - u * 0.35, defeatTear: true, defeatTearU: u, hueOverride: '125, 211, 252' });
+    }
+    for (let i = 0; i < 108; i++) {
+      const u = (i / 107) * Math.PI * 2;
+      const shell = 0.78 + (i % 3) * 0.11;
+      const hx = 16 * Math.pow(Math.sin(u), 3) * 2.25 * shell;
+      const hy = -(13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u)) * 2.15 * shell;
+      const side = hx < 0 ? -1 : 1;
+      arr.push({
+        x: hx + side * 3.5,
+        y: 34 + hy,
+        z: 36 + Math.sin(u * 2) * 8,
+        b: 1.54,
+        defeatHeartSide: side,
+        hueOverride: i % 5 === 0 ? '253, 224, 71' : '251, 113, 133',
+      });
+    }
+    for (let i = 0; i < 16; i++) {
+      const u = i / 15;
+      const zig = (i % 2 === 0 ? -3.2 : 3.2) * (1 - u * 0.4);
+      arr.push({ x: zig, y: 18 + u * 36, z: 44, b: 1.66, defeatSeam: true, hueOverride: '254, 240, 138' });
+    }
+    return padToN(arr);
+  }
+
   function genLolPenta() {
     // PENTAKILL — Blazing 5-Pointed Championship Starburst + 5 Orbiting Kill-Flames!
     const arr = [];
@@ -2231,6 +2281,7 @@
     lux_r: genLuxR(),
     lol_mastery: genLolMastery(),
     lol_ping: genLolPing(),
+    lol_defeat: genLolDefeat(),
     lol_penta: genLolPenta(),
     // --- 4 AI Provider Brand Logos ---
     logo_gemini: genLogoGemini(),
@@ -2462,6 +2513,7 @@
     // Smart 3-Tier Frame Pacing: 60fps interactive -> 30fps calm breathing -> 18fps deep Eco (Lite companion caps at 30fps/16fps!)
     const isCalmBase =
       currentShape === 'sphere' &&
+      !fissionState &&
       !dragging &&
       !pointer.active &&
       !mediaMode &&
@@ -2469,7 +2521,7 @@
       audioTarget < 0.02 &&
       morphSwirl < 0.02 &&
       Math.abs(dockMix - dockTarget) < 0.02;
-    if (IS_LITE) {
+    if (IS_LITE && !fissionState) {
       const idleAge = now - lastWakeTs;
       const minInt = dockMix > 0.88 || (isCalmBase && idleAge > 16000) ? 62 : 33;
       if (now - lastRenderTs < minInt) return;
@@ -2480,11 +2532,42 @@
     }
     lastRenderTs = now;
 
+    // Evaluate active Quantum Fission / Mitosis / Fusion phase (60fps!)
+    let fissionAnim = null;
+    let fissionAlpha = 1.0;
+    let fissionTintNorm = null;
+    let fissionTintMix = 0;
+    if (fissionState) {
+      const fp = clamp((now - fissionState.startAt) / Math.max(1, fissionState.dur), 0, 1);
+      if (fp >= 1) {
+        if (fissionState.kind === 'merge_child') fissionAlpha = 0;
+        fissionState = null;
+      } else {
+        fissionAnim = { ...fissionState, p: fp };
+        if (fissionState.colorRgb) {
+          fissionTintNorm = rgbNormCached(fissionState.colorRgb);
+          if (fissionState.kind === 'charge') fissionTintMix = Math.sin(fp * Math.PI * 0.5) * 0.65;
+          else if (fissionState.kind === 'split_host') fissionTintMix = (1 - fp) * 0.62;
+          else if (fissionState.kind === 'merge_host') fissionTintMix = Math.sin(fp * Math.PI) * 0.70;
+        }
+        if (fissionState.kind === 'split_child') fissionAlpha = clamp(0.12 + Math.pow(fp, 0.55) * 0.88, 0.12, 1.0);
+        else if (fissionState.kind === 'merge_child') fissionAlpha = clamp(1 - fp * fp, 0, 1);
+      }
+    }
+
     const t = (now - startTs) * 0.001;
     ctx.clearRect(0, 0, W, H);
     lightSurfaceSmooth += (lightSurfaceTarget - lightSurfaceSmooth) * 0.08;
     dockMix += (dockTarget - dockMix) * 0.11;
-    morphSwirl *= 0.91;
+    const isCalmMorph = currentShape === 'thinking' || currentShape === 'overthink';
+    morphSwirl *= isCalmMorph ? 0.945 : 0.91;
+    const morphAge = now - shapeChangedAt;
+    const springK = isCalmMorph
+      ? lerp(0.036, 0.064, clamp(morphAge / 1150, 0, 1))
+      : morphAge < 650
+      ? lerp(0.060, 0.088, clamp(morphAge / 650, 0, 1))
+      : 0.088;
+    const dampK = isCalmMorph ? 0.85 : 0.80;
 
     // Progressive fast-mouse annoyance when actively watching cursor in peek_cursor
     const recentSpeed = now - lastCursorMoveTs < 105 ? cursorSpeedLive : 0;
@@ -2730,17 +2813,17 @@
       }
 
       if (currentShape === 'thinking') {
-        if (tgt.thinkDot) baseY += Math.sin(t * 4.2 - tgt.thinkDot * 1.1) * 6;
-        else if (tgt.thinkEye) baseX += Math.sin(t * 1.8) * 3.5;
-        else if (tgt.thinkHand) baseY += Math.sin(t * 2.6) * 2.5;
+        if (tgt.thinkDot) baseY += Math.sin(t * 2.8 - tgt.thinkDot * 1.1) * 5.2;
+        else if (tgt.thinkEye) baseX += Math.sin(t * 1.25) * 3.0;
+        else if (tgt.thinkHand) baseY += Math.sin(t * 1.9) * 2.2;
       }
 
       if (currentShape === 'overthink') {
         if (typeof tgt.steamU === 'number') {
-          baseX += Math.sin(t * 5.2 - tgt.steamU * 6 + tgt.steamLane * 1.7) * 6.5;
-          baseY += Math.cos(t * 6.4 - tgt.steamU * 7 + tgt.steamLane) * 4.5;
+          baseX += Math.sin(t * 3.1 - tgt.steamU * 5.2 + tgt.steamLane * 1.7) * 5.5;
+          baseY += Math.cos(t * 3.7 - tgt.steamU * 5.8 + tgt.steamLane) * 3.8;
         } else if (typeof tgt.stressMouth === 'number') {
-          baseY += Math.sin(t * 28 + tgt.stressMouth * 12) * 2.2;
+          baseY += Math.sin(t * 14 + tgt.stressMouth * 10) * 1.7;
         }
       }
 
@@ -2923,6 +3006,20 @@
         }
       }
 
+      if (currentShape === 'lol_defeat') {
+        if (tgt.defeatTear) {
+          const drop = ((t * 0.85 + (tgt.defeatTearU || 0)) % 1);
+          baseY = -18 + drop * 44;
+        } else if (tgt.defeatHeartSide) {
+          const mend = (Math.sin(t * 2.4) * 0.5 + 0.5);
+          const beat = 1 + Math.sin(t * 4.2) * 0.06;
+          baseX = (baseX - tgt.defeatHeartSide * mend * 3.0) * beat;
+          baseY = 34 + (baseY - 34) * beat;
+        } else if (tgt.defeatSeam) {
+          baseY += Math.sin(t * 5) * 1.4;
+        }
+      }
+
       if (currentShape === 'lol_penta' && typeof tgt.pentaKillIdx === 'number') {
         const orbitA = (tgt.pentaKillIdx / 5) * Math.PI * 2 + t * 2.2;
         baseX = Math.cos(orbitA) * 78 + Math.cos(tgt.pentaSubA) * 7;
@@ -3021,14 +3118,18 @@
         : audioWave;
       const peekJitter = currentShape === 'peek_cursor' && peekAnnoy > 0.35 ? (peekAnnoy - 0.35) * 2.4 : 0;
       const angryShakeX =
-        currentShape === 'angry' || currentShape === 'overthink'
+        currentShape === 'angry'
           ? Math.sin(t * 42 + i) * 2.0
+          : currentShape === 'overthink'
+          ? Math.sin(t * 20 + i) * 0.95
           : peekJitter > 0
           ? Math.sin(t * 38 + i) * peekJitter
           : 0;
       const angryShakeY =
-        currentShape === 'angry' || currentShape === 'overthink'
+        currentShape === 'angry'
           ? Math.cos(t * 37 + i) * 1.5
+          : currentShape === 'overthink'
+          ? Math.cos(t * 18 + i) * 0.75
           : peekJitter > 0
           ? Math.cos(t * 33 + i) * peekJitter * 0.75
           : 0;
@@ -3038,12 +3139,69 @@
       const rz2 = (baseY + angryShakeY) * musicWave * sinX + rz1 * cosX;
 
       // Edge-Dock Ambient Crescent compression (sleek right-edge vertical sliver while working!)
-      const dockScaleX = lerp(1.0, 0.25, dockMix);
-      const dockScaleY = lerp(1.0, 1.15, dockMix);
-      const dockOffsetX = dockMix * 36;
+      const dockScaleX = lerp(1.0, 0.50, dockMix);
+      const dockScaleY = lerp(1.0, 1.06, dockMix);
+      const dockOffsetX = dockMix * 28;
       let tx = rx1 * breathe * dockScaleX + dockOffsetX - flyVel.x * (i > 170 ? 1.2 : 0.3);
       let ty = ry2 * breathe * dockScaleY - flyVel.y * (i > 170 ? 1.2 : 0.3);
       const tz = rz2 * breathe;
+
+      // Quantum Fission / Mitosis / Fusion 3D Particle Physics!
+      if (fissionAnim) {
+        const fa = fissionAnim;
+        const fc = fa.cos;
+        const fs = fa.sin;
+        const along = tx * fc + ty * fs;
+        const perp = -tx * fs + ty * fc;
+        if (fa.kind === 'charge') {
+          // Core compresses & builds crystalline vibration
+          const comp = 1 - Math.sin(fa.p * Math.PI * 0.5) * 0.14;
+          const vib = Math.sin(t * 48 + i * 1.3) * fa.p * 2.2;
+          tx = tx * comp + vib;
+          ty = ty * comp + Math.cos(t * 44 + i) * fa.p * 2.0;
+        } else if (fa.kind === 'split_host') {
+          // Real cellular dipole metaball stretch along split axis, then elastic snap-back recoil!
+          const stretch = fa.p < 0.56
+            ? Math.sin((fa.p / 0.56) * Math.PI * 0.5) * 0.52
+            : Math.cos(((fa.p - 0.56) / 0.44) * Math.PI * 1.5) * 0.24 * (1 - fa.p);
+          const waistPinch = fa.p < 0.56 ? Math.sin((fa.p / 0.56) * Math.PI * 0.5) * 0.34 : 0;
+          const sAlong = along * (1 + stretch) + (fa.p < 0.56 ? 15 * Math.sin((fa.p / 0.56) * Math.PI * 0.5) : 0);
+          const sPerp = perp * (1 - waistPinch * (1 - Math.min(1, Math.abs(along) / 76)));
+          tx = sAlong * fc - sPerp * fs;
+          ty = sAlong * fs + sPerp * fc;
+        } else if (fa.kind === 'split_child') {
+          // Newborn clone emerges from singularity with swirl & spring overshoot bloom!
+          const easeOut = 1 - Math.pow(1 - fa.p, 3);
+          const sc = 0.14 + easeOut * 0.86 + Math.sin(fa.p * Math.PI) * 0.14 * (1 - fa.p * 0.5);
+          const twist = (1 - easeOut) * 2.6;
+          const ct = Math.cos(twist);
+          const stw = Math.sin(twist);
+          const rtx = (tx * ct - ty * stw) * sc;
+          const rty = (tx * stw + ty * ct) * sc;
+          const pullBack = (1 - easeOut) * -18;
+          tx = rtx + fc * pullBack;
+          ty = rty + fs * pullBack;
+        } else if (fa.kind === 'merge_child') {
+          // Accelerating vortex implosion toward Host center!
+          const imp = fa.p * fa.p;
+          const sc = Math.max(0.06, 1 - imp * 0.94);
+          const twist = imp * 3.8;
+          const ct = Math.cos(twist);
+          const stw = Math.sin(twist);
+          const stretch = 1 + Math.sin(fa.p * Math.PI) * 0.45;
+          const sAlong = along * stretch * sc + imp * 20;
+          const sPerp = perp * sc * (1 - imp * 0.4);
+          const mx = sAlong * fc - sPerp * fs;
+          const my = sAlong * fs + sPerp * fc;
+          tx = mx * ct - my * stw;
+          ty = mx * stw + my * ct;
+        } else if (fa.kind === 'merge_host') {
+          // Soft elastic absorption ripple on Host orb
+          const pulse = 1 + Math.sin(fa.p * Math.PI * 2.0) * 0.14 * (1 - fa.p);
+          tx *= pulse;
+          ty *= pulse;
+        }
+      }
 
       // Aerodynamic velocity comet stretch (elongates smoothly along flight vector, preserves volume!)
       if (aeroStretch > 0.01) {
@@ -3064,13 +3222,13 @@
         ty = sAlong * sqSin + sPerp * sqCos;
       }
 
-      p.vx += (tx - p.x) * 0.088;
-      p.vy += (ty - p.y) * 0.088;
-      p.vz += (tz - p.z) * 0.088;
+      p.vx += (tx - p.x) * springK;
+      p.vy += (ty - p.y) * springK;
+      p.vz += (tz - p.z) * springK;
 
       // Curl-Noise Vortex Swirl Impulse during expression transitions!
       if (morphSwirl > 0.04) {
-        const angSwirl = morphSwirl * 0.38;
+        const angSwirl = morphSwirl * (isCalmMorph ? 0.20 : 0.38);
         p.vx += (-p.y * 0.045 + Math.sin(p.z * 0.08 + t * 4) * 1.4) * angSwirl;
         p.vy += (p.x * 0.045 + Math.cos(p.x * 0.08 + t * 4) * 1.4) * angSwirl;
       }
@@ -3097,9 +3255,9 @@
         }
       }
 
-      p.vx *= 0.80;
-      p.vy *= 0.80;
-      p.vz *= 0.80;
+      p.vx *= dampK;
+      p.vy *= dampK;
+      p.vz *= dampK;
       p.x += p.vx;
       p.y += p.vy;
       p.z += p.vz;
@@ -3184,10 +3342,18 @@
       const maxS = glRenderer.maxStars;
       const pushStar = (x, y, sz, al, dep, fl, r, g, b) => {
         if (sCount >= maxS) return;
+        const aFinal = al * fissionAlpha;
+        if (aFinal <= 0.004) return;
+        let rr = r, gg = g, bb = b;
+        if (fissionTintNorm && fissionTintMix > 0.01) {
+          rr = lerp(r, fissionTintNorm[0], fissionTintMix);
+          gg = lerp(g, fissionTintNorm[1], fissionTintMix);
+          bb = lerp(b, fissionTintNorm[2], fissionTintMix);
+        }
         const o = sCount * 9;
         sData[o] = x; sData[o + 1] = y; sData[o + 2] = sz;
-        sData[o + 3] = al; sData[o + 4] = dep; sData[o + 5] = fl;
-        sData[o + 6] = r; sData[o + 7] = g; sData[o + 8] = b;
+        sData[o + 3] = aFinal; sData[o + 4] = dep; sData[o + 5] = fl;
+        sData[o + 6] = rr; sData[o + 7] = gg; sData[o + 8] = bb;
         sCount += 1;
       };
 
@@ -3195,9 +3361,9 @@
       const activeDust = dockMix > 0.7 ? Math.floor(DUST_N * 0.42) : isFrontIcon ? Math.floor(DUST_N * 0.55) : DUST_N;
       const haloNorm = rgbNormCached(pal.halo);
       const lineNorm = rgbNormCached(pal.line);
-      const dockScaleX = lerp(1.0, 0.25, dockMix);
-      const dockScaleY = lerp(1.0, 1.15, dockMix);
-      const dockOffsetX = dockMix * 36;
+      const dockScaleX = lerp(1.0, 0.50, dockMix);
+      const dockScaleY = lerp(1.0, 1.06, dockMix);
+      const dockOffsetX = dockMix * 28;
       const dustScale = isHalo ? 3.55 : breathe;
       const speedTrail = Math.hypot(flyVel.x, flyVel.y);
 
@@ -3683,14 +3849,17 @@
       alien: 'peek_cursor', fireworks: 'trophy', rainbow: 'smile', snow: 'sphere', rain: 'coffee',
       dragon: 'leesin_r', yasuo_r: 'yasuo_q', ahri_e: 'love', teemo_r: 'lol_ping',
       jinx_r: 'lol_penta', darius_r: 'zed_r', thresh_q: 'zed_r', ezreal_r: 'lux_r', lol_baron: 'lol',
+      defeat: 'lol_defeat', loss: 'lol_defeat', comfort: 'lol_defeat',
     };
     const next = FORMATIONS[data.shape] ? data.shape : alias[data.shape] || 'sphere';
     if (next === 'overthink' && currentShape !== 'overthink') playSfx('overthink');
     if (next !== currentShape) {
-      morphSwirl = next === 'sphere' ? 0.55 : 1.0;
+      shapeChangedAt = performance.now();
+      const gentleNext = next === 'thinking' || next === 'overthink';
+      morphSwirl = next === 'sphere' ? 0.55 : gentleNext ? 0.42 : 1.0;
     }
     currentShape = next;
-    if (data.burst) scatterBurst = 0.95;
+    if (data.burst && next !== 'overthink') scatterBurst = next === 'thinking' ? 0.45 : 0.95;
     clearTimeout(revertTimer);
     if (data.durationMs && data.durationMs > 0 && next !== 'moon' && next !== 'sleepy') {
       revertTimer = setTimeout(() => {
@@ -3771,6 +3940,36 @@
       if (!orbPaused) {
         wakeEco();
         requestAnimationFrame(tick);
+      }
+    });
+  }
+
+  if (window.pateeez.onOrbFission) {
+    window.pateeez.onOrbFission((data) => {
+      if (!data || !data.kind) return;
+      wakeEco();
+      if (orbPaused) {
+        orbPaused = false;
+        requestAnimationFrame(tick);
+      }
+      const dur = Math.max(200, Number(data.durationMs) || 680);
+      const ang = Number(data.angle) || 0;
+      fissionState = {
+        kind: String(data.kind),
+        angle: ang,
+        cos: Math.cos(ang),
+        sin: Math.sin(ang),
+        colorRgb: data.colorRgb || null,
+        startAt: performance.now(),
+        dur,
+      };
+      if (data.sfx) playSfx(data.sfx);
+      if (data.kind === 'split_child') {
+        scatterBurst = 0.42;
+        morphSwirl = 0.92;
+      } else if (data.kind === 'merge_host') {
+        scatterBurst = 0.38;
+        morphSwirl = 0.65;
       }
     });
   }

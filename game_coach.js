@@ -313,6 +313,8 @@ function detectOutcomeFromOcr(ocrText) {
     /\bMATCH DEFEAT\b/,
     /\bYOU LOSE\b/,
     /\bTHUA CUOC\b/,
+    /\bTHUA TRAN\b/,
+    /\bTHUA\b/,
     /\bBETTER LUCK NEXT TIME\b/,
     /\bGAME OVER\b/,
     /\bYOU DIED\b/,

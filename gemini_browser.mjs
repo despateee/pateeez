@@ -301,6 +301,10 @@ const GEMINI_INSPECT_EXPR = `(() => {
   const isExistingConv = /\\/app\\/[^/?#]+/i.test(url);
   const labelIsTask = /nhiệm vụ|\\btask\\b/i.test(modeLabel);
   const detectedModel = baseDetected ? ((taskSelected || labelIsTask) ? baseDetected + '_task' : baseDetected) : '';
+  const hasGenImage = Boolean(
+    lastRespEl &&
+    lastRespEl.querySelector('generated-image, single-image, img[src*="googleusercontent.com/gg"], img[src*="lh3.googleusercontent.com"]')
+  );
   return {
     url,
     isGemini: /gemini\\.google\\.com/i.test(url),
@@ -315,6 +319,7 @@ const GEMINI_INSPECT_EXPR = `(() => {
     detectedModel,
     hasModePills,
     isExistingConv,
+    hasGenImage,
     responseCount,
     lastText,
   };
@@ -393,12 +398,14 @@ export class GeminiBrowser {
     this.port = port;
     this.proc = null;
     this.hwnd = null;
+    this._mainPageObj = null;
     this.visible = false;
     this.busy = false;
     this._busySince = 0;
     this._ambientBusy = false;
     this._ambientBusySince = 0;
     this._mainPageId = null;
+    this._mainPageObj = null;
     this._ambientPageId = null;
     this._ambientModel = "";
     this._ambientTurns = 0;
@@ -639,7 +646,11 @@ export class GeminiBrowser {
 
   async ensureGeminiPage(opts = {}) {
     const ensureChatRoute = opts.ensureChatRoute !== false;
+    if (opts.fast && this._mainPageObj?.webSocketDebuggerUrl && !this._ambientBusy) {
+      return this._mainPageObj;
+    }
     if (!(await this.cdpAlive())) {
+      this._mainPageObj = null;
       await this.launch({ visible: false });
     }
     await this.closeNonGeminiTabs().catch(() => {});
@@ -684,8 +695,10 @@ export class GeminiBrowser {
       page = pages.find((p) => /gemini\.google\.com|accounts\.google\.com/i.test(p.url || "")) || pages[0];
     }
     if (page?.id) {
+      const changedMain = this._mainPageId !== page.id;
       this._mainPageId = page.id;
-      if (!this._ambientBusy) {
+      this._mainPageObj = page;
+      if (changedMain && !this._ambientBusy) {
         await this.browserCall("Target.activateTarget", { targetId: page.id }).catch(() => {});
       }
     }
@@ -1844,6 +1857,7 @@ export class GeminiBrowser {
     }
     this.proc = null;
     this.hwnd = null;
+    this._mainPageObj = null;
     this.visible = false;
     return await this.status();
   }
@@ -2073,190 +2087,248 @@ export class GeminiBrowser {
     const silent = Boolean(typeof opts === "object" && opts.silent);
     const pageOverride = typeof opts === "object" && opts.pageOverride ? opts.pageOverride : null;
     try {
-      const page = pageOverride || (await this.ensureGeminiPage());
-      // Đợi ngầm tối đa ~8s để trang Gemini render xong ô nhập trước khi kết luận cần đăng nhập (KHÔNG bật Chrome sớm!)
+      let page = pageOverride || (await this.ensureGeminiPage({ fast: true }));
       let lastEvalErr = "";
+      let cachedFastFailed = false;
       const inspectSafe = async () => {
         try {
           lastEvalErr = "";
           return await this.evalOnPage(page, GEMINI_INSPECT_EXPR);
         } catch (err) {
           lastEvalErr = err?.message || String(err);
+          if (!pageOverride && page === this._mainPageObj) {
+            this._mainPageObj = null;
+            cachedFastFailed = true;
+          }
           return null;
         }
       };
-      let before = await inspectSafe();
-      if (!before?.ready && !before?.isLogin) {
-        for (let w = 0; w < 18; w += 1) {
-          if (!isAmbient && this._stopRequested) return { ok: true, stopped: true, reply: "", url: page.url || "" };
-          await sleep(420);
-          before = await inspectSafe();
-          if (before?.ready || before?.isLogin) break;
+
+      // Fast Single-WebSocket Path: open ONE persistent socket for inspect + attach + insert + send + streaming poll!
+      const runSingleSocketTurn = async () => {
+        return await this.withSocket(page.webSocketDebuggerUrl, async (send) => {
+          await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+          await send("Page.setWebLifecycleState", { state: "active" }).catch(() => {});
+          const inspectFast = async () => {
+            const r = await send("Runtime.evaluate", {
+              expression: GEMINI_INSPECT_EXPR,
+              returnByValue: true,
+              awaitPromise: true,
+            });
+            if (r.exceptionDetails) {
+              lastEvalErr = r.exceptionDetails.text || "eval_err";
+              return null;
+            }
+            return r.result ? r.result.value : null;
+          };
+
+          let before = await inspectFast().catch((err) => { lastEvalErr = err?.message || String(err); return null; });
+          if (!before?.ready && !before?.isLogin) {
+            for (let w = 0; w < 18; w += 1) {
+              if (!isAmbient && this._stopRequested) return { ok: true, stopped: true, reply: "", url: page.url || "" };
+              await sleep(360);
+              before = await inspectFast().catch(() => null);
+              if (before?.ready || before?.isLogin) break;
+            }
+          }
+          if (before?.isLogin) {
+            if (!silent) await this.setWindowVisible(true).catch(() => {});
+            return {
+              ok: false,
+              needLogin: true,
+              error: "Chưa đăng nhập Google trên Chrome. Tôi đã hiện cửa sổ Chrome — hãy đăng nhập 1 lần rồi bấm Hide Chrome.",
+              url: before?.url || page.url || "",
+            };
+          }
+          if (!before?.ready) {
+            return {
+              ok: false,
+              error: lastEvalErr
+                ? `Lỗi đọc trang Gemini Web (${lastEvalErr}). Hãy thử gửi lại.`
+                : "Trang Gemini Web chưa sẵn sàng ô nhập chat. Hãy kiểm tra mạng hoặc đăng nhập lại trong Cài đặt.",
+              url: before?.url || page.url || "",
+            };
+          }
+          if (before?.generating) {
+            return { __needStopBeforeSend: true };
+          }
+
+          const prevCount = before.responseCount || 0;
+          const prevText = before.lastText || "";
+
+          if (attachments.length) {
+            onStatus(`Đang tải ${attachments.length} tệp đính kèm lên Gemini Web...`);
+            await send("DOM.enable").catch(() => {});
+
+            const isAllImages = attachments.every((fp) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(fp));
+            const selectors = isAllImages
+              ? ['input[type="file"][accept*="image" i]', 'input[type="file"][multiple]', 'input[type="file"]']
+              : ['input[type="file"][accept*=".pdf" i]', 'input[type="file"][multiple]', 'input[type="file"]'];
+
+            let fileNodeId = 0;
+            try {
+              const evFile = await send("Runtime.evaluate", {
+                expression: `(() => {
+                  const sels = ${JSON.stringify(selectors)};
+                  for (const s of sels) { const el = document.querySelector(s); if (el) return el; }
+                  return null;
+                })()`,
+                returnByValue: false,
+              }).catch(() => null);
+              const objId = evFile?.result?.objectId;
+              if (objId) {
+                await send("DOM.getDocument", { depth: 0 }).catch(() => null);
+                const reqNode = await send("DOM.requestNode", { objectId: objId }).catch(() => null);
+                if (reqNode?.nodeId) fileNodeId = reqNode.nodeId;
+              }
+            } catch {}
+            if (!fileNodeId) {
+              const doc = await send("DOM.getDocument", { depth: -1, pierce: true }).catch(() => null);
+              if (doc?.root?.nodeId) {
+                for (const sel of selectors) {
+                  const q = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: sel }).catch(() => null);
+                  if (q?.nodeId) { fileNodeId = q.nodeId; break; }
+                }
+              }
+            }
+            if (!fileNodeId) {
+              throw new Error("Không tìm thấy input tải tệp trên Gemini Web.");
+            }
+            await send("DOM.setFileInputFiles", {
+              nodeId: fileNodeId,
+              files: attachments,
+            });
+          }
+
+          const normCmp = (s) => String(s || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+          let alreadyMirrored = false;
+          if (text && (before.inputLen || 0) > 0) {
+            const checkBox = await send("Runtime.evaluate", {
+              returnByValue: true,
+              expression: `(() => {
+                const sels = ['[contenteditable="true"][role="textbox"]', 'rich-textarea .ql-editor[contenteditable="true"]', 'div.ql-editor[contenteditable="true"]', 'rich-textarea [contenteditable="true"]'];
+                const el = sels.map((s) => document.querySelector(s)).find((e) => e && e.getBoundingClientRect().width > 0);
+                return el ? (el.innerText || "") : "";
+              })()`,
+            }).catch(() => null);
+            const boxNorm = normCmp(checkBox?.result?.value || "");
+            const wantNorm = normCmp(text);
+            if (boxNorm && wantNorm && boxNorm === wantNorm) {
+              alreadyMirrored = true;
+            }
+          }
+
+          if (!alreadyMirrored) {
+            const focused = await send("Runtime.evaluate", {
+              expression: GEMINI_FOCUS_EXPR,
+              returnByValue: true,
+            });
+            if (!focused?.result?.value) {
+              throw new Error("Không tìm thấy ô nhập chat của Gemini Web.");
+            }
+            if ((before.inputLen || 0) > 0) {
+              await send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, modifiers: 2 });
+              await send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, modifiers: 2 });
+              await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
+              await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
+            }
+            if (text) {
+              await send("Input.insertText", { text });
+            }
+          }
+
+          // Wait for attachment upload + Send button enabled scoped strictly to the composer/uploader area (55ms cadence)
+          if (attachments.length) {
+            for (let w = 0; w < 70; w += 1) {
+              const uploadState = await send("Runtime.evaluate", {
+                expression: `(() => {
+                  const scope = document.querySelector('input-container, .input-area-container, .input-area, fieldset, form') || document;
+                  const spinners = scope.querySelectorAll('[role="progressbar"], mat-progress-spinner, .upload-progress, [aria-label*="Uploading" i], [aria-label*="Đang tải tệp" i]');
+                  const busySpin = Array.from(spinners).some((el) => {
+                    const r = el.getBoundingClientRect();
+                    const s = getComputedStyle(el);
+                    return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+                  });
+                  const previews = document.querySelectorAll('uploader-file-preview, [data-test-id*="image-preview"], button[aria-label*="Xoá" i], button[aria-label*="Xóa" i], button[aria-label*="Remove" i]').length;
+                  const sendBtns = document.querySelectorAll('button[data-test-id="send-button"], button[data-testid="send-button"], button.send-button, button[aria-label*="Gửi tin nhắn" i], button[aria-label*="Send message" i], button[aria-label*="Send" i], button[aria-label*="Gửi" i]');
+                  const sendReady = Array.from(sendBtns).some((b) => {
+                    const r = b.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0 && !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+                  });
+                  return { busySpin, previews, sendReady };
+                })()`,
+                returnByValue: true,
+              }).catch(() => null);
+              const st = uploadState?.result?.value || {};
+              if (!st.busySpin && st.sendReady && (Number(st.previews || 0) > 0 || w >= 6)) break;
+              await sleep(55);
+            }
+          }
+
+          this._lastMirroredText = "";
+          await sleep(attachments.length ? 25 : 15);
+          const clicked = await send("Runtime.evaluate", {
+            expression: GEMINI_CLICK_SEND_EXPR,
+            returnByValue: true,
+          });
+          if (!clicked?.result?.value) {
+            await send("Input.dispatchKeyEvent", {
+              type: "keyDown",
+              key: "Enter",
+              code: "Enter",
+              windowsVirtualKeyCode: 13,
+              nativeVirtualKeyCode: 13,
+            });
+            await send("Input.dispatchKeyEvent", {
+              type: "keyUp",
+              key: "Enter",
+              code: "Enter",
+              windowsVirtualKeyCode: 13,
+              nativeVirtualKeyCode: 13,
+            });
+          }
+
+          return { __sent: true, prevCount, prevText };
+        }, 12000);
+      };
+
+      let sendMeta = null;
+      try {
+        sendMeta = await runSingleSocketTurn();
+      } catch (wsErr) {
+        if (!pageOverride && page === this._mainPageObj) {
+          this._mainPageObj = null;
+          page = await this.ensureGeminiPage({ fast: false });
+          sendMeta = await runSingleSocketTurn();
+        } else {
+          throw wsErr;
         }
       }
-      if (before?.isLogin) {
-        if (!silent) await this.setWindowVisible(true).catch(() => {});
-        return {
-          ok: false,
-          needLogin: true,
-          error: "Chưa đăng nhập Google trên Chrome. Tôi đã hiện cửa sổ Chrome — hãy đăng nhập 1 lần rồi bấm Hide Chrome.",
-          url: before?.url || page.url || "",
-        };
-      }
-      if (!before?.ready) {
-        return {
-          ok: false,
-          error: lastEvalErr
-            ? `Lỗi đọc trang Gemini Web (${lastEvalErr}). Hãy thử gửi lại.`
-            : "Trang Gemini Web chưa sẵn sàng ô nhập chat. Hãy kiểm tra mạng hoặc đăng nhập lại trong Cài đặt.",
-          url: before?.url || page.url || "",
-        };
-      }
 
-      // If previous tab was stuck generating from an old broken turn, stop ONLY this page or refresh cleanly!
-      if (before?.generating) {
+      if (sendMeta?.__needStopBeforeSend) {
         await this.stop(page).catch(() => {});
         if (!isAmbient) this._stopRequested = false;
-        await sleep(500);
-        before = await inspectSafe();
-        if (before?.generating) {
+        await sleep(450);
+        let afterStop = await inspectSafe();
+        if (afterStop?.generating) {
           await this.withSocket(page.webSocketDebuggerUrl, async (send) => {
             await send("Page.navigate", { url: GEMINI_URL });
           }).catch(() => {});
           for (let w = 0; w < 18; w += 1) {
-            await sleep(400);
-            before = await inspectSafe();
-            if (before?.ready && !before?.generating) break;
+            await sleep(360);
+            afterStop = await inspectSafe();
+            if (afterStop?.ready && !afterStop?.generating) break;
           }
         }
+        sendMeta = await runSingleSocketTurn();
       }
 
-      const prevCount = before.responseCount || 0;
-      const prevText = before.lastText || "";
+      if (!sendMeta?.__sent) {
+        return sendMeta || { ok: false, error: "Gemini Web chưa sẵn sàng, vui lòng thử lại." };
+      }
 
-      await this.withSocket(page.webSocketDebuggerUrl, async (send) => {
-        await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
-        if (attachments.length) {
-          onStatus(`Đang tải ${attachments.length} tệp đính kèm lên Gemini Web...`);
-          await send("DOM.enable").catch(() => {});
-          const prevPreviewRes = await send("Runtime.evaluate", {
-            expression: `document.querySelectorAll('button[aria-label*="Xoá" i], button[aria-label*="Xóa" i], button[aria-label*="Remove" i]').length`,
-            returnByValue: true,
-          }).catch(() => null);
-          const prevPreviewCount = Number(prevPreviewRes?.result?.value || 0);
-
-          const isAllImages = attachments.every((fp) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(fp));
-          const findFileNode = async (docDepth, pierce) => {
-            const doc = await send("DOM.getDocument", { depth: docDepth, pierce }).catch(() => null);
-            if (!doc?.root?.nodeId) return 0;
-            // Gemini Web has separate file inputs (docs-only vs image/*,video/*) — pick the matching input!
-            const selectors = isAllImages
-              ? ['input[type="file"][accept*="image" i]', 'input[type="file"][multiple]', 'input[type="file"]']
-              : ['input[type="file"][accept*=".pdf" i]', 'input[type="file"][multiple]', 'input[type="file"]'];
-            for (const sel of selectors) {
-              const q = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: sel }).catch(() => null);
-              if (q?.nodeId) return q.nodeId;
-            }
-            return 0;
-          };
-
-          let fileNodeId = await findFileNode(1, false);
-          if (!fileNodeId) {
-            fileNodeId = await findFileNode(-1, true);
-          }
-          if (!fileNodeId) {
-            throw new Error("Không tìm thấy input tải tệp trên Gemini Web.");
-          }
-          await send("DOM.setFileInputFiles", {
-            nodeId: fileNodeId,
-            files: attachments,
-          });
-          await sleep(320);
-          for (let w = 0; w < 22; w += 1) {
-            const uploadState = await send("Runtime.evaluate", {
-              expression: `(() => {
-                const spinners = document.querySelectorAll('[role="progressbar"], mat-progress-spinner, .upload-progress, [aria-label*="Uploading" i], [aria-label*="Loading" i], [aria-label*="Đang tải" i]');
-                const busySpin = Array.from(spinners).some((el) => {
-                  const r = el.getBoundingClientRect();
-                  const s = getComputedStyle(el);
-                  return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
-                });
-                const previews = document.querySelectorAll('uploader-file-preview, [data-test-id*="image-preview"], button[aria-label*="Xoá" i], button[aria-label*="Xóa" i], button[aria-label*="Remove" i]').length;
-                return { busySpin, previews };
-              })()`,
-              returnByValue: true,
-            }).catch(() => null);
-            const st = uploadState?.result?.value || {};
-            const hasNewPreview = Number(st.previews || 0) > prevPreviewCount;
-            if (!st.busySpin && (hasNewPreview || w >= 4)) break;
-            await sleep(260);
-          }
-          await sleep(180);
-        }
-
-        // Kiểm tra toàn vẹn nội dung trong ô nhập trước khi gửi để tuyệt đối KHÔNG bao giờ gửi nhầm/lặp chữ
-        const normCmp = (s) => String(s || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
-        let alreadyMirrored = false;
-        if (text) {
-          const checkBox = await send("Runtime.evaluate", {
-            returnByValue: true,
-            expression: `(() => {
-              const sels = ['[contenteditable="true"][role="textbox"]', 'rich-textarea .ql-editor[contenteditable="true"]', 'div.ql-editor[contenteditable="true"]', 'rich-textarea [contenteditable="true"]'];
-              const el = sels.map((s) => document.querySelector(s)).find((e) => e && e.getBoundingClientRect().width > 0);
-              return el ? (el.innerText || "") : "";
-            })()`,
-          }).catch(() => null);
-          const boxNorm = normCmp(checkBox?.result?.value || "");
-          const wantNorm = normCmp(text);
-          if (boxNorm && wantNorm && boxNorm === wantNorm) {
-            alreadyMirrored = true;
-          }
-        }
-
-        if (!alreadyMirrored) {
-          const focused = await send("Runtime.evaluate", {
-            expression: GEMINI_FOCUS_EXPR,
-            returnByValue: true,
-          });
-          if (!focused?.result?.value) {
-            throw new Error("Không tìm thấy ô nhập chat của Gemini Web.");
-          }
-          await send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, modifiers: 2 });
-          await send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, modifiers: 2 });
-          await sleep(25);
-          await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
-          await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
-          await sleep(35);
-
-          if (text) {
-            await send("Input.insertText", { text });
-          }
-        }
-
-        this._lastMirroredText = "";
-        await sleep(attachments.length ? 260 : 120);
-        const clicked = await send("Runtime.evaluate", {
-          expression: GEMINI_CLICK_SEND_EXPR,
-          returnByValue: true,
-        });
-        if (!clicked?.result?.value) {
-          await send("Input.dispatchKeyEvent", {
-            type: "keyDown",
-            key: "Enter",
-            code: "Enter",
-            windowsVirtualKeyCode: 13,
-            nativeVirtualKeyCode: 13,
-          });
-          await send("Input.dispatchKeyEvent", {
-            type: "keyUp",
-            key: "Enter",
-            code: "Enter",
-            windowsVirtualKeyCode: 13,
-            nativeVirtualKeyCode: 13,
-          });
-        }
-      });
-
+      const prevCount = sendMeta.prevCount || 0;
+      const prevText = sendMeta.prevText || "";
       const sentAt = Date.now();
       let deadline = sentAt + timeoutMs;
       const maxHardDeadline = sentAt + timeoutMs + 75000;
@@ -2268,14 +2340,16 @@ export class GeminiBrowser {
       let permissionTicks = 0;
       let emptyIdleTicks = 0;
       let errorTicks = 0;
-      let retriedUnsent = false;
+      let retrySendCount = 0;
+      let lastRetrySendAt = sentAt;
 
-      // Giữ 1 kết nối WebSocket CDP duy nhất + Focus Emulation bật liên tục để Chrome ẩn KHÔNG BAO GIỜ throttle stream!
+      // Giữ 1 kết nối WebSocket CDP duy nhất + Focus Emulation + WebLifecycle Active để Chrome ẩn KHÔNG BAO GIỜ throttle stream!
       while (Date.now() < deadline) {
         let loopReturn = null;
         try {
           loopReturn = await this.withSocket(page.webSocketDebuggerUrl, async (send) => {
             await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+            await send("Page.setWebLifecycleState", { state: "active" }).catch(() => {});
             const inspectFast = async () => {
               const r = await send("Runtime.evaluate", {
                 expression: GEMINI_INSPECT_EXPR,
@@ -2290,7 +2364,7 @@ export class GeminiBrowser {
               if (!isAmbient && this._stopRequested) {
                 return { ok: true, stopped: true, reply: latestReply || "", url: page.url || "" };
               }
-              await sleep(260);
+              await sleep(65);
               if (!isAmbient && this._stopRequested) {
                 return { ok: true, stopped: true, reply: latestReply || "", url: page.url || "" };
               }
@@ -2315,7 +2389,7 @@ export class GeminiBrowser {
                 permissionTicks += 1;
                 emptyIdleTicks = 0;
                 // Chỉ bật Chrome khi thật sự có nút "Luôn cho phép / Allow" tồn tại liên tục >2s (tránh nháy Chrome vô cớ)
-                if (!promptedPermission && permissionTicks >= 4) {
+                if (!promptedPermission && permissionTicks >= 12) {
                   promptedPermission = true;
                   if (!wasVisibleBefore) {
                     autoPoppedChrome = true;
@@ -2353,10 +2427,11 @@ export class GeminiBrowser {
                 errorTicks = 0;
               }
 
-              // Early-stall recovery: >12s chưa thấy phản hồi & chữ còn kẹt trong ô nhập -> thử bấm Gửi lại 1 lần
+              // Early-stall recovery: retry Send after 1.8s if text is still sitting in composer (up to 3x) instead of hanging 12s!
               const elapsedSinceSend = Date.now() - sentAt;
-              if (!sawActivity && !promptedPermission && !retriedUnsent && elapsedSinceSend > 12000 && (cur.inputLen || 0) >= 2) {
-                retriedUnsent = true;
+              if (!sawActivity && !promptedPermission && retrySendCount < 3 && Date.now() - lastRetrySendAt > 1800 && (cur.inputLen || 0) >= 2) {
+                retrySendCount += 1;
+                lastRetrySendAt = Date.now();
                 await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
                 const c2 = await send("Runtime.evaluate", { expression: GEMINI_CLICK_SEND_EXPR, returnByValue: true }).catch(() => null);
                 if (!c2?.result?.value) {
@@ -2384,7 +2459,14 @@ export class GeminiBrowser {
               };
 
               const usableText = cur.lastText && !isTransientStatus(cur.lastText) ? cur.lastText : "";
-              const neededStable = toolActive ? 4 : 2;
+              const neededStable = toolActive ? 3 : 1;
+              const finalizeReply = async () => {
+                if (expectImage || cur.hasGenImage) {
+                  const extracted = await this.appendExtractedImages(send, latestReply, { expectImage });
+                  return { ok: true, reply: extracted.text, images: extracted.images, url: cur.url };
+                }
+                return { ok: true, reply: latestReply, images: [], url: cur.url };
+              };
               if (changed) {
                 emptyIdleTicks = 0;
                 if (expectImage && !usableText) {
@@ -2399,8 +2481,7 @@ export class GeminiBrowser {
                 } else if (usableText && usableText === latestReply && !cur.generating) {
                   stableTicks += 1;
                   if (stableTicks >= neededStable) {
-                    const extracted = await this.appendExtractedImages(send, latestReply, { expectImage });
-                    return { ok: true, reply: extracted.text, images: extracted.images, url: cur.url };
+                    return await finalizeReply();
                   }
                 } else if (usableText && usableText !== latestReply) {
                   latestReply = usableText;
@@ -2413,18 +2494,17 @@ export class GeminiBrowser {
                 emptyIdleTicks = 0;
                 stableTicks += 1;
                 if (stableTicks >= neededStable) {
-                  const extracted = await this.appendExtractedImages(send, latestReply, { expectImage });
-                  return { ok: true, reply: extracted.text, images: extracted.images, url: cur.url };
+                  return await finalizeReply();
                 }
               } else if (sawActivity && !cur.generating && !latestReply && !toolActive && !cur.permissionPrompt) {
-                if (expectImage && emptyIdleTicks >= 6 && emptyIdleTicks % 5 === 0) {
+                if (expectImage && emptyIdleTicks >= 16 && emptyIdleTicks % 12 === 0) {
                   const imgs = await this.extractGeneratedImages(send, { expectImage: false });
                   if (imgs.length) {
                     return { ok: true, reply: "", images: imgs, url: cur.url };
                   }
                 }
                 emptyIdleTicks += 1;
-                if (emptyIdleTicks >= 75) {
+                if (emptyIdleTicks >= 200) {
                   return {
                     ok: false,
                     error: "Gemini Web phản hồi chậm hoặc đang bận. Bạn thử bấm gửi lại nhé.",

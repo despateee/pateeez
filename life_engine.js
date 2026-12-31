@@ -15,10 +15,10 @@ const CURATED_SHAPE_IDS = [
   'scanning', 'blackhole', 'spark', 'idea',
   'compass', 'music', 'coffee', 'sun',
   'moon', 'yawn', 'sleepy', 'hand', 'alert',
-  // 11 Gaming & League of Legends
+  // 12 Gaming & League of Legends
   'gaming', 'trophy', 'lol', 'yasuo_q',
   'yasuo_w', 'leesin_r', 'zed_r', 'lux_r',
-  'lol_mastery', 'lol_ping', 'lol_penta',
+  'lol_mastery', 'lol_ping', 'lol_defeat', 'lol_penta',
   // 4 AI Provider Brand Logos
   'logo_gemini', 'logo_claude', 'logo_openai', 'logo_ollama',
 ];
@@ -483,16 +483,16 @@ class LifeEngine {
     if (kind === 'calc') {
       return this.playSequence(
         [
-          { shape: 'calculating', ms: 7200, burst: true, stage: 'busy' },
-          { shape: 'overthink', hold: true, burst: true, stage: 'busy', holdPriority: 5 },
+          { shape: 'calculating', ms: 16000, burst: false, stage: 'busy' },
+          { shape: 'overthink', hold: true, burst: false, stage: 'busy', holdPriority: 5 },
         ],
         { priority: 5, tag: 'ai_calc' }
       );
     }
     return this.playSequence(
       [
-        { shape: 'thinking', ms: 6500, burst: true, stage: 'busy' },
-        { shape: 'overthink', hold: true, burst: true, stage: 'busy', holdPriority: 5 },
+        { shape: 'thinking', ms: 15000, burst: false, stage: 'busy' },
+        { shape: 'overthink', hold: true, burst: false, stage: 'busy', holdPriority: 5 },
       ],
       { priority: 5, tag: 'ai_chat' }
     );
@@ -589,12 +589,13 @@ class LifeEngine {
       const fed = isLol && (lolStats?.deaths || 0) >= 6;
       const steps = fed
         ? [
-            { shape: 'lol_ping', ms: 2800, burst: true, stage: 'playful' },
-            { shape: 'cry', ms: 3000, stage: 'awake' },
+            { shape: 'lol_ping', ms: 2200, burst: true, stage: 'playful' },
+            { shape: 'lol_defeat', ms: 4600, burst: true, stage: 'awake' },
             { shape: 'love', ms: 3400, stage: 'playful' },
           ]
         : [
-            { shape: 'cry', ms: 3200, burst: true, stage: 'awake' },
+            { shape: 'lol_defeat', ms: 4800, burst: true, stage: 'awake' },
+            { shape: 'cry', ms: 2400, stage: 'awake' },
             { shape: 'love', ms: 3400, stage: 'playful' },
           ];
       return this.playSequence(steps, { priority: 5, tag: 'match_loss' });

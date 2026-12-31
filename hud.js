@@ -165,7 +165,10 @@
   const btnAutoMood = document.getElementById('btn-auto-mood');
   const inpCustomColor = document.getElementById('inp-custom-color');
   const btnSfxToggle = document.getElementById('btn-sfx-toggle');
+  const btnProactiveTtsToggle = document.getElementById('btn-proactive-tts-toggle');
   const btnTtsToggle = document.getElementById('btn-tts-toggle');
+  const selTtsVoice = document.getElementById('sel-tts-voice');
+  const btnTtsTest = document.getElementById('btn-tts-test');
   const btnZenToggle = document.getElementById('btn-zen-toggle');
   const btnGameToggle = document.getElementById('btn-game-toggle');
   const btnEdgeDockToggle = document.getElementById('btn-edgedock-toggle');
@@ -237,6 +240,9 @@
   let currentLang = 'vi';
   let visionOn = false;
   let activePane = 'none';
+  let settingsView = 'control'; // 'control' (Apple-minimal Control Center) | 'advanced' (Full tabs)
+  let currentMcpSnapshot = { servers: [], enabledCount: 0, runningCount: 0, totalCachedTools: 0, agyAvailable: false, agyAgents: [] };
+  let autoSaveBotTimer = null;
   const busyBots = new Set(); // Per-bot concurrent lock: chatting with Bot A never blocks Bot B!
   let activeShape = 'sphere';
   let selectedPersona = 'bua';
@@ -311,6 +317,10 @@
     document.documentElement.style.setProperty('--glass-a', (clamped / 100).toFixed(2));
     if (rngOpacity) rngOpacity.value = String(clamped);
     if (valOpacity) valOpacity.textContent = `${clamped}%`;
+    const ccRngOp = document.getElementById('cc-rng-opacity');
+    const ccValOp = document.getElementById('cc-val-opacity');
+    if (ccRngOp) ccRngOp.value = String(clamped);
+    if (ccValOp) ccValOp.textContent = `${clamped}%`;
   }
   if (window.pateeez.onHudSurface) {
     window.pateeez.onHudSurface((d) => {
@@ -459,6 +469,8 @@
       else winMode = hasCtx ? 'bar_ctx' : 'bar';
     } else if (activePane === 'models') {
       winMode = hasCtx ? 'model_ctx' : 'model';
+    } else if (activePane === 'settings' && settingsView === 'control') {
+      winMode = 'control';
     } else {
       winMode = 'expand';
     }
@@ -580,6 +592,9 @@
     } else if (it.action === 'review_match') {
       cmdInput.value = '';
       if (window.pateeez.reviewMatch) await window.pateeez.reviewMatch({});
+    } else if (it.action === 'demo_fission') {
+      cmdInput.value = '';
+      if (window.pateeez.squadDemoAction) await window.pateeez.squadDemoAction('fission');
     } else if (it.action === 'new_chat') {
       cmdInput.value = '';
       const data = await window.pateeez.newSession();
@@ -782,13 +797,15 @@
     window.pateeez.pinLogin(pane === 'onboard');
 
     if (pane === 'settings') {
+      setSettingsView('control', false);
       refreshHealth();
       refreshMemoryVaultUI();
+      refreshMcpUI(false);
       refreshSquadUI().then(() => {
-        // Auto-open the currently active bot in the right Inspector pane (zero empty space!)
         const activeId = currentSquad?.activeBotId && currentSquad.activeBotId !== 'all' ? currentSquad.activeBotId : 'pateeez-prime';
         const target = (currentSquad?.companions || []).find((b) => b.id === activeId) || (currentSquad?.companions || [])[0];
         if (target && !editingBotId) openSquadEditor(target, false);
+        renderControlCenter();
       });
     }
     if (pane === 'models') loadAccountModels(false);
@@ -796,20 +813,34 @@
     if (pane === 'none' || pane === 'chat') setTimeout(() => cmdInput.focus(), 50);
   }
 
-  // Unified 3-Tab Settings Switcher (Chung & Đội ngũ · Nhắc nhở · Hệ thống & Vật lý)
-  document.querySelectorAll('.set-tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const target = btn.dataset.stab || 'personal';
-      document.querySelectorAll('.set-tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      ['personal', 'schedule', 'visual'].forEach((k) => {
-        const el = document.getElementById(`stab-${k}`);
-        if (el) el.classList.toggle('hidden', k !== target);
-      });
-      if (target === 'personal') {
-        refreshMemoryVaultUI();
-        refreshSquadUI();
-      }
+  function setSettingsView(nextView = 'control', resizeNow = true, advTab = null) {
+    settingsView = nextView === 'advanced' ? 'advanced' : 'control';
+    const ccEl = document.getElementById('settings-control-view');
+    const advEl = document.getElementById('settings-advanced-view');
+    if (ccEl) ccEl.classList.toggle('hidden', settingsView !== 'control');
+    if (advEl) advEl.classList.toggle('hidden', settingsView !== 'advanced');
+    if (advTab) activateSettingsTab(advTab);
+    if (resizeNow && activePane === 'settings') syncHudWindowHeight();
+    if (settingsView === 'control') renderControlCenter();
+  }
+
+  function activateSettingsTab(target) {
+    document.querySelectorAll('.set-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.stab === target));
+    ['personal', 'mcp', 'schedule', 'visual'].forEach((k) => {
+      const el = document.getElementById(`stab-${k}`);
+      if (el) el.classList.toggle('hidden', k !== target);
     });
+    if (target === 'personal') {
+      refreshMemoryVaultUI();
+      refreshSquadUI();
+    } else if (target === 'mcp') {
+      refreshMcpUI(false);
+    }
+  }
+
+  // Unified 4-Tab Advanced Settings Switcher (Đội ngũ & Hồ sơ · Antigravity MCP · Nhắc nhở · Vật lý & Hệ thống)
+  document.querySelectorAll('.set-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => activateSettingsTab(btn.dataset.stab || 'personal'));
   });
 
   // =========================================================================
@@ -1463,6 +1494,7 @@
       currentSquad = snap;
       renderSquadBar();
       renderSquadRoster();
+      renderControlCenter();
       applyIdentityUI();
       refreshHealth();
     });
@@ -1483,6 +1515,7 @@
   // HANDS-FREE VOICE INPUT ENGINE (Live MM:SS Clock + Send/Cancel Buttons!)
   // =========================================================================
   let isRecordingVoice = false;
+  let isPttHold = false;
   let micStream = null;
   let micAudioCtx = null;
   let micProcessor = null;
@@ -1503,13 +1536,26 @@
       offset += c.length;
     }
 
-    const targetRate = 16000;
+    // Trim leading/trailing silence (keep ~90ms margin) & downsample to 10kHz mono so voice WAV is ~40% smaller & uploads/ingests much faster!
+    const margin = Math.floor(inputRate * 0.09);
+    let startIdx = 0;
+    let endIdx = merged.length;
+    const ampThresh = 0.011;
+    for (let i = 0; i < merged.length; i += 64) {
+      if (Math.abs(merged[i]) > ampThresh) { startIdx = Math.max(0, i - margin); break; }
+    }
+    for (let i = merged.length - 1; i >= startIdx; i -= 64) {
+      if (Math.abs(merged[i]) > ampThresh) { endIdx = Math.min(merged.length, i + margin); break; }
+    }
+    const trimmed = endIdx - startIdx > inputRate * 0.18 ? merged.subarray(startIdx, endIdx) : merged;
+
+    const targetRate = 10000;
     const ratio = inputRate / targetRate;
-    const outLen = Math.max(1, Math.floor(merged.length / ratio));
+    const outLen = Math.max(1, Math.floor(trimmed.length / ratio));
     const pcm16 = new Int16Array(outLen);
     for (let i = 0; i < outLen; i++) {
-      const idx = Math.min(merged.length - 1, Math.floor(i * ratio));
-      const s = Math.max(-1, Math.min(1, merged[idx]));
+      const idx = Math.min(trimmed.length - 1, Math.floor(i * ratio));
+      const s = Math.max(-1, Math.min(1, trimmed[idx]));
       pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
     }
 
@@ -1543,9 +1589,10 @@
     return btoa(binary);
   }
 
-  async function startVoiceRecording() {
+  async function startVoiceRecording({ ptt = false } = {}) {
     const targetId = currentSquad?.activeBotId || 'pateeez-prime';
     if (isRecordingVoice || busyBots.has(targetId)) return;
+    isPttHold = Boolean(ptt);
     try {
       micStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -1564,6 +1611,7 @@
       btnMic.classList.add('recording');
       cmdInput.classList.add('hidden');
       voiceRecPill.classList.remove('hidden');
+      if (voiceHint) voiceHint.textContent = isPttHold ? tr('voiceHolding') : tr('voiceListening');
       voiceClock.textContent = '00:00';
       clearInterval(voiceClockTimer);
       voiceClockTimer = setInterval(() => {
@@ -1585,16 +1633,19 @@
         window.pateeez.sendVoiceAudioLevel(normLevel);
 
         const now = performance.now();
-        if (rms > 0.018) {
+        if (rms > 0.008) {
           speechDetected = true;
           silenceSince = 0;
-        } else if (speechDetected) {
-          if (!silenceSince) silenceSince = now;
-          else if (now - silenceSince > 1800 && now - recordStartedAt > 1100) {
-            stopAndSubmitVoice(true);
+        } else if (!isPttHold) {
+          // Only silence-stop in hands-free/click mode; NEVER cut off while holding push-to-talk!
+          if (speechDetected) {
+            if (!silenceSince) silenceSince = now;
+            else if (now - silenceSince > 1150 && now - recordStartedAt > 850) {
+              stopAndSubmitVoice(true);
+            }
+          } else if (now - recordStartedAt > 10000) {
+            stopAndSubmitVoice(false);
           }
-        } else if (now - recordStartedAt > 10000) {
-          stopAndSubmitVoice(false);
         }
       };
 
@@ -1602,6 +1653,7 @@
       micProcessor.connect(micAudioCtx.destination);
     } catch (_) {
       isRecordingVoice = false;
+      isPttHold = false;
       btnMic.classList.remove('recording');
       voiceRecPill.classList.add('hidden');
       cmdInput.classList.remove('hidden');
@@ -1610,9 +1662,11 @@
     }
   }
 
-  async function stopAndSubmitVoice(shouldSend = true) {
+  async function stopAndSubmitVoice(shouldSend = true, { forceSend = false } = {}) {
     if (!isRecordingVoice) return;
+    const heldMs = performance.now() - recordStartedAt;
     isRecordingVoice = false;
+    isPttHold = false;
     clearInterval(voiceClockTimer);
     btnMic.classList.remove('recording');
     voiceRecPill.classList.add('hidden');
@@ -1622,6 +1676,7 @@
 
     const chunks = micChunks.slice();
     const rate = micSampleRate;
+    const hadSpeech = speechDetected;
     micChunks = [];
 
     try { if (micProcessor) micProcessor.disconnect(); } catch (_) {}
@@ -1631,7 +1686,8 @@
     micStream = null;
     micAudioCtx = null;
 
-    if (!shouldSend || !chunks.length || !speechDetected) return;
+    if (!shouldSend || !chunks.length) return;
+    if (!hadSpeech && !(forceSend && heldMs >= 200)) return;
 
     const wavBase64 = encodeMonoWav16k(chunks, rate);
     const saved = await window.pateeez.saveTempMedia({ ext: 'wav', base64: wavBase64, prefix: 'voice' });
@@ -1665,8 +1721,8 @@
         text:
           typedExtra ||
           (isEn()
-            ? 'Listen to my attached voice recording and directly answer or execute my request (no need to mention that you heard an audio file).'
-            : 'Hãy nghe đoạn ghi âm giọng nói đính kèm của mình và thực hiện hoặc trả lời thẳng yêu cầu trong đó (không cần nhắc lại là bạn vừa nghe file âm thanh).'),
+            ? 'Reply concisely to this voice clip.'
+            : 'Trả lời ngắn gọn đoạn ghi âm này.'),
         displayLabel: typedExtra ? `🎙️ ${typedExtra}` : (isEn() ? '🎙️ [Voice]' : '🎙️ [Giọng nói]'),
         attachments: [wavPath],
         voiceInput: true,
@@ -1680,21 +1736,35 @@
       busyBots.delete(targetId);
       syncSendBusyUI();
     }
-    finalizeBotChatTurn(useBubbleMode, res);
+    finalizeBotChatTurn(useBubbleMode, res, { forceSpeak: true });
     refreshHealth();
   }
 
   btnMic.addEventListener('click', () => {
-    if (isRecordingVoice) stopAndSubmitVoice(true);
-    else startVoiceRecording();
+    if (isRecordingVoice) stopAndSubmitVoice(true, { forceSend: true });
+    else startVoiceRecording({ ptt: false });
   });
-  if (btnVoiceSend) btnVoiceSend.addEventListener('click', () => stopAndSubmitVoice(true));
+  if (btnVoiceSend) btnVoiceSend.addEventListener('click', () => stopAndSubmitVoice(true, { forceSend: true }));
   if (btnVoiceCancel) btnVoiceCancel.addEventListener('click', () => stopAndSubmitVoice(false));
 
   if (window.pateeez.onHudToggleVoice) {
     window.pateeez.onHudToggleVoice(() => {
-      if (isRecordingVoice) stopAndSubmitVoice(true);
-      else startVoiceRecording();
+      if (isRecordingVoice) stopAndSubmitVoice(true, { forceSend: true });
+      else startVoiceRecording({ ptt: false });
+    });
+  }
+  if (window.pateeez.onHudVoicePtt) {
+    window.pateeez.onHudVoicePtt((data) => {
+      const act = data?.action || '';
+      if (act === 'start') {
+        if (isRecordingVoice) stopAndSubmitVoice(true, { forceSend: true });
+        else startVoiceRecording({ ptt: Boolean(data?.ptt) });
+      } else if (act === 'stop') {
+        if (isRecordingVoice) stopAndSubmitVoice(data?.shouldSend !== false, { forceSend: true });
+      } else if (act === 'release-tap') {
+        isPttHold = false;
+        if (isRecordingVoice && voiceHint) voiceHint.textContent = tr('voiceListening');
+      }
     });
   }
 
@@ -2060,8 +2130,45 @@
     });
   });
 
+  let cachedTtsVoices = [];
+  async function loadTtsVoicesSelect() {
+    if (!selTtsVoice) return;
+    if (!cachedTtsVoices.length && window.pateeez.ttsVoices) {
+      const r = await window.pateeez.ttsVoices().catch(() => null);
+      if (r?.ok && Array.isArray(r.voices)) cachedTtsVoices = r.voices;
+    }
+    const list = cachedTtsVoices.length
+      ? cachedTtsVoices
+      : [
+          { id: 'gtts_vi', label: 'Tiếng Việt · Nữ chuẩn (Siêu nhanh)', labelEn: 'Vietnamese Female (Ultra-Fast)' },
+          { id: 'vivienne_multi', label: 'Vivienne · Nữ Neural (Ấm áp)', labelEn: 'Vivienne (Neural Warm Female)' },
+          { id: 'florian_multi', label: 'Florian · Nam Neural (Trầm ấm)', labelEn: 'Florian (Neural Warm Male)' },
+        ];
+    const curVal = currentConfig.ttsVoice || 'gtts_vi';
+    selTtsVoice.innerHTML = '';
+    for (const v of list) {
+      const opt = document.createElement('option');
+      opt.value = v.id;
+      opt.textContent = isEn() ? (v.labelEn || v.label) : v.label;
+      selTtsVoice.appendChild(opt);
+    }
+    selTtsVoice.value = list.some((v) => v.id === curVal) ? curVal : list[0].id;
+    const ccVoice = document.getElementById('cc-tts-voice');
+    if (ccVoice) {
+      ccVoice.innerHTML = '';
+      for (const v of list) {
+        const opt = document.createElement('option');
+        opt.value = v.id;
+        opt.textContent = isEn() ? (v.labelEn || v.label) : v.label;
+        ccVoice.appendChild(opt);
+      }
+      ccVoice.value = selTtsVoice.value;
+    }
+  }
+
   function syncSmartToggles() {
     const sfxOn = currentConfig.sfxEnabled !== false;
+    const proTtsOn = Boolean(currentConfig.proactiveSpeak);
     const ttsOn = Boolean(currentConfig.autoSpeak);
     const zenOn = currentConfig.zenFullscreen !== false;
     const gameOn = currentConfig.gameCoachEnabled !== false;
@@ -2070,6 +2177,7 @@
     const onTxt = tr('on');
     const offTxt = tr('off');
     if (btnSfxToggle) { btnSfxToggle.classList.toggle('on', sfxOn); btnSfxToggle.textContent = sfxOn ? onTxt : offTxt; }
+    if (btnProactiveTtsToggle) { btnProactiveTtsToggle.classList.toggle('on', proTtsOn); btnProactiveTtsToggle.textContent = proTtsOn ? onTxt : offTxt; }
     if (btnTtsToggle) { btnTtsToggle.classList.toggle('on', ttsOn); btnTtsToggle.textContent = ttsOn ? onTxt : offTxt; }
     if (btnZenToggle) { btnZenToggle.classList.toggle('on', zenOn); btnZenToggle.textContent = zenOn ? onTxt : offTxt; }
     if (btnGameToggle) { btnGameToggle.classList.toggle('on', gameOn); btnGameToggle.textContent = gameOn ? onTxt : offTxt; }
@@ -2081,8 +2189,441 @@
     if (btnAutoLaunch) { btnAutoLaunch.classList.toggle('on', launchOn); btnAutoLaunch.textContent = launchOn ? onTxt : offTxt; }
     const autoOn = currentConfig.autoMood !== false;
     if (btnAutoMood) { btnAutoMood.classList.toggle('on', autoOn); btnAutoMood.textContent = autoOn ? tr('autoMoodOn') : tr('autoMoodOff'); }
+    loadTtsVoicesSelect();
     renderBrainVisionSummary();
+    renderControlCenter();
   }
+
+  // =========================================================================
+  // ULTRA-MINIMAL CONTROL CENTER + ANTIGRAVITY MCP HUB + FISSION MODE CONTROLS
+  // =========================================================================
+  function renderControlCenter() {
+    const onTxt = tr('on');
+    const offTxt = tr('off');
+
+    // 1. Squad Mode (Fission vs Parallel) + Bot Quick Pills
+    const dMode = currentSquad?.displayMode === 'parallel' ? 'parallel' : 'fission';
+    const bFis = document.getElementById('btn-cc-mode-fission');
+    const bPar = document.getElementById('btn-cc-mode-parallel');
+    if (bFis) bFis.classList.toggle('active', dMode === 'fission');
+    if (bPar) bPar.classList.toggle('active', dMode === 'parallel');
+    const bAdvFis = document.getElementById('btn-adv-fission-mode');
+    if (bAdvFis) {
+      bAdvFis.classList.toggle('on', dMode === 'fission');
+      bAdvFis.textContent = dMode === 'fission' ? onTxt : offTxt;
+    }
+    const bFisBanter = document.getElementById('btn-fission-banter');
+    if (bFisBanter) {
+      const fbOn = currentConfig.fissionAmbientBanter !== false;
+      bFisBanter.classList.toggle('on', fbOn);
+      bFisBanter.textContent = fbOn ? onTxt : offTxt;
+    }
+
+    const ccPills = document.getElementById('cc-squad-pills');
+    if (ccPills && currentSquad?.companions) {
+      ccPills.innerHTML = '';
+      for (const bot of currentSquad.companions) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = `cc-pill${bot.enabled ? ' on' : ''}`;
+        pill.innerHTML =
+          `<span class="sq-dot" style="--sq-col:${escapeHtml(bot.accentHex || '#7dd3fc')};opacity:${bot.enabled ? 1 : 0.38}"></span>` +
+          `<span>${escapeHtml(bot.name)}</span>` +
+          `<span class="cc-pill-edit" title="${isEn() ? 'Edit bot' : 'Chỉnh bot'}">⚙</span>`;
+        pill.addEventListener('click', async (ev) => {
+          if (ev.target && ev.target.classList.contains('cc-pill-edit')) {
+            setSettingsView('advanced', true, 'personal');
+            openSquadEditor(bot, false);
+            return;
+          }
+          if (bot.isPrimary) {
+            setSettingsView('advanced', true, 'personal');
+            openSquadEditor(bot, false);
+            return;
+          }
+          const r = await window.pateeez.toggleSquadBot(bot.id, !bot.enabled);
+          if (r?.squad) {
+            currentSquad = r.squad;
+            renderSquadBar();
+            renderSquadRoster();
+            renderControlCenter();
+            applyIdentityUI();
+          }
+        });
+        ccPills.appendChild(pill);
+      }
+      const addPill = document.createElement('button');
+      addPill.type = 'button';
+      addPill.className = 'cc-pill';
+      addPill.textContent = isEn() ? '+ Add Bot' : '+ Thêm';
+      addPill.addEventListener('click', () => {
+        setSettingsView('advanced', true, 'personal');
+        openSquadEditor(null, true);
+      });
+      ccPills.appendChild(addPill);
+    }
+
+    // 2. Voice & Focus Mode & Sliders & Footer
+    const ttsOn = Boolean(currentConfig.autoSpeak);
+    const bCcTts = document.getElementById('btn-cc-tts-toggle');
+    if (bCcTts) {
+      bCcTts.classList.toggle('on', ttsOn);
+      bCcTts.textContent = isEn() ? (ttsOn ? 'Speak: ON' : 'Speak: OFF') : (ttsOn ? 'Đọc: BẬT' : 'Đọc: TẮT');
+    }
+    const focusOn =
+      (currentSquad ? currentSquad.avoidWorkArea !== false : true) &&
+      currentConfig.gameCoachEnabled !== false &&
+      currentConfig.zenFullscreen !== false;
+    const bCcFocus = document.getElementById('btn-cc-focus');
+    const stFocus = document.getElementById('cc-focus-state');
+    if (bCcFocus) bCcFocus.classList.toggle('active', focusOn);
+    if (stFocus) stFocus.textContent = focusOn ? onTxt : offTxt;
+
+    const ccRngInt = document.getElementById('cc-rng-interval');
+    const ccValInt = document.getElementById('cc-val-interval');
+    if (ccRngInt) ccRngInt.value = String(secToSlider(currentProfile.talkIntervalSec || 300));
+    if (ccValInt) ccValInt.textContent = formatInterval(currentProfile.talkIntervalSec || 300);
+
+    const bCcAuto = document.getElementById('btn-cc-autolaunch');
+    const launchOn = currentConfig.autoLaunch !== false;
+    if (bCcAuto) {
+      bCcAuto.classList.toggle('accent', launchOn);
+      bCcAuto.textContent = `Win: ${launchOn ? onTxt : offTxt}`;
+    }
+
+    renderMcpUI();
+  }
+
+  function renderMcpUI() {
+    const onTxt = tr('on');
+    const offTxt = tr('off');
+    const mcpOn = currentConfig.mcpEnabled !== false;
+    const autoOn = currentConfig.mcpAutoRoute !== false;
+    const snap = currentMcpSnapshot || { servers: [], enabledCount: 0, totalCachedTools: 0, agyAvailable: false, agyAgents: [] };
+    const badgeTxt = !mcpOn
+      ? (isEn() ? 'Disabled' : 'Đang tắt')
+      : snap.totalCachedTools > 0
+      ? `${snap.enabledCount} MCP · ${snap.totalCachedTools} tools`
+      : `${snap.enabledCount} MCP ${isEn() ? 'ready' : 'sẵn sàng'}`;
+
+    for (const id of ['cc-mcp-badge', 'adv-mcp-badge']) {
+      const el = document.getElementById(id);
+      if (el) {
+        el.textContent = badgeTxt;
+        el.className = `conn-badge ${mcpOn && snap.enabledCount > 0 ? 'ok' : 'warn'}`;
+      }
+    }
+    for (const id of ['btn-cc-mcp-toggle', 'btn-adv-mcp-toggle']) {
+      const el = document.getElementById(id);
+      if (el) {
+        el.classList.toggle('on', mcpOn);
+        el.textContent = mcpOn ? onTxt : offTxt;
+      }
+    }
+    const bAuto = document.getElementById('btn-mcp-autoroute');
+    if (bAuto) {
+      bAuto.classList.toggle('on', autoOn);
+      bAuto.textContent = autoOn ? onTxt : offTxt;
+    }
+
+    // Control Center compact clickable server pills
+    const ccList = document.getElementById('cc-mcp-pills');
+    if (ccList) {
+      ccList.innerHTML = '';
+      if (!snap.servers.length) {
+        ccList.innerHTML = `<span class="tiny-sub">${isEn() ? 'No Antigravity MCP servers found — add one in Advanced.' : 'Chưa thấy MCP trong Antigravity — thêm ở Nâng cao.'}</span>`;
+      } else {
+        for (const s of snap.servers) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `cc-pill${mcpOn && s.enabled ? ' on' : ''}`;
+          const tHint = s.toolCount > 0 ? ` (${s.toolCount})` : '';
+          b.innerHTML = `<span class="${mcpOn && s.enabled ? 'cc-dot-ok' : 'cc-dot-off'}"></span><span>${escapeHtml(s.name)}${tHint}</span>`;
+          b.title = `${s.name} — ${s.command} ${(s.args || []).join(' ')}`;
+          b.addEventListener('click', async () => {
+            if (!window.pateeez.mcpToggleServer) return;
+            const r = await window.pateeez.mcpToggleServer(s.name, !s.enabled);
+            if (r?.snapshot) {
+              currentMcpSnapshot = r.snapshot;
+              renderMcpUI();
+            }
+          });
+          ccList.appendChild(b);
+        }
+      }
+    }
+
+    // Advanced Tab detailed MCP list
+    const advList = document.getElementById('adv-mcp-server-list');
+    if (advList) {
+      advList.innerHTML = '';
+      for (const s of snap.servers) {
+        const row = document.createElement('div');
+        row.className = 'mcp-row';
+        const statusMeta = s.lastError
+          ? `⚠ ${s.lastError.slice(0, 60)}`
+          : s.toolCount > 0
+          ? `${s.toolCount} tools · ${s.toolsPreview.slice(0, 4).join(', ')}`
+          : `${s.source === 'antigravity' ? 'Antigravity' : 'Custom'} · ${s.command}`;
+        row.innerHTML = `
+          <div class="mcp-row-left">
+            <span class="${s.enabled ? 'cc-dot-ok' : 'cc-dot-off'}"></span>
+            <div class="mcp-row-info">
+              <div class="mcp-row-name">${escapeHtml(s.name)} ${s.running ? '<span class="sq-live-tag">LIVE</span>' : ''}</div>
+              <div class="mcp-row-meta">${escapeHtml(statusMeta)}</div>
+            </div>
+          </div>
+          <div class="squad-row-actions"></div>
+        `;
+        const acts = row.querySelector('.squad-row-actions');
+        const tog = document.createElement('button');
+        tog.type = 'button';
+        tog.className = `switch-btn${s.enabled ? ' on' : ''}`;
+        tog.textContent = s.enabled ? onTxt : offTxt;
+        tog.addEventListener('click', async () => {
+          const r = await window.pateeez.mcpToggleServer(s.name, !s.enabled);
+          if (r?.snapshot) { currentMcpSnapshot = r.snapshot; renderMcpUI(); }
+        });
+        acts.appendChild(tog);
+        if (s.source === 'custom') {
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'note-del';
+          del.textContent = '×';
+          del.addEventListener('click', async () => {
+            const r = await window.pateeez.mcpRemoveServer(s.name);
+            if (r?.snapshot) { currentMcpSnapshot = r.snapshot; renderMcpUI(); }
+          });
+          acts.appendChild(del);
+        }
+        advList.appendChild(row);
+      }
+    }
+
+    const agyBadge = document.getElementById('adv-agy-badge');
+    const agySub = document.getElementById('adv-agy-sub');
+    if (agyBadge) {
+      agyBadge.textContent = snap.agyAvailable
+        ? `${(snap.agyAgents || []).length || 'CLI'} agents`
+        : (isEn() ? 'Not installed' : 'Chưa cài agy');
+      agyBadge.className = `conn-badge ${snap.agyAvailable ? 'ok' : 'warn'}`;
+    }
+    if (agySub && snap.agyAgents?.length) {
+      agySub.textContent = isEn()
+        ? `Ready agents: ${snap.agyAgents.slice(0, 7).join(', ')}. Use /agy <task> anytime.`
+        : `Agents phát hiện: ${snap.agyAgents.slice(0, 7).join(', ')}. Gõ /agy <việc lớn> để giao việc ngay.`;
+    }
+  }
+
+  async function refreshMcpUI(forceScan = false) {
+    if (!window.pateeez.mcpGetStatus) return;
+    const snap = forceScan && window.pateeez.mcpRefresh
+      ? await window.pateeez.mcpRefresh(true).catch(() => null)
+      : await window.pateeez.mcpGetStatus().catch(() => null);
+    if (snap) {
+      currentMcpSnapshot = snap;
+      renderMcpUI();
+    }
+  }
+
+  // Wire Control Center & MCP Hub interactive listeners once
+  const btnOpenAdv = document.getElementById('btn-open-advanced');
+  const btnBackCc = document.getElementById('btn-back-control');
+  if (btnOpenAdv) btnOpenAdv.addEventListener('click', () => setSettingsView('advanced', true));
+  if (btnBackCc) btnBackCc.addEventListener('click', () => setSettingsView('control', true));
+
+  const setSquadDisplayMode = async (mode) => {
+    if (!window.pateeez.setSquadOptions) return;
+    currentSquad = await window.pateeez.setSquadOptions({ displayMode: mode });
+    renderSquadRoster();
+    renderControlCenter();
+  };
+  const bCcModeFis = document.getElementById('btn-cc-mode-fission');
+  const bCcModePar = document.getElementById('btn-cc-mode-parallel');
+  if (bCcModeFis) bCcModeFis.addEventListener('click', () => setSquadDisplayMode('fission'));
+  if (bCcModePar) bCcModePar.addEventListener('click', () => setSquadDisplayMode('parallel'));
+  const bAdvFisMode = document.getElementById('btn-adv-fission-mode');
+  if (bAdvFisMode) {
+    bAdvFisMode.addEventListener('click', () => {
+      const next = currentSquad?.displayMode === 'parallel' ? 'fission' : 'parallel';
+      setSquadDisplayMode(next);
+    });
+  }
+  const bFisBanter = document.getElementById('btn-fission-banter');
+  if (bFisBanter) {
+    bFisBanter.addEventListener('click', async () => {
+      currentConfig.fissionAmbientBanter = currentConfig.fissionAmbientBanter === false;
+      renderControlCenter();
+      await window.pateeez.saveConfig({ fissionAmbientBanter: currentConfig.fissionAmbientBanter });
+    });
+  }
+  const bCcFisDemo = document.getElementById('btn-cc-fission-demo');
+  if (bCcFisDemo) bCcFisDemo.addEventListener('click', () => window.pateeez.squadDemoAction('fission'));
+  const bDemoFis = document.getElementById('btn-sq-demo-fission');
+  if (bDemoFis) bDemoFis.addEventListener('click', () => window.pateeez.squadDemoAction('fission'));
+  const bDemoFus = document.getElementById('btn-sq-demo-fusion');
+  if (bDemoFus) bDemoFus.addEventListener('click', () => window.pateeez.squadDemoAction('fusion'));
+
+  const toggleMcpMaster = async () => {
+    currentConfig.mcpEnabled = currentConfig.mcpEnabled === false;
+    renderMcpUI();
+    await window.pateeez.saveConfig({ mcpEnabled: currentConfig.mcpEnabled });
+  };
+  for (const id of ['btn-cc-mcp-toggle', 'btn-adv-mcp-toggle']) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', toggleMcpMaster);
+  }
+  for (const id of ['btn-cc-mcp-refresh', 'btn-adv-mcp-refresh']) {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('click', async () => {
+        const orig = el.textContent;
+        el.textContent = '⏳';
+        await refreshMcpUI(true);
+        el.textContent = orig;
+      });
+    }
+  }
+  const bMcpAuto = document.getElementById('btn-mcp-autoroute');
+  if (bMcpAuto) {
+    bMcpAuto.addEventListener('click', async () => {
+      currentConfig.mcpAutoRoute = currentConfig.mcpAutoRoute === false;
+      renderMcpUI();
+      await window.pateeez.saveConfig({ mcpAutoRoute: currentConfig.mcpAutoRoute });
+    });
+  }
+  const bAgyLogin = document.getElementById('btn-agy-login');
+  if (bAgyLogin) bAgyLogin.addEventListener('click', () => window.pateeez.mcpOpenAgyLogin && window.pateeez.mcpOpenAgyLogin());
+  const bMcpTry = document.getElementById('btn-mcp-try-slash');
+  if (bMcpTry) {
+    bMcpTry.addEventListener('click', () => {
+      setPane('none');
+      cmdInput.value = '/mcp ';
+      cmdInput.focus();
+    });
+  }
+  const bMcpAdd = document.getElementById('btn-mcp-add');
+  if (bMcpAdd) {
+    bMcpAdd.addEventListener('click', async () => {
+      const name = (document.getElementById('inp-mcp-name')?.value || '').trim();
+      const command = (document.getElementById('inp-mcp-cmd')?.value || '').trim();
+      const args = (document.getElementById('inp-mcp-args')?.value || '').trim();
+      if (!name || !command || !window.pateeez.mcpAddServer) return;
+      const r = await window.pateeez.mcpAddServer({ name, command, args });
+      if (r?.snapshot) {
+        currentMcpSnapshot = r.snapshot;
+        document.getElementById('inp-mcp-name').value = '';
+        document.getElementById('inp-mcp-cmd').value = '';
+        document.getElementById('inp-mcp-args').value = '';
+        renderMcpUI();
+      }
+    });
+  }
+
+  // Control Center mirrored voice, focus, sliders, startup & quit
+  const ccVoiceSel = document.getElementById('cc-tts-voice');
+  if (ccVoiceSel) {
+    ccVoiceSel.addEventListener('change', async () => {
+      stopHudSpeech();
+      currentConfig.ttsVoice = ccVoiceSel.value || 'gtts_vi';
+      if (selTtsVoice) selTtsVoice.value = currentConfig.ttsVoice;
+      await window.pateeez.saveConfig({ ttsVoice: currentConfig.ttsVoice });
+    });
+  }
+  const bCcVoiceTest = document.getElementById('btn-cc-tts-test');
+  if (bCcVoiceTest) {
+    bCcVoiceTest.addEventListener('click', () => {
+      if (btnTtsTest) btnTtsTest.click();
+    });
+  }
+  const bCcTts = document.getElementById('btn-cc-tts-toggle');
+  if (bCcTts) {
+    bCcTts.addEventListener('click', async () => {
+      currentConfig.autoSpeak = !Boolean(currentConfig.autoSpeak);
+      syncSmartToggles();
+      await window.pateeez.saveConfig({ autoSpeak: currentConfig.autoSpeak });
+    });
+  }
+  const bCcFocus = document.getElementById('btn-cc-focus');
+  if (bCcFocus) {
+    bCcFocus.addEventListener('click', async () => {
+      const next = !(
+        (currentSquad ? currentSquad.avoidWorkArea !== false : true) &&
+        currentConfig.gameCoachEnabled !== false &&
+        currentConfig.zenFullscreen !== false
+      );
+      currentConfig.gameCoachEnabled = next;
+      currentConfig.zenFullscreen = next;
+      currentConfig.edgeDockEnabled = next;
+      await window.pateeez.saveConfig({ gameCoachEnabled: next, zenFullscreen: next, edgeDockEnabled: next });
+      if (window.pateeez.setSquadOptions) {
+        currentSquad = await window.pateeez.setSquadOptions({ avoidWorkArea: next });
+      }
+      syncSmartToggles();
+      renderSquadRoster();
+    });
+  }
+  const bCcSnooze = document.getElementById('btn-cc-snooze');
+  if (bCcSnooze) {
+    bCcSnooze.addEventListener('click', () => {
+      window.pateeez.snooze(60);
+      const st = document.getElementById('cc-snooze-state');
+      if (st) {
+        st.textContent = isEn() ? 'Muted 1h' : 'Đã im 1h';
+        setTimeout(() => { st.textContent = isEn() ? 'Ready' : 'Sẵn sàng'; }, 3000);
+      }
+    });
+  }
+  const ccRngOp = document.getElementById('cc-rng-opacity');
+  if (ccRngOp) {
+    ccRngOp.addEventListener('input', () => applyGlassOpacity(ccRngOp.value));
+    ccRngOp.addEventListener('change', async () => {
+      currentConfig.glassOpacity = Number(ccRngOp.value) || 78;
+      await window.pateeez.saveConfig({ glassOpacity: currentConfig.glassOpacity });
+    });
+  }
+  const ccRngInt = document.getElementById('cc-rng-interval');
+  if (ccRngInt) {
+    ccRngInt.addEventListener('input', () => {
+      const s = sliderToSec(ccRngInt.value);
+      if (rngInterval) rngInterval.value = ccRngInt.value;
+      if (valInterval) valInterval.textContent = formatInterval(s);
+      const lbl = document.getElementById('cc-val-interval');
+      if (lbl) lbl.textContent = formatInterval(s);
+    });
+    ccRngInt.addEventListener('change', async () => {
+      const s = sliderToSec(ccRngInt.value);
+      currentProfile.talkIntervalSec = s;
+      await window.pateeez.saveProfile({ talkIntervalSec: s });
+    });
+  }
+  const bCcAuto = document.getElementById('btn-cc-autolaunch');
+  if (bCcAuto) {
+    bCcAuto.addEventListener('click', async () => {
+      currentConfig.autoLaunch = currentConfig.autoLaunch === false;
+      syncSmartToggles();
+      await window.pateeez.setAutoLaunch(currentConfig.autoLaunch);
+    });
+  }
+  const bCcQuit = document.getElementById('btn-cc-quit');
+  if (bCcQuit) bCcQuit.addEventListener('click', () => window.pateeez.quit());
+
+  // Seamless Auto-Save inside Bot Inspector when editing an existing bot (Apple HIG — zero forgotten saves!)
+  function scheduleBotAutoSave() {
+    if (!editingBotId || !btnSqEdSave) return;
+    clearTimeout(autoSaveBotTimer);
+    autoSaveBotTimer = setTimeout(() => {
+      if (editingBotId && (sqEdName?.value || '').trim()) {
+        btnSqEdSave.click();
+      }
+    }, 520);
+  }
+  [sqEdName, sqEdBrain, sqEdSelf, sqEdAddr, sqEdPersona, sqEdNote, sqEdPalette, sqEdSkin, sqEdTalk, sqEdScale, sqEdSvInterval, sqEdSvModel].forEach((el) => {
+    if (el) el.addEventListener('change', scheduleBotAutoSave);
+  });
+  document.querySelectorAll('.sq-form-opt, .sq-zone-btn, .sq-sz-preset').forEach((el) => {
+    el.addEventListener('click', scheduleBotAutoSave);
+  });
 
   // --- Custom Natural Reminders UI Handlers ---
   function syncRemModeInputs() {
@@ -2190,11 +2731,34 @@
       await window.pateeez.saveConfig({ sfxEnabled: currentConfig.sfxEnabled });
     });
   }
+  if (btnProactiveTtsToggle) {
+    btnProactiveTtsToggle.addEventListener('click', async () => {
+      currentConfig.proactiveSpeak = !Boolean(currentConfig.proactiveSpeak);
+      syncSmartToggles();
+      await window.pateeez.saveConfig({ proactiveSpeak: currentConfig.proactiveSpeak });
+    });
+  }
   if (btnTtsToggle) {
     btnTtsToggle.addEventListener('click', async () => {
       currentConfig.autoSpeak = !Boolean(currentConfig.autoSpeak);
       syncSmartToggles();
       await window.pateeez.saveConfig({ autoSpeak: currentConfig.autoSpeak });
+    });
+  }
+  if (selTtsVoice) {
+    selTtsVoice.addEventListener('change', async () => {
+      stopHudSpeech();
+      currentConfig.ttsVoice = selTtsVoice.value || 'gtts_vi';
+      await window.pateeez.saveConfig({ ttsVoice: currentConfig.ttsVoice });
+    });
+  }
+  if (btnTtsTest) {
+    btnTtsTest.addEventListener('click', () => {
+      const bot = (currentProfile.botName || 'PATEEEZ').trim() || 'PATEEEZ';
+      const sample = isEn()
+        ? `Hey there! I'm ${bot} testing my voice right now.`
+        : `Chào bro! Tui là ${bot}, giọng tiếng Việt này nghe mượt không nè?`;
+      speakInHud(sample, btnTtsTest);
     });
   }
   if (btnZenToggle) {
@@ -2535,40 +3099,119 @@
     return html || `<p>${escapeHtml(md)}</p>`;
   }
 
-  function speakInHud(raw, btn) {
-    if (!window.speechSynthesis) return;
-    const listenLbl = isEn() ? '🔊 Speak' : '🔊 Nghe';
-    const stopLbl = isEn() ? '⏹ Stop' : '⏹ Dừng';
-    if (window.speechSynthesis.speaking) {
-      window.speechSynthesis.cancel();
-      window.pateeez.notifySpeaking(false);
-      if (btn) btn.textContent = listenLbl;
-      return;
+  let hudAudio = null;
+  let hudTtsToken = 0;
+  let hudActiveSpeakBtn = null;
+
+  function stopHudSpeech() {
+    hudTtsToken += 1;
+    if (hudAudio) {
+      try { hudAudio.pause(); hudAudio.src = ''; } catch (_) {}
+      hudAudio = null;
     }
-    const plain = stripMdPlain(raw).replace(/https?:\/\/\S+/g, '').slice(0, 800);
+    try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (_) {}
+    if (hudActiveSpeakBtn) {
+      hudActiveSpeakBtn.textContent = hudActiveSpeakBtn === btnTtsTest ? tr('btnTestVoice') : (isEn() ? '🔊 Speak' : '🔊 Nghe');
+      hudActiveSpeakBtn = null;
+    }
+    window.pateeez.notifySpeaking(false);
+  }
+
+  function splitHudTtsChunks(text) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 800);
+    if (!clean) return [];
+    const parts = clean.split(/(?<=[.!?\n;])\s+/).map((s) => s.trim()).filter(Boolean);
+    const out = [];
+    for (const p of parts) {
+      if (p.length <= 165) {
+        if (out.length && out[out.length - 1].length + p.length + 1 <= 155) out[out.length - 1] += ' ' + p;
+        else out.push(p);
+      } else {
+        const words = p.split(' ');
+        let cur = '';
+        for (const w of words) {
+          if ((cur + ' ' + w).trim().length > 160 && cur) { out.push(cur); cur = w; }
+          else cur = (cur + ' ' + w).trim();
+        }
+        if (cur) out.push(cur);
+      }
+    }
+    return out.slice(0, 6);
+  }
+
+  async function speakInHud(raw, btn) {
+    const stopLbl = isEn() ? '⏹ Stop' : '⏹ Dừng';
+    if (hudActiveSpeakBtn || hudAudio || (window.speechSynthesis && window.speechSynthesis.speaking)) {
+      const wasSameBtn = btn && hudActiveSpeakBtn === btn;
+      stopHudSpeech();
+      if (wasSameBtn) return;
+    }
+    const plain = stripMdPlain(raw).replace(/https?:\/\/\S+/g, '').trim();
     if (!plain) return;
-    const u = new SpeechSynthesisUtterance(plain);
+    const token = hudTtsToken;
     const hasViChars = /[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i.test(plain);
     const wantLang = hasViChars ? 'vi-VN' : (isEn() ? 'en-US' : 'vi-VN');
-    u.lang = wantLang;
-    u.rate = 1.05;
-    const baseCode = wantLang.split('-')[0].toLowerCase();
-    const voices = window.speechSynthesis.getVoices() || [];
-    const best =
-      voices.find((v) => v.lang.toLowerCase().startsWith(baseCode) && /natural|online|hoaimy|namminh|aria|jenny/i.test(v.name)) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith(baseCode));
-    if (best) u.voice = best;
-    u.onstart = () => {
-      if (btn) btn.textContent = stopLbl;
-      window.pateeez.notifySpeaking(true);
+
+    const fallbackWeb = () => {
+      if (!window.speechSynthesis || token !== hudTtsToken) { stopHudSpeech(); return; }
+      const u = new SpeechSynthesisUtterance(plain.slice(0, 800));
+      u.lang = wantLang;
+      u.rate = 1.05;
+      const baseCode = wantLang.split('-')[0].toLowerCase();
+      const voices = window.speechSynthesis.getVoices() || [];
+      const best = voices.find((v) => v.lang.toLowerCase().startsWith(baseCode));
+      if (best) u.voice = best;
+      u.onstart = () => {
+        if (token !== hudTtsToken) return;
+        hudActiveSpeakBtn = btn || null;
+        if (btn) btn.textContent = stopLbl;
+        window.pateeez.notifySpeaking(true);
+      };
+      u.onend = () => { if (token === hudTtsToken) stopHudSpeech(); };
+      u.onerror = () => { if (token === hudTtsToken) stopHudSpeech(); };
+      window.speechSynthesis.speak(u);
     };
-    const done = () => {
-      if (btn) btn.textContent = listenLbl;
-      window.pateeez.notifySpeaking(false);
-    };
-    u.onend = done;
-    u.onerror = done;
-    window.speechSynthesis.speak(u);
+
+    if (!window.pateeez.ttsSynthesize) {
+      fallbackWeb();
+      return;
+    }
+
+    const chunks = splitHudTtsChunks(plain);
+    if (!chunks.length) return;
+    hudActiveSpeakBtn = btn || null;
+    if (btn) btn.textContent = '⏳ ...';
+    window.pateeez.notifySpeaking(true);
+
+    const voiceId = (selTtsVoice && selTtsVoice.value) || currentConfig.ttsVoice || 'gtts_vi';
+    const fetchChunk = (c) =>
+      window.pateeez.ttsSynthesize({ text: c, voiceId, lang: wantLang }).catch(() => ({ ok: false }));
+
+    let nextPromise = fetchChunk(chunks[0]);
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (token !== hudTtsToken) return;
+      const curPromise = nextPromise;
+      nextPromise = i + 1 < chunks.length ? fetchChunk(chunks[i + 1]) : null;
+      const res = await curPromise;
+      if (token !== hudTtsToken) return;
+      if (!res?.ok || !res.dataUrl) {
+        if (i === 0) fallbackWeb();
+        else stopHudSpeech();
+        return;
+      }
+      if (btn && i === 0) btn.textContent = stopLbl;
+      await new Promise((resolve) => {
+        const audio = new Audio(res.dataUrl);
+        if (typeof res.playbackRate === 'number' && res.playbackRate > 0.5) {
+          audio.playbackRate = res.playbackRate;
+        }
+        hudAudio = audio;
+        audio.onended = resolve;
+        audio.onerror = resolve;
+        audio.play().catch(resolve);
+      });
+    }
+    if (token === hudTtsToken) stopHudSpeech();
   }
 
   function wireBotElementInteractions(wrap, rawMd, images = []) {
@@ -2676,7 +3319,7 @@
     return wrap;
   }
 
-  function finalizeBotChatTurn(useBubbleMode, res) {
+  function finalizeBotChatTurn(useBubbleMode, res, { forceSpeak = false } = {}) {
     if (useBubbleMode) {
       liveStreamMsgEl = null;
       return;
@@ -2692,7 +3335,7 @@
     } else {
       appendBotMessage(finalMd, imgs, true);
     }
-    if (currentConfig.autoSpeak && finalMd) {
+    if ((forceSpeak || currentConfig.autoSpeak) && finalMd) {
       speakInHud(finalMd, null);
     }
   }
@@ -3263,6 +3906,9 @@
       ...(data.profile || {}),
     };
     currentLang = I18N ? I18N.normalizeLang(currentProfile.lang) : 'vi';
+    if (currentLang === 'vi' && String(currentProfile.selfRef || '').toLowerCase() === 'i') {
+      currentProfile.selfRef = 'tui';
+    }
     activeShape = data.shape || 'sphere';
 
     obBotName.value = currentProfile.botName || 'PATEEEZ';

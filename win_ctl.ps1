@@ -311,6 +311,19 @@ public class PtzWinBridge {
     return mask;
   }
 
+  public static int AreAllKeysDown(string csvVks) {
+    if (string.IsNullOrWhiteSpace(csvVks)) return 0;
+    bool any = false;
+    foreach (var part in csvVks.Split(',')) {
+      int vk;
+      if (int.TryParse(part.Trim(), out vk) && vk > 0) {
+        any = true;
+        if ((GetAsyncKeyState(vk) & 0x8000) == 0) return 0;
+      }
+    }
+    return any ? 1 : 0;
+  }
+
   // Fast <2ms process scanner using Process.GetProcesses() (does not require elevation or MainModule)
   public static string MatchRunningProcs(string csvNames) {
     if (string.IsNullOrWhiteSpace(csvNames)) return "";
@@ -521,6 +534,10 @@ while ($true) {
       }
       "MOUSE_BTN" {
         Reply ("OK " + [PtzWinBridge]::MouseButtonsState())
+      }
+      "KEYS_DOWN" {
+        $csv = if ($f.Length -gt 1) { $f[1] } else { "" }
+        Reply ("OK " + [PtzWinBridge]::AreAllKeysDown($csv))
       }
       "LUMA" {
         $lx = [int]$f[1]; $ly = [int]$f[2]; $lw = [int]$f[3]; $lh = [int]$f[4]

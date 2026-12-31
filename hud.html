@@ -15,14 +15,14 @@
           <span class="panel-title" id="panel-title">PATEEEZ</span>
         </div>
         <div class="panel-hdr-actions">
-          <button class="lang-pill-btn" id="btn-lang-toggle" title="Switch Language: Tiếng Việt / English">VN</button>
-          <button class="hdr-btn hidden" id="btn-refresh-models" title="Refresh Models">
+          <button class="lang-pill-btn" id="btn-lang-toggle" title="Đổi ngôn ngữ: Tiếng Việt / English">VN</button>
+          <button class="hdr-btn hidden" id="btn-refresh-models" title="Làm mới Model">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           </button>
-          <button class="hdr-btn hidden" id="btn-new" title="New Chat">
+          <button class="hdr-btn hidden" id="btn-new" title="Đoạn chat mới">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
           </button>
-          <button class="hdr-btn" id="btn-collapse-panel" title="Collapse">
+          <button class="hdr-btn" id="btn-collapse-panel" title="Thu gọn">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
         </div>
@@ -109,13 +109,97 @@
         </div>
       </div>
 
-      <!-- SUB-VIEW 3: ULTRA-CLEAN 3-TAB ZERO-OVERLAP SETTINGS (Chung & Đội ngũ · Nhắc nhở · Hệ thống & Vật lý) -->
+      <!-- SUB-VIEW 3: ULTRA-MINIMAL CONTROL CENTER + SLIDE-OVER ADVANCED SETTINGS -->
       <div class="pane hidden" id="pane-settings">
-        <div class="set-tabs-bar">
-          <button class="set-tab-btn active" data-stab="personal" data-i18n="tabPersonal">Chung &amp; Đội ngũ</button>
-          <button class="set-tab-btn" data-stab="schedule" data-i18n="tabSchedule">Nhắc nhở</button>
-          <button class="set-tab-btn" data-stab="visual" data-i18n="tabVisual">Hệ thống &amp; Vật lý</button>
+        <!-- VIEW A (DEFAULT): APPLE-CLEAN COMPACT CONTROL CENTER -->
+        <div class="cc-view" id="settings-control-view">
+          <!-- 1. Squad Mode (Quantum Fission vs Parallel) + Bot Quick Strip -->
+          <div class="glass-card cc-card">
+            <div class="field-row">
+              <span class="field-label" id="cc-lbl-squad">✦ Biệt đội AI</span>
+              <div class="cc-seg" id="cc-squad-mode-seg">
+                <button type="button" class="cc-seg-btn active" id="btn-cc-mode-fission" data-dmode="fission">⚛️ Phân thân (1 cầu)</button>
+                <button type="button" class="cc-seg-btn" id="btn-cc-mode-parallel" data-dmode="parallel">✦ Song song</button>
+              </div>
+              <button type="button" class="mini-pill-btn accent" id="btn-cc-fission-demo" title="Thử hiệu ứng phân thân ngay">⚛️ Thử</button>
+            </div>
+            <div class="cc-pills-wrap" id="cc-squad-pills"></div>
+          </div>
+
+          <!-- 2. Super-Intelligence Antigravity MCP Hub -->
+          <div class="glass-card cc-card">
+            <div class="field-row">
+              <span class="field-label" id="cc-lbl-mcp">⚡ Siêu Trí Tuệ · Antigravity MCP</span>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <span class="conn-badge ok" id="cc-mcp-badge">...</span>
+                <button type="button" class="mini-pill-btn" id="btn-cc-mcp-refresh" title="Quét lại MCP từ Antigravity">↻</button>
+                <button type="button" class="switch-btn on" id="btn-cc-mcp-toggle">BẬT</button>
+              </div>
+            </div>
+            <div class="cc-pills-wrap" id="cc-mcp-pills"></div>
+          </div>
+
+          <!-- 3. Voice (9 VN Voices) & Focus Mode -->
+          <div class="glass-card cc-card">
+            <div class="cc-voice-row">
+              <select class="glass-input" id="cc-tts-voice" style="flex:1;"></select>
+              <button type="button" class="mini-pill-btn" id="btn-cc-tts-test" title="Nghe thử giọng">🔊</button>
+              <button type="button" class="switch-btn" id="btn-cc-tts-toggle" title="Tự đọc câu trả lời">Đọc: TẮT</button>
+            </div>
+            <div class="grid-2">
+              <button type="button" class="cc-tile-btn active" id="btn-cc-focus">
+                <span>🛡️ Tập trung (Né màn + Game)</span>
+                <span class="cc-tile-state" id="cc-focus-state">BẬT</span>
+              </button>
+              <button type="button" class="cc-tile-btn" id="btn-cc-snooze">
+                <span>🔇 Im lặng 1 giờ</span>
+                <span class="cc-tile-state" id="cc-snooze-state">Sẵn sàng</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 4. Dual Compact Sliders (HUD Glass Opacity + Talk Frequency) -->
+          <div class="glass-card cc-card">
+            <div class="grid-2" style="gap:10px;">
+              <div>
+                <div class="field-row">
+                  <span class="micro-lbl" id="cc-lbl-opacity">Độ mờ kính HUD</span>
+                  <span class="field-val" id="cc-val-opacity">78%</span>
+                </div>
+                <input type="range" id="cc-rng-opacity" min="15" max="95" step="1" value="78" />
+              </div>
+              <div>
+                <div class="field-row">
+                  <span class="micro-lbl" id="cc-lbl-interval">Tự trò chuyện</span>
+                  <span class="field-val" id="cc-val-interval">Mỗi 5 phút</span>
+                </div>
+                <input type="range" id="cc-rng-interval" min="0" max="100" step="1" value="62" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. Clean Footer: Open Advanced Drawer + Startup + Quit -->
+          <div class="cc-footer">
+            <button type="button" class="cc-adv-btn" id="btn-open-advanced">
+              <span>⚙ Cài đặt nâng cao</span>
+              <span class="cc-adv-sub" id="cc-adv-sub">Bot · MCP · Nhắc nhở · Vật lý ›</span>
+            </button>
+            <button type="button" class="mini-pill-btn" id="btn-cc-autolaunch" title="Bật cùng Windows">Win: BẬT</button>
+            <button type="button" class="mini-pill-btn danger" id="btn-cc-quit">Tắt</button>
+          </div>
         </div>
+
+        <!-- VIEW B (ON DEMAND): FULL ADVANCED SETTINGS WITH BACK BUTTON -->
+        <div class="adv-view hidden" id="settings-advanced-view">
+          <div class="adv-top-bar">
+            <button type="button" class="mini-pill-btn" id="btn-back-control">‹ Gọn</button>
+            <div class="set-tabs-bar adv-tabs-4">
+              <button class="set-tab-btn active" data-stab="personal" data-i18n="tabPersonal">Đội ngũ &amp; Hồ sơ</button>
+              <button class="set-tab-btn" data-stab="mcp" id="tab-btn-mcp">⚡ Antigravity MCP</button>
+              <button class="set-tab-btn" data-stab="schedule" data-i18n="tabSchedule">Nhắc nhở</button>
+              <button class="set-tab-btn" data-stab="visual" data-i18n="tabVisual">Vật lý &amp; Hệ thống</button>
+            </div>
+          </div>
 
         <!-- TAB 1: MASTER-DETAIL UNIFIED GENERAL & SQUAD (Left: User + Roster + Memory | Right: Selected Bot Inspector) -->
         <div class="stab-pane" id="stab-personal">
@@ -357,7 +441,51 @@
           </div>
         </div>
 
-        <!-- TAB 2: ROUTINES, WORK HOURS, GREETINGS & BREAK TIMERS -->
+        <!-- TAB 2: ANTIGRAVITY MCP SUPER-INTELLIGENCE HUB & `agy` CLI BRIDGE -->
+        <div class="stab-pane hidden" id="stab-mcp">
+          <div class="glass-card">
+            <div class="field-row">
+              <span class="field-label">⚡ Kết nối Siêu Trí Tuệ · Antigravity MCP Hub</span>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <span class="conn-badge ok" id="adv-mcp-badge">...</span>
+                <button type="button" class="mini-pill-btn" id="btn-adv-mcp-refresh">↻ Quét Tools</button>
+                <button type="button" class="switch-btn on" id="btn-adv-mcp-toggle">BẬT</button>
+              </div>
+            </div>
+            <div class="tiny-sub">Tự đọc cấu hình MCP từ Antigravity (<code>~/.gemini/config/mcp_config.json</code>). Hoạt động trên mọi bộ não (kể cả Gemini Web 0đ), chỉ nạp tool liên quan, tự ngủ đông sau 5 phút và khóa cứng bảo vệ ổ <code>Z:\</code>.</div>
+            <div class="clean-switch-inline">
+              <span>🧠 Tự động nhận diện &amp; gọi MCP khi hỏi về CAD / SketchUp / Rhino / Windows</span>
+              <button type="button" class="switch-btn on" id="btn-mcp-autoroute">BẬT</button>
+            </div>
+            <div class="mcp-server-list" id="adv-mcp-server-list"></div>
+          </div>
+
+          <div class="glass-card">
+            <div class="field-row">
+              <span class="field-label">🚀 Antigravity CLI Bridge (<code>/agy</code> · Đa Agent)</span>
+              <span class="conn-badge" id="adv-agy-badge">...</span>
+            </div>
+            <div class="tiny-sub" id="adv-agy-sub">Giao các nhiệm vụ đa file / <code>/workfull</code> / <code>/work2D</code> / <code>/work3D</code> trực tiếp sang Antigravity CLI.</div>
+            <div class="add-note-row">
+              <button type="button" class="chip-btn accent" id="btn-agy-login">🔑 Đăng nhập agy CLI (1 lần)</button>
+              <button type="button" class="chip-btn" id="btn-mcp-try-slash">⚡ Thử lệnh /mcp</button>
+            </div>
+          </div>
+
+          <details class="fold-card">
+            <summary>+ Thêm MCP Server tùy chỉnh (stdio)</summary>
+            <div class="fold-body">
+              <div class="grid-3">
+                <input type="text" class="glass-input" id="inp-mcp-name" placeholder="Tên (vd: filesystem)" />
+                <input type="text" class="glass-input" id="inp-mcp-cmd" placeholder="Lệnh (vd: npx, node, python)" />
+                <input type="text" class="glass-input" id="inp-mcp-args" placeholder="Tham số (cách bằng khoảng trắng)" />
+              </div>
+              <button type="button" class="chip-btn accent" id="btn-mcp-add">+ Lưu &amp; Kết nối MCP</button>
+            </div>
+          </details>
+        </div>
+
+        <!-- TAB 3: ROUTINES, WORK HOURS, GREETINGS & BREAK TIMERS -->
         <div class="stab-pane hidden" id="stab-schedule">
           <div class="glass-card">
             <div class="field-row">
@@ -476,6 +604,8 @@
               <div class="clean-switch-inline"><span id="lbl-sq-banter">💬 Tự cà khịa nhau</span><button class="switch-btn on" id="btn-sq-banter">BẬT</button></div>
               <div class="clean-switch-inline"><span id="lbl-sq-stream">✨ Dải sao truyền dữ liệu</span><button class="switch-btn on" id="btn-sq-stream">BẬT</button></div>
               <div class="clean-switch-inline"><span data-i18n="swEdgeDock">🌙 Tự nép mép màn hình</span><button class="switch-btn on" id="btn-edgedock-toggle">BẬT</button></div>
+              <div class="clean-switch-inline"><span>⚛️ Chế độ Phân thân (1 cầu)</span><button class="switch-btn on" id="btn-adv-fission-mode">BẬT</button></div>
+              <div class="clean-switch-inline"><span>✨ Thi thoảng tự tách cà khịa</span><button class="switch-btn on" id="btn-fission-banter">BẬT</button></div>
             </div>
             <div class="mode-row">
               <button class="chip-btn mode-opt" data-roam="smart" data-i18n="roamSmart">Tự né chuột</button>
@@ -486,8 +616,10 @@
               <div class="field-row"><span class="micro-lbl" data-i18n="lblScatter">Độ bung sao khi chạm chuột</span><span class="field-val" id="val-scatter">100%</span></div>
               <input type="range" id="rng-scatter" min="50" max="160" value="100" />
             </div>
-            <div class="micro-lbl" id="lbl-physics-demos">Thử nhanh các hiệu ứng Vật lý &amp; Khoe Logo hãng:</div>
-            <div class="squad-demo-grid-4">
+            <div class="micro-lbl" id="lbl-physics-demos">Thử nhanh các hiệu ứng Phân Thân, Vật Lý &amp; Khoe Logo hãng:</div>
+            <div class="squad-demo-grid-5">
+              <button class="chip-btn accent" id="btn-sq-demo-fission">⚛️ Phân thân</button>
+              <button class="chip-btn" id="btn-sq-demo-fusion">🧲 Hợp thể</button>
               <button class="chip-btn" id="btn-sq-demo-hit">🎱 Bi-a</button>
               <button class="chip-btn" id="btn-sq-demo-orbit">🌀 Quỹ đạo</button>
               <button class="chip-btn" id="btn-sq-demo-gravity">🏀 Nảy sàn</button>
@@ -495,7 +627,7 @@
               <button class="chip-btn" id="btn-sq-demo-train">🚂 Diễu hành</button>
               <button class="chip-btn" id="btn-sq-demo-scatter">💥 Bung sao</button>
               <button class="chip-btn" id="btn-sq-demo-brand">🏷️ Khoe Logo</button>
-              <button class="chip-btn" id="btn-sq-demo-dock">🧲 Xếp mép</button>
+              <button class="chip-btn" id="btn-sq-demo-dock">📍 Xếp mép</button>
             </div>
           </div>
 
@@ -503,15 +635,23 @@
           <div class="glass-card">
             <div class="grid-2">
               <div class="clean-switch-inline"><span data-i18n="swSfxTitle">Âm thanh hiệu ứng</span><button class="switch-btn on" id="btn-sfx-toggle">BẬT</button></div>
-              <div class="clean-switch-inline"><span data-i18n="swTtsTitle">Đọc giọng nói</span><button class="switch-btn" id="btn-tts-toggle">TẮT</button></div>
+              <div class="clean-switch-inline"><span data-i18n="swProactiveTtsTitle">Đọc lời nói tự động</span><button class="switch-btn" id="btn-proactive-tts-toggle">TẮT</button></div>
+              <div class="clean-switch-inline"><span data-i18n="swTtsTitle">Đọc câu trả lời (TTS)</span><button class="switch-btn" id="btn-tts-toggle">TẮT</button></div>
               <div class="clean-switch-inline"><span data-i18n="swZenTitle">Mờ khi Fullscreen</span><button class="switch-btn on" id="btn-zen-toggle">BẬT</button></div>
               <div class="clean-switch-inline"><span data-i18n="swGameTitle">🎮 Chế độ Game</span><button class="switch-btn on" id="btn-game-toggle">BẬT</button></div>
+            </div>
+            <div style="margin-top:6px;">
+              <div class="field-row"><span class="micro-lbl" data-i18n="lblTtsVoice">Giọng nói Tiếng Việt</span></div>
+              <div class="add-note-row">
+                <select class="glass-input" id="sel-tts-voice" style="flex:1;"></select>
+                <button type="button" class="mini-pill-btn" id="btn-tts-test" data-i18n="btnTestVoice">🔊 Nghe thử</button>
+              </div>
             </div>
           </div>
 
           <!-- Hotkeys + 49 Curated Expressions & Brand Logos -->
           <details class="fold-card">
-            <summary data-i18n="foldMotion">Phím tắt &amp; 49 Biểu cảm sống + Logo Hãng</summary>
+            <summary data-i18n="foldMotion">Phím tắt &amp; 50 Biểu cảm sống + Logo Hãng</summary>
             <div class="fold-body">
               <div class="field-row">
                 <span class="field-label" data-i18n="lblHotkeys">Phím tắt toàn cục</span>
@@ -523,12 +663,12 @@
                 <div class="hk-item"><span class="micro-lbl" data-i18n="hkSelect">Dịch 0.3s</span><button class="hk-recorder" data-hk="selection">Alt+Q</button></div>
                 <div class="hk-item"><span class="micro-lbl" data-i18n="hkVoice">Giọng nói</span><button class="hk-recorder" data-hk="voice">Alt+V</button></div>
               </div>
-              <div class="micro-lbl" data-i18n="lblTryShapes">49 biểu cảm &amp; Logo hãng — bấm để xem trên con đang chọn:</div>
+              <div class="micro-lbl" data-i18n="lblTryShapes">50 biểu cảm &amp; Logo hãng — bấm để xem trên con đang chọn:</div>
               <div class="shape-cat-row-5" id="shape-cat-tabs">
-                <button class="chip-btn shape-cat-btn active" data-scat="all" data-i18n="catAll">Tất cả (49)</button>
+                <button class="chip-btn shape-cat-btn active" data-scat="all" data-i18n="catAll">Tất cả (50)</button>
                 <button class="chip-btn shape-cat-btn" data-scat="life" data-i18n="catLife">💫 Cảm xúc (17)</button>
                 <button class="chip-btn shape-cat-btn" data-scat="work" data-i18n="catWork">⚡ Công việc (17)</button>
-                <button class="chip-btn shape-cat-btn" data-scat="lol" data-i18n="catLol">🎮 Game (11)</button>
+                <button class="chip-btn shape-cat-btn" data-scat="lol" data-i18n="catLol">🎮 Game (12)</button>
                 <button class="chip-btn shape-cat-btn" data-scat="brand" data-i18n="catBrand">🏷️ Logo Hãng (4)</button>
               </div>
               <div class="shape-grid-4" id="settings-shape-grid"></div>
@@ -545,6 +685,7 @@
             </div>
             <div class="tiny-sub hidden" id="update-status-msg"></div>
           </div>
+        </div>
         </div>
       </div>
     </section>
@@ -597,7 +738,7 @@
       </div>
 
       <div class="bar-right">
-        <button class="bar-icon" id="btn-mic" title="Voice Input (Alt+V)">
+        <button class="bar-icon" id="btn-mic" title="Giữ Alt+V để nói, thả ra để gửi">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg>
         </button>
         <button class="bar-icon" id="btn-toggle-chat" title="Chat Hub">

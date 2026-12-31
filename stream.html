@@ -99,49 +99,70 @@
       function drawSoftStar(x, y, r, rgbArr, alpha, flare = 0, contrastBack = true) {
         if (alpha <= 0.01) return;
         const rgb = rgbStr(rgbArr);
-        // Subtle dark jewel backing so stars pop cleanly even on pure #FFFFFF white screens
+        // Ultra-subtle dark jewel backing so tiny translucent stars stay legible on white screens without looking harsh
         if (contrastBack) {
           ctx.globalCompositeOperation = 'source-over';
-          const bg = ctx.createRadialGradient(x, y, 0, x, y, r * 2.8);
-          bg.addColorStop(0, `rgba(${darkRgbStr(rgbArr)}, ${(alpha * 0.42).toFixed(3)})`);
-          bg.addColorStop(0.55, `rgba(${darkRgbStr(rgbArr)}, ${(alpha * 0.14).toFixed(3)})`);
+          const bg = ctx.createRadialGradient(x, y, 0, x, y, r * 2.5);
+          bg.addColorStop(0, `rgba(${darkRgbStr(rgbArr)}, ${(alpha * 0.28).toFixed(3)})`);
+          bg.addColorStop(0.55, `rgba(${darkRgbStr(rgbArr)}, ${(alpha * 0.09).toFixed(3)})`);
           bg.addColorStop(1, 'rgba(0, 0, 0, 0)');
           ctx.fillStyle = bg;
           ctx.beginPath();
-          ctx.arc(x, y, r * 2.8, 0, Math.PI * 2);
+          ctx.arc(x, y, r * 2.5, 0, Math.PI * 2);
           ctx.fill();
         }
 
         ctx.globalCompositeOperation = 'lighter';
-        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.4);
-        g.addColorStop(0, `rgba(255, 255, 255, ${Math.min(1, alpha * 1.15).toFixed(3)})`);
-        g.addColorStop(0.28, `rgba(${rgb}, ${(alpha * 0.88).toFixed(3)})`);
-        g.addColorStop(0.68, `rgba(${rgb}, ${(alpha * 0.24).toFixed(3)})`);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.1);
+        g.addColorStop(0, `rgba(255, 255, 255, ${Math.min(0.88, alpha * 0.96).toFixed(3)})`);
+        g.addColorStop(0.32, `rgba(${rgb}, ${(alpha * 0.72).toFixed(3)})`);
+        g.addColorStop(0.70, `rgba(${rgb}, ${(alpha * 0.18).toFixed(3)})`);
         g.addColorStop(1, `rgba(${rgb}, 0)`);
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(x, y, r * 3.4, 0, Math.PI * 2);
+        ctx.arc(x, y, r * 3.1, 0, Math.PI * 2);
         ctx.fill();
 
         if (flare > 1.2) {
           ctx.save();
           ctx.translate(x, y);
           for (let k = 0; k < 2; k++) {
-            const len = k === 0 ? flare : flare * 0.78;
+            const len = k === 0 ? flare : flare * 0.76;
             const sg = ctx.createLinearGradient(-len, 0, len, 0);
             sg.addColorStop(0, `rgba(${rgb}, 0)`);
-            sg.addColorStop(0.5, `rgba(255, 255, 255, ${Math.min(1, alpha * 0.94).toFixed(3)})`);
+            sg.addColorStop(0.5, `rgba(255, 255, 255, ${Math.min(0.78, alpha * 0.80).toFixed(3)})`);
             sg.addColorStop(1, `rgba(${rgb}, 0)`);
             ctx.fillStyle = sg;
             ctx.beginPath();
             ctx.moveTo(-len, 0);
-            ctx.quadraticCurveTo(0, -1.15, len, 0);
-            ctx.quadraticCurveTo(0, 1.15, -len, 0);
+            ctx.quadraticCurveTo(0, -0.85, len, 0);
+            ctx.quadraticCurveTo(0, 0.85, -len, 0);
             ctx.fill();
             ctx.rotate(Math.PI / 2);
           }
           ctx.restore();
         }
+      }
+
+      // Delicate shooting-star micro-streak connecting each small star to its recent trail point
+      function drawMicroTrail(x0, y0, x1, y1, rgbArr, alpha, width) {
+        if (alpha <= 0.01) return;
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        if (dx * dx + dy * dy < 2.5) return;
+        const rgb = rgbStr(rgbArr);
+        ctx.globalCompositeOperation = 'lighter';
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, `rgba(${rgb}, 0)`);
+        g.addColorStop(0.65, `rgba(${rgb}, ${(alpha * 0.45).toFixed(3)})`);
+        g.addColorStop(1, `rgba(255, 255, 255, ${(alpha * 0.72).toFixed(3)})`);
+        ctx.strokeStyle = g;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
       }
 
       // Draw a seamless continuous tapered silk polygon along sampled spine points (zero overlapping segment dots!)
@@ -192,36 +213,47 @@
           clamp(Math.round((cFrom[1] + cTo[1]) * 0.5 + 28), 0, 255),
           clamp(Math.round((cFrom[2] + cTo[2]) * 0.5 + 42), 0, 255),
         ];
-        const dur = Math.max(680, Math.min(1300, Number(cfg.durationMs) || 880));
+        const dur = Math.max(820, Math.min(1500, Number(cfg.durationMs) || 1120));
 
-        // 82 silky helical nano-stars flowing inside and around the ribbon
+        // 155 independent small stars launching in staggered shooting waves along curved paths into the target orb!
         const stars = [];
-        for (let i = 0; i < 82; i++) {
-          const frac = i / 82;
+        const STAR_COUNT = 155;
+        let maxArrival = dur;
+        for (let i = 0; i < STAR_COUNT; i++) {
+          const frac = i / STAR_COUNT;
+          const launchDelay = frac * dur * 0.56 + Math.random() * 75;
+          const flightDur = dur * (0.44 + Math.random() * 0.34);
+          if (launchDelay + flightDur > maxArrival) maxArrival = launchDelay + flightDur;
+          const isSparkle = i % 4 === 0;
+          const spreadSign = Math.random() < 0.5 ? -1 : 1;
           stars.push({
-            lag: frac * 0.54 + Math.random() * 0.035,
-            orbitAmp: (3.5 + Math.random() * 14) * (0.45 + frac * 0.85),
-            orbitFreq: 1.8 + Math.random() * 2.4,
+            launchDelay,
+            flightDur,
+            laneOffset: spreadSign * (2 + Math.pow(Math.random(), 1.35) * 34),
+            swirlAmp: 2.5 + Math.random() * 11,
+            swirlFreq: 1.4 + Math.random() * 2.2,
             phase: Math.random() * Math.PI * 2,
-            size: 0.95 + Math.random() * 2.25,
-            bright: 0.45 + Math.random() * 0.55,
-            hero: i % 9 === 0,
+            size: isSparkle ? (1.15 + Math.random() * 1.15) : (0.65 + Math.random() * 1.15),
+            bright: 0.28 + Math.random() * 0.36, // Soft translucent shimmer ("cho mờ đi chút")
+            sparkle: isSparkle,
+            trailSpan: 0.045 + Math.random() * 0.055,
           });
         }
 
-        // 20 liquid starburst sparkles when head absorbs into target orb
+        // 26 soft micro-stars gently dispersing as the stream absorbs into the orb
         const burst = [];
-        for (let i = 0; i < 20; i++) {
-          const a = (i / 20) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+        for (let i = 0; i < 26; i++) {
+          const a = (i / 26) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
           burst.push({
             a,
-            spd: 22 + Math.random() * 48,
-            size: 1.1 + Math.random() * 1.9,
-            delay: Math.random() * 0.12,
+            spd: 16 + Math.random() * 44,
+            size: 0.8 + Math.random() * 1.35,
+            delay: Math.random() * 0.24,
           });
         }
 
         return {
+          type: cfg.type === 'mitosis' ? 'mitosis' : cfg.type === 'fusion' ? 'fusion' : 'beam',
           p0: { x: x0, y: y0 },
           c1,
           c2,
@@ -230,15 +262,177 @@
           cMid,
           cTo,
           seed: Math.random() * Math.PI * 2,
-          waveAmp: Math.min(14, Math.max(4, dist * 0.018)),
+          waveAmp: Math.min(12, Math.max(4, dist * 0.016)),
           startAt: now + (Number(cfg.delayMs) || 0),
           dur,
-          tailLagDur: dur * 0.18,
-          tailTravelDur: dur * 0.96,
-          totalDur: dur + 440,
+          absorbStart: dur * 0.46,
+          absorbEnd: maxArrival + 360,
+          tailLagDur: dur * 0.22,
+          tailTravelDur: dur * 0.92,
+          totalDur: cfg.type === 'mitosis' ? dur + 520 : cfg.type === 'fusion' ? dur + 440 : maxArrival + 420,
           stars,
           burst,
         };
+      }
+
+      function renderMitosis(b, elapsed, waveTime) {
+        const splitP = clamp(elapsed / b.dur, 0, 1);
+        const easeSplit = 1 - Math.pow(1 - splitP, 3);
+        const curX = lerp(b.p0.x, b.p1.x, easeSplit);
+        const curY = lerp(b.p0.y, b.p1.y, easeSplit);
+        const dx = curX - b.p0.x;
+        const dy = curY - b.p0.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const nx = -dy / dist;
+        const ny = dx / dist;
+        const snapAt = 0.68;
+
+        // 1. Elastic Hourglass Plasma Mitosis Neck (wide at both orbs, pinches & snaps cleanly at 68%!)
+        if (splitP < snapAt && dist > 6) {
+          const neckProg = splitP / snapAt;
+          const neckFade = Math.sin(clamp(neckProg / 0.16, 0, 1) * Math.PI * 0.5) * Math.pow(1 - neckProg, 0.72);
+          const pinch = Math.pow(1 - neckProg, 1.45);
+          const SAMPLES = 28;
+          const pts = [];
+          const hwOuter = [];
+          const hwCore = [];
+
+          for (let i = 0; i <= SAMPLES; i++) {
+            const u = i / SAMPLES;
+            const sway = Math.sin(u * Math.PI * 2 + waveTime * 11 + b.seed) * Math.sin(u * Math.PI) * (3.2 * (1 - neckProg * 0.5));
+            const px = lerp(b.p0.x, curX, u) + nx * sway;
+            const py = lerp(b.p0.y, curY, u) + ny * sway;
+            pts.push({ x: px, y: py, nx, ny });
+            // Hourglass catenoid waist: broad near both orbs (u=0,1), ultra-thin waist at u=0.5!
+            const endBell = Math.pow(Math.abs(u - 0.5) * 2, 1.85);
+            const waist = lerp(1.1, 15.5, pinch) * (0.28 + 0.72 * endBell);
+            hwOuter.push(Math.max(0.6, waist * neckFade * 1.45));
+            hwCore.push(Math.max(0.35, waist * neckFade * 0.45));
+          }
+
+          const gOuter = ctx.createLinearGradient(b.p0.x, b.p0.y, curX, curY);
+          gOuter.addColorStop(0, `rgba(${rgbStr(b.cFrom)}, ${(0.36 * neckFade).toFixed(3)})`);
+          gOuter.addColorStop(0.5, `rgba(${rgbStr(b.cMid)}, ${(0.44 * neckFade).toFixed(3)})`);
+          gOuter.addColorStop(1, `rgba(${rgbStr(b.cTo)}, ${(0.42 * neckFade).toFixed(3)})`);
+          fillTaperedRibbon(pts, hwOuter, gOuter, 'lighter');
+
+          const gCore = ctx.createLinearGradient(b.p0.x, b.p0.y, curX, curY);
+          gCore.addColorStop(0, `rgba(255, 255, 255, ${(0.52 * neckFade).toFixed(3)})`);
+          gCore.addColorStop(0.5, `rgba(255, 255, 255, ${(0.76 * neckFade).toFixed(3)})`);
+          gCore.addColorStop(1, `rgba(255, 255, 255, ${(0.62 * neckFade).toFixed(3)})`);
+          fillTaperedRibbon(pts, hwCore, gCore, 'lighter');
+
+          // Glowing mitosis pinch node at exact midpoint
+          const midX = (b.p0.x + curX) * 0.5;
+          const midY = (b.p0.y + curY) * 0.5;
+          drawSoftStar(midX, midY, 3.2 * neckFade + 0.9, b.cMid, neckFade * 0.78, 12 * neckFade, false);
+        }
+
+        // 2. Orbiting Quantum Fission Stars streaming out of Host into Newborn Clone
+        const starLim = Math.min(88, b.stars.length);
+        for (let i = 0; i < starLim; i++) {
+          const st = b.stars[i];
+          const p = clamp((elapsed - st.launchDelay * 0.45) / (b.dur * 0.86), 0, 1);
+          if (p <= 0 || p >= 1) continue;
+          const u = easeOutQuart(p);
+          const env = Math.sin(u * Math.PI);
+          const px = lerp(b.p0.x, curX, u);
+          const py = lerp(b.p0.y, curY, u);
+          const helix = Math.sin(u * Math.PI * 3.6 + waveTime * 9 + st.phase) * (st.swirlAmp * 1.45) * env;
+          const sx = px + nx * (st.laneOffset * 0.48 * env + helix);
+          const sy = py + ny * (st.laneOffset * 0.48 * env + helix);
+          const col = sampleColor3(b.cFrom, b.cMid, b.cTo, u);
+          const a = (0.38 + st.bright * 0.65) * Math.sin(p * Math.PI);
+          drawSoftStar(sx, sy, st.size * 1.15, col, a, st.sparkle ? st.size * 4.2 : 0, a > 0.25);
+        }
+
+        // 3. Snap Moment (t >= 68%): Twin Crystalline Shockwave Rings + Radial Micro-Sparks!
+        if (splitP >= snapAt) {
+          const sEl = elapsed - b.dur * snapAt;
+          const sDur = b.totalDur - b.dur * snapAt;
+          const sp = clamp(sEl / Math.max(1, sDur), 0, 1);
+          const se = easeOutQuart(sp);
+          const fade = Math.pow(1 - sp, 1.45);
+          const snapX = lerp(b.p0.x, b.p1.x, 0.56);
+          const snapY = lerp(b.p0.y, b.p1.y, 0.56);
+
+          ctx.globalCompositeOperation = 'lighter';
+          // Shockwave at break point
+          ctx.strokeStyle = `rgba(${rgbStr(b.cMid)}, ${(fade * 0.48).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.6, 2.4 * (1 - sp));
+          ctx.beginPath();
+          ctx.arc(snapX, snapY, 6 + se * 58, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Birth halo around newborn clone!
+          ctx.strokeStyle = `rgba(${rgbStr(b.cTo)}, ${(fade * 0.52).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.5, 2.0 * (1 - sp));
+          ctx.beginPath();
+          ctx.arc(curX, curY, 18 + se * 52, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Directional sparks scattering from snap point
+          for (const spk of b.burst) {
+            const p2 = clamp((sp - spk.delay * 0.4) / 0.8, 0, 1);
+            if (p2 <= 0) continue;
+            const d2 = easeOutQuart(p2) * spk.spd * 1.35;
+            const bx = snapX + Math.cos(spk.a) * d2;
+            const by = snapY + Math.sin(spk.a) * d2;
+            drawSoftStar(bx, by, spk.size * (1 - p2 * 0.5), b.cTo, (1 - p2) * 0.72, spk.size * 3.0 * (1 - p2), false);
+          }
+        }
+      }
+
+      function renderFusion(b, elapsed, waveTime) {
+        const p = clamp(elapsed / b.dur, 0, 1);
+        const dx = b.p1.x - b.p0.x;
+        const dy = b.p1.y - b.p0.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const nx = -dy / dist;
+        const ny = dx / dist;
+
+        // 1. Gravitational Starlight Spiral pulling Clone particles into Prime's center
+        const starLim = Math.min(96, b.stars.length);
+        for (let i = 0; i < starLim; i++) {
+          const st = b.stars[i];
+          const sp = clamp((elapsed - st.launchDelay * 0.35) / (b.dur * 0.88), 0, 1);
+          if (sp <= 0 || sp >= 1) continue;
+          // Accelerating gravity pull toward Prime (u^2)
+          const u = sp * sp;
+          const funnel = Math.pow(1 - u, 1.15);
+          const swirl = Math.sin(u * Math.PI * 4.2 - waveTime * 11 + st.phase) * (24 * funnel);
+          const sx = lerp(b.p0.x, b.p1.x, u) + nx * (st.laneOffset * 0.65 * funnel + swirl);
+          const sy = lerp(b.p0.y, b.p1.y, u) + ny * (st.laneOffset * 0.65 * funnel + swirl);
+          const uPrev = clamp(u - 0.08, 0, 1);
+          const funPrev = Math.pow(1 - uPrev, 1.15);
+          const px = lerp(b.p0.x, b.p1.x, uPrev) + nx * (st.laneOffset * 0.65 * funPrev + swirl * 0.85);
+          const py = lerp(b.p0.y, b.p1.y, uPrev) + ny * (st.laneOffset * 0.65 * funPrev + swirl * 0.85);
+          const col = sampleColor3(b.cFrom, b.cMid, b.cTo, u);
+          const a = (0.36 + st.bright * 0.58) * Math.sin(sp * Math.PI);
+          drawMicroTrail(px, py, sx, sy, col, a * 0.65, Math.max(0.6, st.size * 0.8));
+          drawSoftStar(sx, sy, st.size * 1.1, col, a, st.sparkle ? st.size * 3.8 : 0, false);
+        }
+
+        // 2. Host Absorption Ripple once Clone dissolves inside Prime (t >= 58%)
+        if (elapsed >= b.dur * 0.58) {
+          const ap = clamp((elapsed - b.dur * 0.58) / Math.max(1, b.totalDur - b.dur * 0.58), 0, 1);
+          const ae = easeOutQuart(ap);
+          const fade = Math.pow(1 - ap, 1.45);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = `rgba(${rgbStr(b.cFrom)}, ${(fade * 0.58).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.6, 2.5 * (1 - ap));
+          ctx.beginPath();
+          ctx.arc(b.p1.x, b.p1.y, 12 + ae * 64, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(255, 255, 255, ${(fade * 0.42).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.5, 1.4 * (1 - ap));
+          ctx.beginPath();
+          ctx.arc(b.p1.x, b.p1.y, 8 + ae * 40, 0, Math.PI * 2);
+          ctx.stroke();
+
+          drawSoftStar(b.p1.x, b.p1.y, 5.5 * fade + 1, b.cFrom, fade * 0.65, 18 * fade, false);
+        }
       }
 
       function render(now) {
@@ -255,32 +449,34 @@
           if (elapsed > b.totalDur) continue;
           alive.push(b);
 
+          if (b.type === 'mitosis') {
+            renderMitosis(b, elapsed, waveTime);
+            continue;
+          }
+          if (b.type === 'fusion') {
+            renderFusion(b, elapsed, waveTime);
+            continue;
+          }
+
           const headProg = clamp(elapsed / b.dur, 0, 1);
           const tailProg = clamp((elapsed - b.tailLagDur) / b.tailTravelDur, 0, 1);
           const headU = easeOutQuart(headProg);
           const tailU = easeInOutCubic(tailProg);
           const span = headU - tailU;
-          const tailFadeOut = 1 - clamp((tailProg - 0.84) / 0.16, 0, 1);
-          const headAlpha = 1 - clamp((elapsed - b.dur * 0.88) / (b.dur * 0.24), 0, 1);
+          const tailFadeOut = 1 - clamp((tailProg - 0.78) / 0.22, 0, 1);
 
-          // 1. Seamless Continuous Tapered Silk Ribbon along [tailU -> headU]
-          if (span > 0.008 && tailFadeOut > 0.01) {
-            const SAMPLES = 44;
+          // 1. Whisper-faint translucent stardust mist trail (replaces harsh opaque laser beam!)
+          if (span > 0.01 && tailFadeOut > 0.01) {
+            const SAMPLES = 36;
             const pts = [];
-            const hwBack = [];
-            const hwGlow = [];
-            const hwCore = [];
+            const hwMist = [];
 
             for (let i = 0; i <= SAMPLES; i++) {
-              const frac = i / SAMPLES; // 0 at tail -> 1 at head
+              const frac = i / SAMPLES;
               const u = lerp(tailU, headU, frac);
               pts.push(cubicPtAndNormal(b, u, waveTime));
-              // Asymmetric comet taper: silky long thin tail swelling smoothly toward bright teardrop head
-              const taper = Math.pow(frac, 0.72) * Math.sin(Math.pow(frac, 0.62) * Math.PI * 0.92 + 0.08);
-              const env = taper * tailFadeOut;
-              hwBack.push(Math.max(0.2, env * 9.8));
-              hwGlow.push(Math.max(0.2, env * 6.8));
-              hwCore.push(Math.max(0.15, env * 2.15));
+              const taper = Math.sin(frac * Math.PI);
+              hwMist.push(Math.max(0.4, taper * tailFadeOut * 11.5));
             }
 
             const pStart = pts[0];
@@ -289,102 +485,90 @@
             const cCenter = sampleColor3(b.cFrom, b.cMid, b.cTo, (tailU + headU) * 0.5);
             const cHead = sampleColor3(b.cFrom, b.cMid, b.cTo, headU);
 
-            // Pass A: Soft dark-jewel contrast shadow backing (ensures crisp readability on pure white screens!)
-            const gBack = ctx.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
-            gBack.addColorStop(0, `rgba(${darkRgbStr(cTail)}, 0)`);
-            gBack.addColorStop(0.35, `rgba(${darkRgbStr(cCenter)}, ${(0.20 * tailFadeOut).toFixed(3)})`);
-            gBack.addColorStop(0.82, `rgba(${darkRgbStr(cHead)}, ${(0.32 * tailFadeOut).toFixed(3)})`);
-            gBack.addColorStop(1, `rgba(${darkRgbStr(cHead)}, ${(0.12 * tailFadeOut).toFixed(3)})`);
-            fillTaperedRibbon(pts, hwBack, gBack, 'source-over');
-
-            // Pass B: Luminous multi-stop chromatic nebula silk ribbon
-            const gGlow = ctx.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
-            gGlow.addColorStop(0, `rgba(${rgbStr(cTail)}, 0)`);
-            gGlow.addColorStop(0.22, `rgba(${rgbStr(cTail)}, ${(0.38 * tailFadeOut).toFixed(3)})`);
-            gGlow.addColorStop(0.58, `rgba(${rgbStr(cCenter)}, ${(0.76 * tailFadeOut).toFixed(3)})`);
-            gGlow.addColorStop(0.90, `rgba(${rgbStr(cHead)}, ${(0.92 * tailFadeOut).toFixed(3)})`);
-            gGlow.addColorStop(1, `rgba(255, 255, 255, ${(0.88 * tailFadeOut).toFixed(3)})`);
-            fillTaperedRibbon(pts, hwGlow, gGlow, 'lighter');
-
-            // Pass C: Razor-smooth pure white-pearlescent central plasma filament
-            const gCore = ctx.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
-            gCore.addColorStop(0, 'rgba(255, 255, 255, 0)');
-            gCore.addColorStop(0.32, `rgba(255, 255, 255, ${(0.42 * tailFadeOut).toFixed(3)})`);
-            gCore.addColorStop(0.85, `rgba(255, 255, 255, ${(0.92 * tailFadeOut).toFixed(3)})`);
-            gCore.addColorStop(1, `rgba(255, 255, 255, ${(0.98 * tailFadeOut).toFixed(3)})`);
-            fillTaperedRibbon(pts, hwCore, gCore, 'lighter');
-
-            // 2. Helical Stardust Motes gliding smoothly along the ribbon
-            for (const st of b.stars) {
-              const u = headU - st.lag;
-              if (u <= tailU * 0.92 || u >= headU || u <= 0.005 || u >= 0.998) continue;
-              const rel = clamp((u - tailU) / Math.max(0.05, span), 0, 1);
-              // Smooth bell-curve fade-in & fade-out so particles NEVER pop in/out harshly!
-              const smoothEnv = Math.sin(rel * Math.PI);
-              const pt = cubicPtAndNormal(b, u, waveTime);
-              const helix = Math.sin(u * Math.PI * 5.0 * st.orbitFreq - waveTime * 7.5 + st.phase);
-              const spread = helix * st.orbitAmp * (1.12 - rel * 0.72);
-              const sx = pt.x + pt.nx * spread;
-              const sy = pt.y + pt.ny * spread;
-              const tw = 0.58 + 0.42 * Math.sin(waveTime * 11 + st.phase);
-              const col = sampleColor3(b.cFrom, b.cMid, b.cTo, u);
-              const a = smoothEnv * st.bright * tw * tailFadeOut;
-              const sz = st.size * (0.55 + rel * 0.72);
-              drawSoftStar(sx, sy, sz, col, a, st.hero && rel > 0.55 ? sz * 4.2 : 0, rel > 0.25);
-            }
-
-            // 3. Brilliant Soft Diamond Comet Head (fades smoothly into target orb absorption!)
-            if (headAlpha > 0.02) {
-              const headPt = pts[pts.length - 1];
-              drawSoftStar(headPt.x, headPt.y, 4.8, cHead, 0.98 * headAlpha, 17 * headAlpha, true);
-            }
+            const gMist = ctx.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
+            gMist.addColorStop(0, `rgba(${rgbStr(cTail)}, 0)`);
+            gMist.addColorStop(0.35, `rgba(${rgbStr(cCenter)}, ${(0.09 * tailFadeOut).toFixed(3)})`);
+            gMist.addColorStop(0.75, `rgba(${rgbStr(cHead)}, ${(0.12 * tailFadeOut).toFixed(3)})`);
+            gMist.addColorStop(1, `rgba(255, 255, 255, 0)`);
+            fillTaperedRibbon(pts, hwMist, gMist, 'lighter');
           }
 
-          // 4. Liquid Dual-Ring Arrival Absorption & Starlight Dispersion at Target Orb
-          if (elapsed >= b.dur * 0.78) {
-            const rProg = clamp((elapsed - b.dur * 0.78) / (b.totalDur - b.dur * 0.78), 0, 1);
-            const rEase = easeOutQuart(rProg);
-            const rFade = Math.sin(clamp(rProg, 0, 1) * Math.PI);
-            const rTail = Math.pow(1 - rProg, 1.6);
+          // 2. Animated Flock of 155 Small Shooting Stars flying sequentially into the orb!
+          for (const st of b.stars) {
+            const stEl = elapsed - st.launchDelay;
+            if (stEl <= 0 || stEl >= st.flightDur) continue;
+            const rawP = clamp(stEl / st.flightDur, 0, 1);
+            // Smooth acceleration toward target orb (magnetic pull-in feel!)
+            const u = rawP < 0.5
+              ? 2 * rawP * rawP
+              : 1 - Math.pow(-2 * rawP + 2, 2.2) / 2;
 
-            // Outer translucent arrival halo
-            ctx.globalCompositeOperation = 'source-over';
-            ctx.strokeStyle = `rgba(${darkRgbStr(b.cTo)}, ${(rTail * 0.34).toFixed(3)})`;
-            ctx.lineWidth = Math.max(0.8, 4.2 * (1 - rProg));
-            ctx.beginPath();
-            ctx.arc(b.p1.x, b.p1.y, 10 + rEase * 60, 0, Math.PI * 2);
-            ctx.stroke();
+            // Funnel envelope: fans out gracefully mid-air then pulls tightly right into orb center at u=1
+            const env = Math.sin(u * Math.PI);
+            const converge = Math.pow(1 - u, 0.75);
+            const pt = cubicPtAndNormal(b, u, waveTime);
+            const spiral = Math.sin(u * Math.PI * 4.0 * st.swirlFreq - waveTime * 6.5 + st.phase) * st.swirlAmp * env;
+            const lateral = st.laneOffset * env * (0.45 + 0.55 * converge) + spiral;
+            const sx = pt.x + pt.nx * lateral;
+            const sy = pt.y + pt.ny * lateral;
+
+            // Short faded motion streak behind each shooting star
+            const uPrev = clamp(u - st.trailSpan * (0.45 + rawP * 0.8), 0, 1);
+            const envPrev = Math.sin(uPrev * Math.PI);
+            const convPrev = Math.pow(1 - uPrev, 0.75);
+            const ptPrev = cubicPtAndNormal(b, uPrev, waveTime);
+            const spiralPrev = Math.sin(uPrev * Math.PI * 4.0 * st.swirlFreq - waveTime * 6.5 + st.phase) * st.swirlAmp * envPrev;
+            const latPrev = st.laneOffset * envPrev * (0.45 + 0.55 * convPrev) + spiralPrev;
+            const px = ptPrev.x + ptPrev.nx * latPrev;
+            const py = ptPrev.y + ptPrev.ny * latPrev;
+
+            const fadeIn = clamp(rawP / 0.14, 0, 1);
+            const fadeOut = clamp((1 - rawP) / 0.16, 0, 1);
+            const twinkle = 0.62 + 0.38 * Math.sin(waveTime * 13 + st.phase);
+            const col = sampleColor3(b.cFrom, b.cMid, b.cTo, u);
+            const a = st.bright * fadeIn * fadeOut * twinkle;
+            const sz = st.size * (0.68 + 0.42 * Math.sin(rawP * Math.PI));
+
+            drawMicroTrail(px, py, sx, sy, col, a * 0.55, Math.max(0.55, sz * 0.65));
+            drawSoftStar(sx, sy, sz, col, a, st.sparkle ? sz * 3.8 : 0, a > 0.24);
+          }
+
+          // 3. Soft Translucent Starlight Absorption Shimmer as the swarm pours into the orb
+          if (elapsed >= b.absorbStart && elapsed <= b.absorbEnd) {
+            const rProg = clamp((elapsed - b.absorbStart) / Math.max(1, b.absorbEnd - b.absorbStart), 0, 1);
+            const rEase = easeOutQuart(rProg);
+            const rFade = Math.sin(rProg * Math.PI);
+            const rTail = Math.pow(1 - rProg, 1.5);
 
             ctx.globalCompositeOperation = 'lighter';
-            ctx.strokeStyle = `rgba(${rgbStr(b.cTo)}, ${(rTail * 0.78).toFixed(3)})`;
-            ctx.lineWidth = Math.max(0.6, 2.6 * (1 - rProg));
+            ctx.strokeStyle = `rgba(${rgbStr(b.cTo)}, ${(rTail * 0.34).toFixed(3)})`;
+            ctx.lineWidth = Math.max(0.5, 1.8 * (1 - rProg));
             ctx.beginPath();
-            ctx.arc(b.p1.x, b.p1.y, 10 + rEase * 60, 0, Math.PI * 2);
+            ctx.arc(b.p1.x, b.p1.y, 10 + rEase * 48, 0, Math.PI * 2);
             ctx.stroke();
 
-            // Inner harmonic secondary ripple
-            if (rProg > 0.12) {
-              const r2 = easeOutQuart((rProg - 0.12) / 0.88);
-              const a2 = Math.pow(1 - (rProg - 0.12) / 0.88, 1.5);
-              ctx.strokeStyle = `rgba(255, 255, 255, ${(a2 * 0.55).toFixed(3)})`;
-              ctx.lineWidth = Math.max(0.5, 1.6 * a2);
+            if (rProg > 0.16) {
+              const r2 = easeOutQuart((rProg - 0.16) / 0.84);
+              const a2 = Math.pow(1 - (rProg - 0.16) / 0.84, 1.5);
+              ctx.strokeStyle = `rgba(255, 255, 255, ${(a2 * 0.26).toFixed(3)})`;
+              ctx.lineWidth = Math.max(0.4, 1.1 * a2);
               ctx.beginPath();
-              ctx.arc(b.p1.x, b.p1.y, 8 + r2 * 38, 0, Math.PI * 2);
+              ctx.arc(b.p1.x, b.p1.y, 8 + r2 * 30, 0, Math.PI * 2);
               ctx.stroke();
             }
 
-            // Central warm absorption flash
-            drawSoftStar(b.p1.x, b.p1.y, 6.2 * (0.5 + 0.5 * rFade), b.cTo, rFade * 0.82, 20 * rFade, false);
+            // Gentle soft absorption glow at orb core
+            drawSoftStar(b.p1.x, b.p1.y, 4.2 * (0.5 + 0.5 * rFade), b.cTo, rFade * 0.42, 11 * rFade, false);
 
-            // 20 gracefully decelerating micro-stars
+            // 26 soft dispersing micro-stars
             for (const sp of b.burst) {
-              const spProg = clamp((rProg - sp.delay) / Math.max(0.2, 1 - sp.delay), 0, 1);
+              const spProg = clamp((rProg - sp.delay) / Math.max(0.25, 1 - sp.delay), 0, 1);
               if (spProg <= 0) continue;
               const spEase = easeOutQuart(spProg);
-              const spAlpha = Math.pow(1 - spProg, 1.45);
+              const spAlpha = Math.pow(1 - spProg, 1.5) * 0.58;
               const bx = b.p1.x + Math.cos(sp.a) * sp.spd * spEase;
               const by = b.p1.y + Math.sin(sp.a) * sp.spd * spEase;
-              drawSoftStar(bx, by, sp.size * (0.5 + 0.6 * spAlpha), b.cTo, spAlpha * 0.92, sp.size * 2.8 * spAlpha, true);
+              drawSoftStar(bx, by, sp.size * (0.5 + 0.5 * (1 - spProg)), b.cTo, spAlpha, sp.size * 2.4 * (1 - spProg), spAlpha > 0.2);
             }
           }
         }

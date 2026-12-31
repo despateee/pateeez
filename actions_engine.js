@@ -138,6 +138,13 @@ class WinDaemonBridge {
     return 0;
   }
 
+  async areKeysDown(vks = []) {
+    const clean = (Array.isArray(vks) ? vks : []).filter((n) => Number.isFinite(n) && n > 0);
+    if (!clean.length) return false;
+    const raw = await this.send('KEYS_DOWN', clean.join(',')).catch(() => 'OK 0');
+    return Boolean(raw && raw.trim() === 'OK 1');
+  }
+
   async sampleRectLuma(x, y, w, h) {
     const raw = await this.send('LUMA', String(Math.round(x)), String(Math.round(y)), String(Math.max(8, Math.round(w))), String(Math.max(8, Math.round(h)))).catch(() => 'OK 30');
     if (raw && raw.startsWith('OK ')) {

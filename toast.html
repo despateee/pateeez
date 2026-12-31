@@ -191,8 +191,9 @@
         <div class="meta-row">
           <div class="meta" id="toast-meta">PATEEEZ</div>
           <div class="meta-tools">
-            <button class="meta-mini hidden" id="btn-mini-snooze" title="Mute 1h">Im 1h</button>
-            <button class="close-x" id="btn-x" title="Close">×</button>
+            <button class="meta-mini hidden" id="btn-mini-speak" title="Nghe giọng nói">🔊</button>
+            <button class="meta-mini hidden" id="btn-mini-snooze" title="Im 1h">Im 1h</button>
+            <button class="close-x" id="btn-x" title="Đóng">×</button>
           </div>
         </div>
         <div class="text" id="toast-text"></div>
@@ -225,6 +226,7 @@
     const wrapEl = document.getElementById('toast-wrap');
     const shellEl = document.getElementById('bubble-shell');
     const metaEl = document.getElementById('toast-meta');
+    const btnMiniSpeak = document.getElementById('btn-mini-speak');
     const btnMiniSnooze = document.getElementById('btn-mini-snooze');
     const textEl = document.getElementById('toast-text');
     const actionsEl = document.getElementById('toast-actions');
@@ -243,7 +245,11 @@
     let currentLang = 'vi';
     let currentTtsLang = '';
     let autoSpeakEnabled = false;
+    let proactiveSpeakEnabled = false;
+    let ttsVoiceId = '';
     let isSpeaking = false;
+    let currentAudio = null;
+    let ttsPlayToken = 0;
 
     function tr(key) {
       return I18N ? I18N.t(currentLang, key) : key;
@@ -351,39 +357,123 @@
       });
     }
 
+    function setSpeakIcons(speaking) {
+      isSpeaking = Boolean(speaking);
+      const ic = isSpeaking ? '⏹' : '🔊';
+      btnSpeak.textContent = ic;
+      if (btnMiniSpeak) btnMiniSpeak.textContent = ic;
+    }
+
     function stopSpeech() {
-      try { window.speechSynthesis.cancel(); } catch (_) {}
-      isSpeaking = false;
-      btnSpeak.textContent = '🔊';
+      ttsPlayToken += 1;
+      if (currentAudio) {
+        try { currentAudio.pause(); currentAudio.src = ''; } catch (_) {}
+        currentAudio = null;
+      }
+      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (_) {}
+      setSpeakIcons(false);
       window.pateeez.notifySpeaking(false);
     }
 
-    function speakText(raw) {
-      if (!window.speechSynthesis) return;
-      stopSpeech();
-      const plain = stripMdForCopy(raw).replace(/https?:\/\/\S+/g, '').slice(0, 650);
-      if (!plain) return;
+    function splitTtsChunks(text) {
+      const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 720);
+      if (!clean) return [];
+      const parts = clean.split(/(?<=[.!?\n;])\s+/).map((s) => s.trim()).filter(Boolean);
+      const out = [];
+      for (const p of parts) {
+        if (p.length <= 165) {
+          if (out.length && out[out.length - 1].length + p.length + 1 <= 155) {
+            out[out.length - 1] += ' ' + p;
+          } else {
+            out.push(p);
+          }
+        } else {
+          const words = p.split(' ');
+          let cur = '';
+          for (const w of words) {
+            if ((cur + ' ' + w).trim().length > 160 && cur) { out.push(cur); cur = w; }
+            else cur = (cur + ' ' + w).trim();
+          }
+          if (cur) out.push(cur);
+        }
+      }
+      return out.slice(0, 5);
+    }
+
+    function speakFallbackWeb(plain, wantLang, token) {
+      if (!window.speechSynthesis || token !== ttsPlayToken) { stopSpeech(); return; }
       const u = new SpeechSynthesisUtterance(plain);
-      const wantLang = currentTtsLang || (/[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i.test(plain) ? 'vi-VN' : (currentLang === 'en' ? 'en-US' : 'vi-VN'));
       u.lang = wantLang;
       u.rate = 1.05;
       const voices = window.speechSynthesis.getVoices() || [];
       const baseCode = wantLang.split('-')[0].toLowerCase();
-      const bestVoice =
-        voices.find((v) => v.lang.toLowerCase().startsWith(baseCode) && /natural|online|hoaimy|namminh|aria|jenny|guy/i.test(v.name)) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(baseCode));
+      const bestVoice = voices.find((v) => v.lang.toLowerCase().startsWith(baseCode));
       if (bestVoice) u.voice = bestVoice;
       u.onstart = () => {
-        isSpeaking = true;
-        btnSpeak.textContent = '⏹';
+        if (token !== ttsPlayToken) return;
+        setSpeakIcons(true);
         window.pateeez.notifySpeaking(true);
       };
-      u.onend = stopSpeech;
-      u.onerror = stopSpeech;
+      u.onend = () => { if (token === ttsPlayToken) stopSpeech(); };
+      u.onerror = () => { if (token === ttsPlayToken) stopSpeech(); };
       window.speechSynthesis.speak(u);
     }
 
+    async function speakText(raw) {
+      stopSpeech();
+      const plain = stripMdForCopy(raw).replace(/https?:\/\/\S+/g, '').trim();
+      if (!plain) return;
+      const token = ttsPlayToken;
+      const wantLang = currentTtsLang || (/[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i.test(plain) ? 'vi-VN' : (currentLang === 'en' ? 'en-US' : 'vi-VN'));
+
+      if (!window.pateeez.ttsSynthesize) {
+        speakFallbackWeb(plain.slice(0, 650), wantLang, token);
+        return;
+      }
+
+      const chunks = splitTtsChunks(plain);
+      if (!chunks.length) return;
+      setSpeakIcons(true);
+      window.pateeez.notifySpeaking(true);
+
+      const fetchChunk = (c) =>
+        window.pateeez.ttsSynthesize({ text: c, voiceId: ttsVoiceId, lang: wantLang }).catch(() => ({ ok: false }));
+
+      let nextPromise = fetchChunk(chunks[0]);
+      for (let i = 0; i < chunks.length; i += 1) {
+        if (token !== ttsPlayToken) return;
+        const curPromise = nextPromise;
+        nextPromise = i + 1 < chunks.length ? fetchChunk(chunks[i + 1]) : null;
+        const res = await curPromise;
+        if (token !== ttsPlayToken) return;
+        if (!res?.ok || !res.dataUrl) {
+          if (i === 0) speakFallbackWeb(plain.slice(0, 650), wantLang, token);
+          else stopSpeech();
+          return;
+        }
+      await new Promise((resolve) => {
+          const audio = new Audio(res.dataUrl);
+          if (typeof res.playbackRate === 'number' && res.playbackRate > 0.5) {
+            audio.playbackRate = res.playbackRate;
+          }
+          currentAudio = audio;
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          };
+          audio.onended = done;
+          audio.onerror = done;
+          const p = audio.play();
+          if (p && typeof p.catch === 'function') p.catch(done);
+        });
+      }
+      if (token === ttsPlayToken) stopSpeech();
+    }
+
     document.getElementById('btn-x').addEventListener('click', () => { stopSpeech(); window.pateeez.toastDismiss(); });
+    if (btnMiniSpeak) btnMiniSpeak.addEventListener('click', () => { if (isSpeaking) stopSpeech(); else speakText(currentRawText); });
     btnMiniSnooze.addEventListener('click', () => { stopSpeech(); window.pateeez.toastSnooze(60); });
     btnLink.addEventListener('click', () => {
       if (currentUrl) window.pateeez.openExternal(currentUrl);
@@ -422,6 +512,7 @@
       const isInstantTr = Boolean(data.isInstantTranslate);
       currentUrl = data.url || '';
       currentRawText = data.text || '';
+      if (data.ttsVoice) ttsVoiceId = data.ttsVoice;
 
       stopSpeech();
       shellEl.classList.toggle('compact', isCompact);
@@ -430,6 +521,7 @@
       wrapEl.classList.toggle('align-left', data.tailSide === 'left');
 
       metaEl.textContent = data.badge || 'PATEEEZ';
+      if (btnMiniSpeak) btnMiniSpeak.classList.toggle('hidden', !(isCompact && Boolean(currentRawText)));
       btnMiniSnooze.textContent = tr('toastMute1h');
       btnMiniSnooze.classList.toggle('hidden', !isCompact || !data.proactive);
 
@@ -451,14 +543,19 @@
       btnCopy.classList.toggle('hidden', !isAnswer);
       btnPaste.classList.toggle('hidden', !isAnswer || isGameReview);
       btnAiPolish.classList.toggle('hidden', !isInstantTr);
-      btnSpeak.classList.toggle('hidden', !isAnswer);
+      btnSpeak.classList.toggle('hidden', !isAnswer && !data.proactive);
       btnFullChat.classList.toggle('hidden', !isAnswer || isInstantTr || isGameReview);
       btnOk.textContent = isAnswer ? tr('toastClose') : tr('toastOk');
       btnOk.classList.toggle('hidden', isCompact && isNews);
       btnChat.classList.toggle('hidden', isAnswer || isCompact);
       btnSnooze.classList.toggle('hidden', isAnswer || isCompact);
 
-      if (isAnswer && autoSpeakEnabled && data.speakNow) {
+      const shouldAutoSpeak =
+        !data.streaming &&
+        (Boolean(data.forceSpeak) ||
+          (isAnswer && autoSpeakEnabled && Boolean(data.speakNow)) ||
+          (Boolean(data.proactive) && proactiveSpeakEnabled && Boolean(data.speakNow)));
+      if (shouldAutoSpeak) {
         speakText(currentRawText);
       }
     }
@@ -487,6 +584,23 @@
     }
 
     window.pateeez.onToastShow((data) => applyBubblePayload(data));
+    if (window.pateeez.onToastTail) {
+      window.pateeez.onToastTail((d) => {
+        if (!d) return;
+        shellEl.classList.toggle('tail-right', d.tailSide !== 'left');
+        shellEl.classList.toggle('tail-left', d.tailSide === 'left');
+        wrapEl.classList.toggle('align-left', d.tailSide === 'left');
+      });
+    }
+    if (window.pateeez.onToastStream) {
+      window.pateeez.onToastStream((data) => {
+        if (!data?.text) return;
+        currentRawText = data.text;
+        textEl.innerHTML = richMd(currentRawText);
+        wireLinks();
+        textEl.scrollTop = textEl.scrollHeight;
+      });
+    }
     if (window.pateeez.onToastSurface) {
       window.pateeez.onToastSurface((d) => {
         document.body.classList.toggle('theme-light', Boolean(d?.light));
@@ -498,6 +612,8 @@
         if (!cfg) return;
         if (cfg.lang) currentLang = cfg.lang;
         if (typeof cfg.autoSpeak === 'boolean') autoSpeakEnabled = cfg.autoSpeak;
+        if (typeof cfg.proactiveSpeak === 'boolean') proactiveSpeakEnabled = cfg.proactiveSpeak;
+        if (typeof cfg.ttsVoice === 'string' && cfg.ttsVoice) ttsVoiceId = cfg.ttsVoice;
         if (typeof cfg.glassOpacity === 'number') {
           const a = Math.max(0.15, Math.min(0.95, cfg.glassOpacity / 100));
           document.documentElement.style.setProperty('--glass-a', a.toFixed(2));
