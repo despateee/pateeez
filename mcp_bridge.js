@@ -355,6 +355,7 @@ class AntigravityMcpHub {
       if (!map) continue;
       for (const [name, spec] of Object.entries(map)) {
         if (!spec || typeof spec !== 'object' || !spec.command) continue;
+        if (String(name).toLowerCase() === 'pateeez') continue; // Never self-connect
         if (next.has(name)) continue;
         const userDis = overrides.disabledServers && Object.prototype.hasOwnProperty.call(overrides.disabledServers, name)
           ? Boolean(overrides.disabledServers[name])

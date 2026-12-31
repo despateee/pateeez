@@ -1,0 +1,49 @@
+{
+  "pateeez-expression-sync": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./bin/pateeez_sync_hook.mjs",
+        "timeout": 2
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./bin/pateeez_sync_hook.mjs",
+        "timeout": 2
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./bin/pateeez_sync_hook.mjs",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./bin/pateeez_sync_hook.mjs",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./bin/pateeez_sync_hook.mjs",
+        "timeout": 2
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "pateeez": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/bin/pateeez_mcp_server.mjs"
+      ]
+    }
+  }
+}

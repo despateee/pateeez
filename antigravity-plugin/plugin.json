@@ -1,0 +1,12 @@
+{
+  "name": "pateeez",
+  "displayName": "PATEEEZ Companion MCP",
+  "version": "1.0.0",
+  "description": "Kết nối hai chiều siêu thông minh giữa Antigravity và PATEEEZ V1: tự động đồng bộ 50 biểu cảm 3D & Phân Thân Lượng Tử theo trạng thái làm việc của Antigravity, thông báo giọng nói/bong bóng kính lỏng, hiển thị ảnh ngay trong quả cầu sao và dùng chung Kho Ký Ức.",
+  "author": {
+    "name": "despateee",
+    "url": "https://github.com/despateee"
+  },
+  "homepage": "https://github.com/despateee/pateeez",
+  "repository": "https://github.com/despateee/pateeez"
+}

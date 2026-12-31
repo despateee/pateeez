@@ -65,6 +65,13 @@ contextBridge.exposeInMainWorld('pateeez', {
   mcpRemoveServer: (name) => ipcRenderer.invoke('mcp:remove-server', name),
   mcpOpenAgyLogin: () => ipcRenderer.invoke('mcp:agy-login'),
 
+  // Antigravity Two-Way Neural Link (Optional Plugin + Live Expression Sync)
+  antigravityStatus: () => ipcRenderer.invoke('antigravity:status'),
+  antigravityToggle: (enabled) => ipcRenderer.invoke('antigravity:toggle', { enabled }),
+  antigravitySyncPlugin: () => ipcRenderer.invoke('antigravity:sync-plugin'),
+  antigravityTestSync: () => ipcRenderer.invoke('antigravity:test-sync'),
+  onHudAntigravityUpdated: (cb) => ipcRenderer.on('hud:antigravity-updated', (_e, data) => cb(data)),
+
   // Region Snipping Overlay APIs (Alt+S)
   snipDone: (data) => ipcRenderer.send('snip:done', data),
   snipCancel: () => ipcRenderer.send('snip:cancel'),

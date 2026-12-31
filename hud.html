@@ -445,6 +445,29 @@
         <div class="stab-pane hidden" id="stab-mcp">
           <div class="glass-card">
             <div class="field-row">
+              <span class="field-label">✦ Antigravity Neural Link (Tùy chọn · MCP + Biểu cảm)</span>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <span class="conn-badge" id="adv-anti-badge">...</span>
+                <button type="button" class="switch-btn on" id="btn-anti-link-toggle">BẬT</button>
+              </div>
+            </div>
+            <div class="tiny-sub" id="adv-anti-sub">Tự cài Plugin MCP <code>pateeez</code> vào Antigravity (<code>~/.gemini/config/plugins/pateeez</code>): Antigravity thấy PATEEEZ ngay trong mục MCP, tự đồng bộ 50 biểu cảm + Phân thân khi suy luận/vẽ/chạy lệnh và cho phép dùng <code>/anti</code> trực tiếp.</div>
+            <div class="clean-switch-inline">
+              <span>🎭 Tự đồng bộ biểu cảm &amp; Phân thân theo tiến trình Antigravity</span>
+              <button type="button" class="switch-btn on" id="btn-anti-expr-sync">BẬT</button>
+            </div>
+            <div class="clean-switch-inline">
+              <span>🔔 Báo bong bóng gọn khi Antigravity làm xong tác vụ dài</span>
+              <button type="button" class="switch-btn on" id="btn-anti-done-notify">BẬT</button>
+            </div>
+            <div class="add-note-row">
+              <button type="button" class="chip-btn accent" id="btn-anti-sync-plugin">🔄 Cài / Đồng bộ Plugin Anti</button>
+              <button type="button" class="chip-btn" id="btn-anti-test-sync">🎭 Thử đồng bộ biểu cảm</button>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="field-row">
               <span class="field-label">⚡ Kết nối Siêu Trí Tuệ · Antigravity MCP Hub</span>
               <div style="display:flex;align-items:center;gap:5px;">
                 <span class="conn-badge ok" id="adv-mcp-badge">...</span>

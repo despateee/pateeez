@@ -39,7 +39,7 @@ const SERVER_INTENT_HINTS = {
 };
 
 const EXPLICIT_MCP_PREFIX_RE = /^\/(mcp|cad|su|sketchup|rhino|pilot|cua)\b/i;
-const EXPLICIT_AGY_PREFIX_RE = /^\/(agy|antigravity|workfull|work2d|work3d|workswarm)\b/i;
+const EXPLICIT_AGY_PREFIX_RE = /^\/(anti|agy|antigravity|workfull|work2d|work3d|workswarm)\b/i;
 const MCP_TOOL_CALL_RE = /<<<\s*MCP_CALL\s*(\{[\s\S]*?\})\s*>>>/i;
 
 function parseExplicitCommand(rawText) {
@@ -53,6 +53,7 @@ function parseExplicitCommand(rawText) {
       work2d: 'aa-cad',
       work3d: 'aa-sketchup',
       workswarm: 'aa-arch',
+      anti: '',
       agy: '',
       antigravity: '',
     };

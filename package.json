@@ -61,6 +61,8 @@
       "squad_physics.js",
       "mcp_bridge.js",
       "super_agent.js",
+      "antigravity_link.js",
+      "antigravity-plugin/**/*",
       "gemini_browser.mjs",
       "web_squad_bridge.mjs",
       "win32_patch.ps1",

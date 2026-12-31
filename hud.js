@@ -242,6 +242,7 @@
   let activePane = 'none';
   let settingsView = 'control'; // 'control' (Apple-minimal Control Center) | 'advanced' (Full tabs)
   let currentMcpSnapshot = { servers: [], enabledCount: 0, runningCount: 0, totalCachedTools: 0, agyAvailable: false, agyAgents: [] };
+  let currentAntiStatus = { antigravityDetected: false, linkEnabled: false, pluginInstalled: false, liveConnected: false };
   let autoSaveBotTimer = null;
   const busyBots = new Set(); // Per-bot concurrent lock: chatting with Bot A never blocks Bot B!
   let activeShape = 'sphere';
@@ -2316,17 +2317,20 @@
     const mcpOn = currentConfig.mcpEnabled !== false;
     const autoOn = currentConfig.mcpAutoRoute !== false;
     const snap = currentMcpSnapshot || { servers: [], enabledCount: 0, totalCachedTools: 0, agyAvailable: false, agyAgents: [] };
-    const badgeTxt = !mcpOn
+    const anti = currentAntiStatus || {};
+    const antiOn = Boolean(anti.linkEnabled);
+    const antiTag = antiOn ? (anti.liveConnected ? 'Anti Live · ' : 'Anti ON · ') : '';
+    const badgeTxt = !mcpOn && !antiOn
       ? (isEn() ? 'Disabled' : 'Đang tắt')
       : snap.totalCachedTools > 0
-      ? `${snap.enabledCount} MCP · ${snap.totalCachedTools} tools`
-      : `${snap.enabledCount} MCP ${isEn() ? 'ready' : 'sẵn sàng'}`;
+      ? `${antiTag}${snap.enabledCount} MCP · ${snap.totalCachedTools} tools`
+      : `${antiTag}${snap.enabledCount} MCP ${isEn() ? 'ready' : 'sẵn sàng'}`;
 
     for (const id of ['cc-mcp-badge', 'adv-mcp-badge']) {
       const el = document.getElementById(id);
       if (el) {
         el.textContent = badgeTxt;
-        el.className = `conn-badge ${mcpOn && snap.enabledCount > 0 ? 'ok' : 'warn'}`;
+        el.className = `conn-badge ${(mcpOn && snap.enabledCount > 0) || antiOn ? 'ok' : 'warn'}`;
       }
     }
     for (const id of ['btn-cc-mcp-toggle', 'btn-adv-mcp-toggle']) {
@@ -2342,12 +2346,78 @@
       bAuto.textContent = autoOn ? onTxt : offTxt;
     }
 
-    // Control Center compact clickable server pills
+    // Antigravity Neural Link (Optional Two-Way MCP + Expression Sync) controls
+    const antiBadge = document.getElementById('adv-anti-badge');
+    const antiSub = document.getElementById('adv-anti-sub');
+    const bAntiLink = document.getElementById('btn-anti-link-toggle');
+    const bAntiExpr = document.getElementById('btn-anti-expr-sync');
+    const bAntiDone = document.getElementById('btn-anti-done-notify');
+    if (bAntiLink) {
+      bAntiLink.classList.toggle('on', antiOn);
+      bAntiLink.textContent = antiOn ? onTxt : offTxt;
+    }
+    if (bAntiExpr) {
+      const exprOn = currentConfig.antigravityExprSync !== false;
+      bAntiExpr.classList.toggle('on', exprOn);
+      bAntiExpr.textContent = exprOn ? onTxt : offTxt;
+    }
+    if (bAntiDone) {
+      const doneOn = currentConfig.antigravityDoneNotify !== false;
+      bAntiDone.classList.toggle('on', doneOn);
+      bAntiDone.textContent = doneOn ? onTxt : offTxt;
+    }
+    if (antiBadge) {
+      if (!antiOn) {
+        antiBadge.textContent = isEn() ? 'Optional · OFF' : 'Tùy chọn · TẮT';
+        antiBadge.className = 'conn-badge';
+      } else if (anti.liveConnected) {
+        antiBadge.textContent = isEn() ? `Live · ${anti.livePhase || 'sync'}` : `Live · đồng bộ`;
+        antiBadge.className = 'conn-badge ok';
+      } else if (anti.pluginInstalled) {
+        antiBadge.textContent = isEn() ? `Plugin Ready · :${anti.port || ''}` : `Plugin sẵn sàng · :${anti.port || ''}`;
+        antiBadge.className = 'conn-badge ok';
+      } else {
+        antiBadge.textContent = isEn() ? 'Antigravity not found' : 'Chưa thấy Antigravity';
+        antiBadge.className = 'conn-badge warn';
+      }
+    }
+    if (antiSub && anti.pluginInstalled) {
+      antiSub.textContent = anti.liveConnected
+        ? (isEn()
+          ? `Connected live with Antigravity (port ${anti.port}, ${anti.totalEvents || 0} synced events). Expressions & Fission auto-sync in real time.`
+          : `Đang kết nối trực tiếp với Antigravity (cổng ${anti.port}, đã đồng bộ ${anti.totalEvents || 0} sự kiện). Biểu cảm & Phân thân tự đồng bộ theo thời gian thực.`)
+        : (isEn()
+          ? `Plugin installed at ~/.gemini/config/plugins/pateeez (port ${anti.port || 'off'}). Reload Antigravity once to see MCP server "pateeez" and live expression sync.`
+          : `Đã cài Plugin MCP "pateeez" vào ~/.gemini/config/plugins/pateeez (cổng ${anti.port || 'tắt'}). Mở/tải lại phiên Antigravity là thấy ngay MCP PATEEEZ & tự đồng bộ biểu cảm.`);
+    }
+
+    // Control Center compact clickable server pills (Antigravity Neural Link pill FIRST + MCP servers)
     const ccList = document.getElementById('cc-mcp-pills');
     if (ccList) {
       ccList.innerHTML = '';
+      const antiPill = document.createElement('button');
+      antiPill.type = 'button';
+      antiPill.className = `cc-pill${antiOn ? ' on' : ''}`;
+      antiPill.innerHTML = `<span class="${antiOn ? 'cc-dot-ok' : 'cc-dot-off'}"></span><span>✦ Antigravity${anti.liveConnected ? ' · Live' : ''}</span>`;
+      antiPill.title = isEn()
+        ? 'Toggle optional Antigravity MCP Plugin & live expression sync'
+        : 'Bật/Tắt tùy chọn Kết nối MCP với Antigravity & tự đồng bộ biểu cảm';
+      antiPill.addEventListener('click', async () => {
+        if (!window.pateeez.antigravityToggle) return;
+        const r = await window.pateeez.antigravityToggle(!antiOn);
+        if (r?.status) {
+          currentAntiStatus = r.status;
+          currentConfig.antigravityLinkEnabled = Boolean(r.status.linkEnabled);
+          renderMcpUI();
+        }
+      });
+      ccList.appendChild(antiPill);
+
       if (!snap.servers.length) {
-        ccList.innerHTML = `<span class="tiny-sub">${isEn() ? 'No Antigravity MCP servers found — add one in Advanced.' : 'Chưa thấy MCP trong Antigravity — thêm ở Nâng cao.'}</span>`;
+        const hint = document.createElement('span');
+        hint.className = 'tiny-sub';
+        hint.textContent = isEn() ? 'Add external MCPs in Advanced.' : 'Thêm MCP ngoài ở Nâng cao.';
+        ccList.appendChild(hint);
       } else {
         for (const s of snap.servers) {
           const b = document.createElement('button');
@@ -2432,14 +2502,26 @@
   }
 
   async function refreshMcpUI(forceScan = false) {
-    if (!window.pateeez.mcpGetStatus) return;
-    const snap = forceScan && window.pateeez.mcpRefresh
-      ? await window.pateeez.mcpRefresh(true).catch(() => null)
-      : await window.pateeez.mcpGetStatus().catch(() => null);
-    if (snap) {
-      currentMcpSnapshot = snap;
-      renderMcpUI();
-    }
+    const [snap, antiSt] = await Promise.all([
+      window.pateeez.mcpGetStatus
+        ? (forceScan && window.pateeez.mcpRefresh
+            ? window.pateeez.mcpRefresh(true).catch(() => null)
+            : window.pateeez.mcpGetStatus().catch(() => null))
+        : Promise.resolve(null),
+      window.pateeez.antigravityStatus ? window.pateeez.antigravityStatus().catch(() => null) : Promise.resolve(null),
+    ]);
+    if (snap) currentMcpSnapshot = snap;
+    if (antiSt) currentAntiStatus = antiSt;
+    if (snap || antiSt) renderMcpUI();
+  }
+
+  if (window.pateeez.onHudAntigravityUpdated) {
+    window.pateeez.onHudAntigravityUpdated((st) => {
+      if (st) {
+        currentAntiStatus = st;
+        renderMcpUI();
+      }
+    });
   }
 
   // Wire Control Center & MCP Hub interactive listeners once
@@ -2510,6 +2592,57 @@
   }
   const bAgyLogin = document.getElementById('btn-agy-login');
   if (bAgyLogin) bAgyLogin.addEventListener('click', () => window.pateeez.mcpOpenAgyLogin && window.pateeez.mcpOpenAgyLogin());
+
+  const bAntiToggle = document.getElementById('btn-anti-link-toggle');
+  if (bAntiToggle) {
+    bAntiToggle.addEventListener('click', async () => {
+      if (!window.pateeez.antigravityToggle) return;
+      const next = !Boolean(currentAntiStatus?.linkEnabled);
+      const r = await window.pateeez.antigravityToggle(next);
+      if (r?.status) {
+        currentAntiStatus = r.status;
+        currentConfig.antigravityLinkEnabled = Boolean(r.status.linkEnabled);
+        renderMcpUI();
+      }
+    });
+  }
+  const bAntiExpr = document.getElementById('btn-anti-expr-sync');
+  if (bAntiExpr) {
+    bAntiExpr.addEventListener('click', async () => {
+      currentConfig.antigravityExprSync = currentConfig.antigravityExprSync === false;
+      renderMcpUI();
+      await window.pateeez.saveConfig({ antigravityExprSync: currentConfig.antigravityExprSync });
+    });
+  }
+  const bAntiDone = document.getElementById('btn-anti-done-notify');
+  if (bAntiDone) {
+    bAntiDone.addEventListener('click', async () => {
+      currentConfig.antigravityDoneNotify = currentConfig.antigravityDoneNotify === false;
+      renderMcpUI();
+      await window.pateeez.saveConfig({ antigravityDoneNotify: currentConfig.antigravityDoneNotify });
+    });
+  }
+  const bAntiSync = document.getElementById('btn-anti-sync-plugin');
+  if (bAntiSync) {
+    bAntiSync.addEventListener('click', async () => {
+      if (!window.pateeez.antigravitySyncPlugin) return;
+      const orig = bAntiSync.textContent;
+      bAntiSync.textContent = '⏳ Đang cài...';
+      const r = await window.pateeez.antigravitySyncPlugin();
+      if (r?.status) currentAntiStatus = r.status;
+      renderMcpUI();
+      bAntiSync.textContent = r?.ok ? '✓ Đã đồng bộ!' : '⚠ Lỗi cài';
+      setTimeout(() => { bAntiSync.textContent = orig; }, 1800);
+    });
+  }
+  const bAntiTest = document.getElementById('btn-anti-test-sync');
+  if (bAntiTest) {
+    bAntiTest.addEventListener('click', async () => {
+      if (!window.pateeez.antigravityTestSync) return;
+      window.pateeez.closeHud();
+      await window.pateeez.antigravityTestSync();
+    });
+  }
   const bMcpTry = document.getElementById('btn-mcp-try-slash');
   if (bMcpTry) {
     bMcpTry.addEventListener('click', () => {
