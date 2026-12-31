@@ -3712,6 +3712,29 @@ function hideSecondaryToast() {
   if (toastWin2 && !toastWin2.isDestroyed()) toastWin2.hide();
 }
 
+let lastToastSurface = { light: false, luma: 30, bgRgb: [28, 30, 36] };
+
+async function probeToastSurfaceBeforeShow(pos, fallbackSurface = lastToastSurface) {
+  if (!winDaemon || !pos) return fallbackSurface;
+  try {
+    // Sample real background RGB & luma BEFORE toast moves/shows (0% self-capture, ~18ms, capped at 85ms)
+    const cx = pos.x + Math.round(TOAST_W / 2);
+    const cy = pos.y + Math.round(TOAST_H / 2);
+    const res = await Promise.race([
+      sampleDipRingSurface(cx, cy, 112),
+      new Promise((resolve) => setTimeout(() => resolve(null), 85)),
+    ]);
+    if (res && Number.isFinite(res.luma)) {
+      return {
+        light: res.luma >= 140,
+        luma: res.luma,
+        bgRgb: [res.r, res.g, res.b],
+      };
+    }
+  } catch (_) {}
+  return fallbackSurface;
+}
+
 function showSecondaryToast({ text, state = 'wink', badge = 'CLAUDE', anchorBotId = null, compact = true, isAnswer = false, speakNow = false, forceSpeak = false, durationMs = 11000 }) {
   if (isStealthHidden && !isAnswer) return;
   const w2 = ensureToastWin2();
@@ -3732,14 +3755,22 @@ function showSecondaryToast({ text, state = 'wink', badge = 'CLAUDE', anchorBotI
       else pos.y = clamp(pos.y < b1.y ? above : below, wa.y + 12, wa.y + wa.height - TOAST_H - 12);
     }
   }
-  moveWindowPreserveSize(w2, pos.x, pos.y, TOAST_W, TOAST_H);
+  const alreadyVisibleHere =
+    w2.isVisible() &&
+    Number.isFinite(lastToast2Bounds.x) &&
+    Math.hypot(pos.x - lastToast2Bounds.x, pos.y - lastToast2Bounds.y) < 48;
   isToast2Visible = true;
   activeToast2BotId = anchorBotId || null;
-  lastToast2Bounds = { x: pos.x, y: pos.y, tailSide: pos.tailSide };
   clearTimeout(toast2HideTimer);
 
-  const push = () => {
-    if (!w2 || w2.isDestroyed()) return;
+  const push = async () => {
+    if (!w2 || w2.isDestroyed() || !isToast2Visible) return;
+    const surface = alreadyVisibleHere
+      ? lastToastSurface
+      : await probeToastSurfaceBeforeShow(pos, { light: lastOrbLightSurface, luma: lastOrbLightSurface ? 210 : 30, bgRgb: lastOrbLightSurface ? [238, 242, 248] : [28, 30, 36] });
+    if (!w2 || w2.isDestroyed() || !isToast2Visible) return;
+    lastToast2Bounds = { x: pos.x, y: pos.y, tailSide: pos.tailSide };
+    moveWindowPreserveSize(w2, pos.x, pos.y, TOAST_W, TOAST_H);
     w2.webContents.send('toast:show', {
       text,
       state,
@@ -3753,7 +3784,9 @@ function showSecondaryToast({ text, state = 'wink', badge = 'CLAUDE', anchorBotI
       speakNow,
       forceSpeak,
       ttsVoice: loadConfig().ttsVoice,
-      light: lastOrbLightSurface,
+      glassOpacity: loadConfig().glassOpacity,
+      light: surface.light,
+      surface,
     });
     w2.showInactive();
     startToastClickAwayWatcher();
@@ -4152,12 +4185,25 @@ function showWhisperToast({
   isToastVisible = true;
   activeToastBotId = anchorBotId || 'pateeez-prime';
 
-  const revealBubbleNow = () => {
+  const revealBubbleNow = async () => {
     if (toastArrivalPoll) { clearInterval(toastArrivalPoll); toastArrivalPoll = null; }
     if (!toastWin || toastWin.isDestroyed() || !isToastVisible) return;
     if (isHudOpen && !allowOverBar && !['bar', 'bar_ctx'].includes(currentHudMode)) return;
     const liveCenter = getBotOrbCenter(activeToastBotId);
     const pos = computeSpeechBubblePos(TOAST_W, TOAST_H, liveCenter);
+
+    // Sample true surface RGB & luma BEFORE moving/showing toastWin (0% self-capture, instant live see-through)
+    const alreadyVisibleHere =
+      toastWin.isVisible() &&
+      Number.isFinite(lastToastBounds.x) &&
+      Math.hypot(pos.x - lastToastBounds.x, pos.y - lastToastBounds.y) < 48;
+    const surface = alreadyVisibleHere
+      ? lastToastSurface
+      : await probeToastSurfaceBeforeShow(pos, lastToastSurface);
+    lastToastSurface = surface;
+
+    if (!toastWin || toastWin.isDestroyed() || !isToastVisible) return;
+    if (isHudOpen && !allowOverBar && !['bar', 'bar_ctx'].includes(currentHudMode)) return;
     lastToastBounds = { x: pos.x, y: pos.y, tailSide: pos.tailSide };
     moveWindowPreserveSize(toastWin, pos.x, pos.y, TOAST_W, TOAST_H);
     toastWin.webContents.send('toast:show', {
@@ -4178,15 +4224,10 @@ function showWhisperToast({
       speakNow,
       forceSpeak,
       ttsVoice: loadConfig().ttsVoice,
-      light: false,
+      glassOpacity: loadConfig().glassOpacity,
+      light: surface.light,
+      surface,
     });
-    if (winDaemon) {
-      captureDipBackdrop({ x: pos.x, y: pos.y, width: TOAST_W, height: TOAST_H }, 220).then((res) => {
-        if (toastWin && !toastWin.isDestroyed()) {
-          toastWin.webContents.send('toast:surface', { light: res.luma >= 145, backdrop: res.dataUrl });
-        }
-      }).catch(() => {});
-    }
     toastWin.showInactive();
     startToastClickAwayWatcher();
     reassertTopmostWindows();

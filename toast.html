@@ -5,35 +5,31 @@
   <title></title>
   <style>
     :root {
-      --glass-a: 0.80;
-      --frost-img: none;
-      --frost-on: 0;
-      --glass-bg: rgba(11, 14, 22, var(--glass-a));
-      --glass-border: rgba(255, 255, 255, 0.19);
-      --glass-highlight: rgba(255, 255, 255, 0.22);
-      --ink: #f8fafc;
-      --ink-muted: rgba(226, 232, 240, 0.78);
-      --ink-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.52);
-      --btn-bg: rgba(255, 255, 255, 0.09);
-      --btn-border: rgba(255, 255, 255, 0.19);
-      --btn-hover: rgba(255, 255, 255, 0.18);
-      --code-bg: rgba(6, 9, 16, 0.52);
-      --tail-fill: rgba(11, 14, 22, var(--glass-a));
-      --tail-stroke: rgba(255, 255, 255, 0.20);
+      --glass-a: 0.56;
+      --glass-bg: rgba(20, 22, 28, var(--glass-a));
+      --glass-border: rgba(255, 255, 255, 0.15);
+      --glass-highlight: rgba(255, 255, 255, 0.16);
+      --ink: #ffffff;
+      --ink-muted: rgba(226, 232, 240, 0.80);
+      --ink-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.72), 0 0 8px rgba(0, 0, 0, 0.32);
+      --btn-bg: rgba(255, 255, 255, 0.065);
+      --btn-border: rgba(255, 255, 255, 0.16);
+      --btn-hover: rgba(255, 255, 255, 0.16);
+      --code-bg: rgba(0, 0, 0, 0.34);
+      --tail-fill: var(--glass-bg);
+      --tail-stroke: rgba(255, 255, 255, 0.16);
     }
     body.theme-light {
-      --glass-bg: rgba(248, 250, 252, calc(var(--glass-a) + 0.05));
-      --glass-border: rgba(15, 23, 42, 0.17);
-      --glass-highlight: rgba(255, 255, 255, 0.92);
+      --glass-border: rgba(15, 23, 42, 0.14);
+      --glass-highlight: rgba(255, 255, 255, 0.76);
       --ink: #0f172a;
       --ink-muted: rgba(15, 23, 42, 0.72);
-      --ink-shadow: none;
-      --btn-bg: rgba(15, 23, 42, 0.065);
-      --btn-border: rgba(15, 23, 42, 0.17);
-      --btn-hover: rgba(15, 23, 42, 0.14);
-      --code-bg: rgba(15, 23, 42, 0.075);
-      --tail-fill: rgba(248, 250, 252, calc(var(--glass-a) + 0.05));
-      --tail-stroke: rgba(15, 23, 42, 0.17);
+      --ink-shadow: 0 0 6px rgba(255, 255, 255, 0.72), 0 1px 1px rgba(255, 255, 255, 0.85);
+      --btn-bg: rgba(15, 23, 42, 0.055);
+      --btn-border: rgba(15, 23, 42, 0.15);
+      --btn-hover: rgba(15, 23, 42, 0.12);
+      --code-bg: rgba(15, 23, 42, 0.08);
+      --tail-stroke: rgba(15, 23, 42, 0.15);
     }
     * { box-sizing: border-box; user-select: none; }
     html, body {
@@ -64,10 +60,9 @@
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
-    /* REAL FROSTED VISIONOS LIQUID GLASS — ZERO STARS, ZERO CLUTTER, ZERO SHADOW SMUDGE */
+    /* TRUE LIVE SEE-THROUGH CHAMELEON GLASS — REAL BACKGROUND SHINES DIRECTLY THROUGH, ZERO OPAQUE JPEG SMUDGE */
     .pill {
       position: relative;
-      isolation: isolate;
       width: 100%;
       max-height: 236px;
       padding: 10px 13px;
@@ -80,22 +75,8 @@
       display: flex;
       flex-direction: column;
     }
-    .pill::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      z-index: -2;
-      pointer-events: none;
-      background-image: var(--frost-img);
-      background-attachment: fixed;
-      background-position: 0 0;
-      background-size: 478px 268px;
-      background-repeat: no-repeat;
-      opacity: var(--frost-on);
-    }
     @media (prefers-reduced-transparency: reduce) {
-      :root { --frost-on: 0 !important; --glass-a: 0.94 !important; }
+      :root { --glass-a: 0.92 !important; }
     }
     .bubble-shell.compact .pill {
       padding: 8px 11px;
@@ -250,6 +231,57 @@
     let isSpeaking = false;
     let currentAudio = null;
     let ttsPlayToken = 0;
+    let currentGlassPct = 78;
+    let currentSurface = { light: false, luma: 30, bgRgb: [28, 30, 36] };
+
+    function syncBubbleGlass() {
+      const root = document.documentElement;
+      const isLight = Boolean(currentSurface.light);
+      const luma = Number.isFinite(currentSurface.luma) ? currentSurface.luma : (isLight ? 210 : 30);
+      const rgb = Array.isArray(currentSurface.bgRgb) && currentSurface.bgRgb.length >= 3
+        ? currentSurface.bgRgb
+        : (isLight ? [242, 246, 250] : [28, 30, 36]);
+
+      document.body.classList.toggle('theme-light', isLight);
+
+      // True live transparency scaled cleanly by user's glassOpacity slider + gentle mid-tone legibility floor
+      const pct = Math.max(15, Math.min(95, Number(currentGlassPct) || 78));
+      const baseAlpha = Math.max(0.14, Math.min(0.76, (pct / 100) * 0.72));
+      const midDist = Math.abs(luma - 140);
+      const midBoost = midDist < 42 ? (1 - midDist / 42) * 0.11 : 0;
+      const alpha = Math.min(0.84, baseAlpha + midBoost);
+
+      // Chameleon tint derived directly from real sampled background RGB (zero foreign navy/purple hue cast)
+      let tr, tg, tb;
+      if (isLight) {
+        tr = Math.round(rgb[0] * 0.55 + 255 * 0.45);
+        tg = Math.round(rgb[1] * 0.55 + 255 * 0.45);
+        tb = Math.round(rgb[2] * 0.55 + 255 * 0.45);
+      } else {
+        tr = Math.round(rgb[0] * 0.62);
+        tg = Math.round(rgb[1] * 0.62);
+        tb = Math.round(rgb[2] * 0.62);
+      }
+
+      const bgStr = `rgba(${tr}, ${tg}, ${tb}, ${alpha.toFixed(3)})`;
+      root.style.setProperty('--glass-a', alpha.toFixed(3));
+      root.style.setProperty('--glass-bg', bgStr);
+      root.style.setProperty('--tail-fill', bgStr);
+    }
+
+    function applyBubbleSurface(d) {
+      if (!d || typeof d !== 'object') return;
+      if (typeof d.light === 'boolean') currentSurface.light = d.light;
+      if (Number.isFinite(d.luma)) currentSurface.luma = d.luma;
+      if (Array.isArray(d.bgRgb) && d.bgRgb.length >= 3) {
+        currentSurface.bgRgb = [
+          Math.max(0, Math.min(255, Math.round(d.bgRgb[0]))),
+          Math.max(0, Math.min(255, Math.round(d.bgRgb[1]))),
+          Math.max(0, Math.min(255, Math.round(d.bgRgb[2]))),
+        ];
+      }
+      syncBubbleGlass();
+    }
 
     function tr(key) {
       return I18N ? I18N.t(currentLang, key) : key;
@@ -505,8 +537,13 @@
 
     function applyBubblePayload(data) {
       if (data.lang) currentLang = data.lang;
-      if (typeof data.light === 'boolean') {
-        document.body.classList.toggle('theme-light', data.light);
+      if (typeof data.glassOpacity === 'number') {
+        currentGlassPct = Math.max(15, Math.min(95, Math.round(data.glassOpacity)));
+      }
+      if (data.surface && typeof data.surface === 'object') {
+        applyBubbleSurface(data.surface);
+      } else if (typeof data.light === 'boolean') {
+        applyBubbleSurface({ light: data.light });
       }
       currentTtsLang = data.ttsLang || '';
       const isNews = Boolean(data.url);
@@ -564,29 +601,6 @@
       }
     }
 
-    function applyFrostedBackdrop(dataUrl) {
-      if (!dataUrl) {
-        document.documentElement.style.setProperty('--frost-on', '0');
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const c = document.createElement('canvas');
-          c.width = img.naturalWidth || 220;
-          c.height = img.naturalHeight || 124;
-          const cx = c.getContext('2d');
-          cx.filter = 'blur(9px) saturate(155%)';
-          // Bleed edges slightly so Gaussian blur has zero dark fringe on border
-          cx.drawImage(img, -12, -12, c.width + 24, c.height + 24);
-          const blurred = c.toDataURL('image/jpeg', 0.80);
-          document.documentElement.style.setProperty('--frost-img', `url("${blurred}")`);
-          document.documentElement.style.setProperty('--frost-on', '1');
-        } catch (_) {}
-      };
-      img.src = dataUrl;
-    }
-
     window.pateeez.onToastShow((data) => applyBubblePayload(data));
     if (window.pateeez.onToastTail) {
       window.pateeez.onToastTail((d) => {
@@ -606,10 +620,7 @@
       });
     }
     if (window.pateeez.onToastSurface) {
-      window.pateeez.onToastSurface((d) => {
-        document.body.classList.toggle('theme-light', Boolean(d?.light));
-        if (typeof d?.backdrop === 'string') applyFrostedBackdrop(d.backdrop);
-      });
+      window.pateeez.onToastSurface((d) => applyBubbleSurface(d));
     }
     if (window.pateeez.onToastConfig) {
       window.pateeez.onToastConfig((cfg) => {
@@ -619,8 +630,8 @@
         if (typeof cfg.proactiveSpeak === 'boolean') proactiveSpeakEnabled = cfg.proactiveSpeak;
         if (typeof cfg.ttsVoice === 'string' && cfg.ttsVoice) ttsVoiceId = cfg.ttsVoice;
         if (typeof cfg.glassOpacity === 'number') {
-          const a = Math.max(0.15, Math.min(0.95, cfg.glassOpacity / 100));
-          document.documentElement.style.setProperty('--glass-a', a.toFixed(2));
+          currentGlassPct = Math.max(15, Math.min(95, Math.round(cfg.glassOpacity)));
+          syncBubbleGlass();
         }
       });
     }
