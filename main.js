@@ -2282,18 +2282,29 @@ async function executeCommand(rawText, opts = {}) {
       }
       // 2. Graceful fallback to `agy` CLI when Antigravity desktop session hasn't synced yet
       if (!agyRes) {
-        agyRes = await mcpHub.runAntigravityMission({
-          prompt: explicitCmd.prompt,
-          agent: explicitCmd.agent || '',
-          onProgress: (ev) => {
-            if (ev.kind === 'tool' && hudWin && !hudWin.isDestroyed()) {
-              hudWin.webContents.send('hud:status', { text: `⚡ Antigravity: ${ev.tool}...` });
-              sendOrbState('scanning', { durationMs: 2800 });
-            } else if (ev.kind === 'text' && opts.onPartial) {
-              opts.onPartial(ev.text);
-            }
-          },
-        });
+        const antiBotNow = squad ? squad.getAntigravityBot(false) : null;
+        if (mcpHub.isQuotaUsageQuestion(explicitCmd.prompt)) {
+          const uRes = await mcpHub.getAntigravityUsage({ lang: getCurrentLang(), botMeta: antiBotNow });
+          if (uRes?.ok && uRes.reply) agyRes = uRes;
+        }
+        if (!agyRes) {
+          agyRes = await mcpHub.runAntigravityMission({
+            prompt: explicitCmd.prompt,
+            agent: explicitCmd.agent || '',
+            model: explicitCmd.agent ? 'gemini-4-carbon-medium' : (antiBotNow?.selectedModel || 'auto'),
+            isHeavy: Boolean(explicitCmd.agent) || AntigravityNeuralLink.isHeavyOrToolPrompt(explicitCmd.prompt),
+            botMeta: antiBotNow,
+            lang: getCurrentLang(),
+            onProgress: (ev) => {
+              if (ev.kind === 'tool' && hudWin && !hudWin.isDestroyed()) {
+                hudWin.webContents.send('hud:status', { text: `⚡ Antigravity: ${ev.tool}...` });
+                sendOrbState('scanning', { durationMs: 2800 });
+              } else if (ev.kind === 'text' && opts.onPartial) {
+                opts.onPartial(ev.text);
+              }
+            },
+          });
+        }
       }
       if (life) life.onAiComplete(agyRes.ok ? 'spark' : 'alert', { ok: agyRes.ok });
       else sendOrbState(agyRes.ok ? 'spark' : 'alert', { durationMs: 3600, burst: true });
@@ -5825,6 +5836,7 @@ ipcMain.handle('hud:session-new', async () => {
   saveSessionsData(data);
   if (geminiBrowser) await geminiBrowser.newChat({ onlyIfRunning: true }).catch(() => {});
   if (antigravityLink) antigravityLink.resetHiddenHistory();
+  if (mcpHub) mcpHub.resetCliConversation();
   sendOrbState('spark', { durationMs: 1400, burst: true });
   return data;
 });
@@ -5893,11 +5905,19 @@ async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScr
     const antiTargetPrompt = debateContext
       ? `[Bối cảnh thảo luận: ${debateContext.prevBotName} vừa nói: "${String(debateContext.prevReply || '').slice(0, 320)}"]\n${promptBody}`
       : promptBody;
+    // 0. Zero-quota instant shortcut for account quota/usage questions (<0.5s via official `agy usage`)
+    if (mcpHub && !validAttach.length && mcpHub.isQuotaUsageQuestion(promptBody)) {
+      const uRes = await mcpHub.getAntigravityUsage({ lang, botMeta: bot });
+      if (uRes?.ok && uRes.reply) {
+        sendBotState(bot.id, 'spark', { durationMs: 3600, burst: true });
+        return { ok: true, state: 'spark', reply: uRes.reply };
+      }
+    }
     const liveAntiReady = Boolean(antigravityLink && antigravityLink.enabled && antigravityLink.getPluginStatus().hasLiveLsSession);
     const explicitCmd = superAgent.parseExplicitCommand(promptBody);
     // 1. Only detour through local Gemini-Web MCP loop when user explicitly typed /mcp|/cad|/su... OR when live Antigravity is offline!
     // (When live Antigravity is online, Antigravity itself already has all MCP servers natively mounted — zero double-hop lag!)
-    if (mcpHub && cfg.mcpEnabled !== false && (explicitCmd?.kind === 'mcp' || (!liveAntiReady && cfg.mcpAutoRoute !== false && !validAttach.length))) {
+    if (mcpHub && cfg.mcpEnabled !== false && (explicitCmd?.kind === 'mcp' || (!liveAntiReady && cfg.mcpAutoRoute !== false && !validAttach.length && AntigravityNeuralLink.isHeavyOrToolPrompt(promptBody)))) {
       const superRes = await superAgent.runSuperAgentLoop({
         userText: explicitCmd?.kind === 'mcp' ? explicitCmd.prompt : promptBody,
         mcpHub,
@@ -5946,6 +5966,10 @@ async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScr
     if (!agyRes && mcpHub) {
       agyRes = await mcpHub.runAntigravityMission({
         prompt: antiTargetPrompt,
+        model: bot.selectedModel || 'auto',
+        isHeavy: AntigravityNeuralLink.isHeavyOrToolPrompt(antiTargetPrompt),
+        botMeta: bot,
+        lang,
         onProgress: (ev) => {
           if (ev.kind === 'tool') {
             sendHudStatus(`⚡ ${bot.name}: ${ev.tool}...`);

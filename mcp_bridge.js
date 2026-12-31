@@ -306,8 +306,13 @@ class AntigravityMcpHub {
     this.servers = new Map(); // name -> { name, source, command, args, env, enabled, toolCount, tools[] }
     this.agyBin = '';
     this.agyAgents = [];
+    this.cliChatConvId = '';
     this.reloadRegistry();
     this.detectAgyCli();
+  }
+
+  resetCliConversation() {
+    this.cliChatConvId = '';
   }
 
   getAntigravityConfigPaths() {
@@ -571,15 +576,160 @@ class AntigravityMcpHub {
     }
   }
 
-  runAntigravityMission({ prompt, agent = '', effort = 'medium', cwd = '', onProgress = null, timeoutMs = 180000 } = {}) {
+  isQuotaUsageQuestion(text = '') {
+    const s = String(text || '').trim();
+    if (!s || s.length > 220) return false;
+    if (/(autocad|\.dwg|\.dxf|sketchup|\.skp|rhino|render|boq|qcvn|code|script|commit|push|build|sửa file|tạo file)/i.test(s)) {
+      return false;
+    }
+    return /(quota|quato|cota|giới hạn|lượt dùng|hết lượt|đốt\s*(qu|co)|usage|remaining\s*limit|còn bao nhiêu\s*%|check.*(qu|giới hạn|lượt))/i.test(s);
+  }
+
+  getAntigravityUsage({ lang = 'vi', botMeta = null } = {}) {
     return new Promise((resolve) => {
       const bin = this.agyBin || 'agy';
-      const args = ['-p', String(prompt || ''), '--output-format', 'stream-json', '--mode', 'auto'];
+      const isEn = String(lang || '').toLowerCase() === 'en';
+      const selfRef = botMeta?.selfRef || (isEn ? 'I' : 'tui');
+      const addr = botMeta?.addressUser || (isEn ? 'bro' : 'bro');
+      execFile(bin, ['usage'], { timeout: 7000, windowsHide: true }, (err, stdout, stderr) => {
+        const raw = String(stdout || '').trim();
+        if (err && !raw) {
+          const msg = String(stderr || err.message || '');
+          if (/sign in|not signed in|login/i.test(msg)) {
+            return resolve({
+              ok: false,
+              reply: isEn
+                ? 'Antigravity CLI (`agy`) is not signed in yet. Open Settings → Antigravity → Login `agy` once!'
+                : 'Antigravity CLI (`agy`) chưa đăng nhập. Vào Cài đặt bot Antigravity bấm **Đăng nhập agy CLI** 1 lần nhé!',
+            });
+          }
+          return resolve({ ok: false, reply: '' });
+        }
+
+        const rows = raw
+          .split(/\r?\n/)
+          .map((ln) => ln.trim())
+          .filter(Boolean)
+          .map((ln) => {
+            const parts = ln.split('\t').map((p) => p.trim());
+            const pctMatch = (parts[2] || '').match(/(\d+(?:\.\d+)?)%/);
+            return {
+              group: parts[0] || '',
+              window: parts[1] || '',
+              pctText: parts[2] || '',
+              pct: pctMatch ? Number(pctMatch[1]) : NaN,
+              resetIso: parts[3] || '',
+            };
+          })
+          .filter((r) => r.group && Number.isFinite(r.pct));
+
+        if (!rows.length) return resolve({ ok: false, reply: '' });
+
+        const fmtReset = (iso) => {
+          if (!iso) return '';
+          const d = new Date(iso);
+          if (Number.isNaN(d.getTime())) return '';
+          const hh = String(d.getHours()).padStart(2, '0');
+          const mm = String(d.getMinutes()).padStart(2, '0');
+          const now = new Date();
+          const sameDay = d.getDate() === now.getDate() && d.getMonth() === now.getMonth();
+          if (sameDay) return `${hh}:${mm}`;
+          return `${hh}:${mm} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+        };
+
+        const gem5h = rows.find((r) => /gemini/i.test(r.group) && /five hour|5/i.test(r.window));
+        const gemWk = rows.find((r) => /gemini/i.test(r.group) && /week/i.test(r.window));
+        const cl5h = rows.find((r) => /claude|gpt/i.test(r.group) && /five hour|5/i.test(r.window));
+        const clWk = rows.find((r) => /claude|gpt/i.test(r.group) && /week/i.test(r.window));
+
+        const minGem = Math.min(
+          Number.isFinite(gem5h?.pct) ? gem5h.pct : 100,
+          Number.isFinite(gemWk?.pct) ? gemWk.pct : 100
+        );
+        let verdict = '';
+        if (isEn) {
+          verdict =
+            minGem >= 65
+              ? `You're totally fine, ${addr} — plenty of quota left!`
+              : minGem >= 35
+                ? `Moderate usage so far, ${addr} — still comfortably safe.`
+                : `Getting low on Gemini quota, ${addr} — consider switching to Hydrogen Low until reset.`;
+        } else {
+          verdict =
+            minGem >= 65
+              ? `Chưa tốn nhiều đâu ${addr}, quota vẫn còn rất dư dả!`
+              : minGem >= 35
+                ? `Mức dùng vừa phải thôi ${addr}, vẫn còn dư xài thoải mái.`
+                : `Quota Gemini đang hơi thấp rồi đó ${addr}, ưu tiên dùng model nhẹ tới giờ reset nhé!`;
+        }
+
+        const lines = [verdict];
+        if (gem5h || gemWk) {
+          const p5 = gem5h ? `5h còn **${gem5h.pct}%**${fmtReset(gem5h.resetIso) ? ` (reset ${fmtReset(gem5h.resetIso)})` : ''}` : '';
+          const pw = gemWk ? `${isEn ? 'Weekly' : 'Tuần'} còn **${gemWk.pct}%**${fmtReset(gemWk.resetIso) ? ` (reset ${fmtReset(gemWk.resetIso)})` : ''}` : '';
+          lines.push(`• **Gemini**: ${[p5, pw].filter(Boolean).join(' · ')}`);
+        }
+        if (cl5h || clWk) {
+          const p5 = cl5h ? `5h còn **${cl5h.pct}%**${fmtReset(cl5h.resetIso) ? ` (reset ${fmtReset(cl5h.resetIso)})` : ''}` : '';
+          const pw = clWk ? `${isEn ? 'Weekly' : 'Tuần'} còn **${clWk.pct}%**${fmtReset(clWk.resetIso) ? ` (reset ${fmtReset(clWk.resetIso)})` : ''}` : '';
+          lines.push(`• **Claude & GPT**: ${[p5, pw].filter(Boolean).join(' · ')}`);
+        }
+        lines.push(isEn ? `_(Checked live via \`agy usage\` — 0 tokens used by ${selfRef})_` : `_(Tra trực tiếp từ \`agy usage\` — tốn **0% quota**)_`);
+
+        resolve({ ok: true, reply: lines.join('\n'), rows });
+      });
+    });
+  }
+
+  _resolveCliModel(requestedModel = 'auto', isHeavy = false) {
+    const raw = String(requestedModel || 'auto').trim();
+    const low = raw.toLowerCase();
+    // Map aliases & Live-only IDs onto valid `agy models` IDs so CLI never fails or burns heavy Neon quota on small talk
+    if (!raw || low === 'auto' || low === 'flash' || low === 'flash_lite' || low === 'lite' || low === 'gemini-3.5-flash-lite') {
+      return isHeavy ? 'gemini-4-hydrogen-medium' : 'gemini-4-hydrogen-low';
+    }
+    if (low === 'pro') return 'gemini-4-carbon-medium';
+    return raw;
+  }
+
+  runAntigravityMission({
+    prompt,
+    agent = '',
+    model = 'auto',
+    effort = '',
+    isHeavy = false,
+    botMeta = null,
+    lang = 'vi',
+    cwd = '',
+    onProgress = null,
+    timeoutMs = 180000,
+    _retriedFreshConv = false,
+  } = {}) {
+    return new Promise((resolve) => {
+      const bin = this.agyBin || 'agy';
+      const isEn = String(lang || '').toLowerCase() === 'en';
+      const resolvedModel = this._resolveCliModel(model, isHeavy);
+      const eff = effort || (isHeavy ? 'medium' : 'low');
+
+      let finalPrompt = String(prompt || '').trim();
+      if (!isHeavy && !agent) {
+        const selfRef = botMeta?.selfRef || (isEn ? 'I' : 'tui');
+        const addr = botMeta?.addressUser || (isEn ? 'bro' : 'bro');
+        const dir = isEn
+          ? `[PATEEEZ Fast Chat — reply directly, concisely and naturally in plain text. NEVER call run_command, terminal or file tools when you can answer directly.]`
+          : `[PATEEEZ Fast Chat — trả lời trực tiếp, ngắn gọn, tự nhiên bằng tiếng Việt, xưng "${selfRef}" gọi "${addr}". KHÔNG chạy lệnh terminal (run_command) hay gọi tool nếu trả lời được ngay bằng chữ.]`;
+        finalPrompt = `${dir}\n\n${finalPrompt}`;
+      }
+
+      // Never pass --mode auto (triggers Win11 24H2 sandbox warning on Win10); reuse conversation for 92% prompt cache hit!
+      const args = ['-p', finalPrompt, '--output-format', 'stream-json', '--model', resolvedModel, '--effort', eff];
+      if (!isHeavy && !agent) args.push('--disable-slash-commands');
       if (agent) args.push('--agent', String(agent));
-      if (effort) args.push('--effort', String(effort));
+      else if (this.cliChatConvId && !_retriedFreshConv) args.push('--conversation', this.cliChatConvId);
 
       let settled = false;
-      let finalText = '';
+      let streamedText = '';
+      let resultResponse = '';
       let authRequired = false;
       const toolCalls = [];
       let stderrBuf = '';
@@ -594,9 +744,10 @@ class AntigravityMcpHub {
         if (settled) return;
         settled = true;
         try { child.kill(); } catch (_) {}
+        const out = (resultResponse || streamedText).trim();
         resolve({
-          ok: Boolean(finalText),
-          reply: finalText || 'Antigravity CLI đang xử lý quá thời gian chờ.',
+          ok: Boolean(out),
+          reply: out || (isEn ? 'Antigravity CLI timed out.' : 'Antigravity CLI xử lý quá thời gian chờ.'),
           toolCalls,
           timedOut: true,
         });
@@ -616,25 +767,45 @@ class AntigravityMcpHub {
           }
           try {
             const ev = JSON.parse(ln);
-            const txt =
-              ev?.result ||
-              ev?.text ||
-              ev?.delta?.text ||
-              ev?.message?.content?.[0]?.text ||
-              (typeof ev?.content === 'string' ? ev.content : '');
-            if (txt && typeof txt === 'string') {
-              if (ev.type === 'delta' || ev.type === 'content_block_delta') finalText += txt;
-              else if (txt.length >= finalText.length) finalText = txt;
-              if (onProgress) onProgress({ kind: 'text', text: finalText });
+            const convId = ev?.conversation_id || ev?.result?.conversation_id || ev?.step_update?.conversation_id;
+            if (convId && !agent) this.cliChatConvId = String(convId);
+
+            // Real `agy --output-format stream-json` NDJSON schema:
+            // 1) step_update.agent_response -> text_delta
+            if (ev?.event === 'step_update' && ev?.step_update) {
+              const su = ev.step_update;
+              if (su.step_type === 'agent_response' && typeof su.text_delta === 'string' && su.text_delta) {
+                streamedText += su.text_delta;
+                if (onProgress) onProgress({ kind: 'text', text: streamedText.trim() });
+              }
+              const tName = su.tool_name || su.toolCall?.name || (su.step_type === 'tool_call' ? su.name : '');
+              if (tName) {
+                toolCalls.push(String(tName));
+                if (onProgress) onProgress({ kind: 'tool', tool: String(tName) });
+              }
+              continue;
             }
-            const tName = ev?.tool_name || ev?.toolName || ev?.name;
-            if (tName && /tool/i.test(String(ev?.type || ''))) {
-              toolCalls.push(String(tName));
-              if (onProgress) onProgress({ kind: 'tool', tool: String(tName) });
+
+            // 2) result.response (authoritative final text)
+            if (ev?.event === 'result' && ev?.result && typeof ev.result.response === 'string') {
+              resultResponse = ev.result.response.trim();
+              if (resultResponse && onProgress) onProgress({ kind: 'text', text: resultResponse });
+              continue;
+            }
+
+            // Legacy/generic stream-json fallback fields
+            const txt =
+              (typeof ev?.result === 'string' ? ev.result : '') ||
+              (typeof ev?.text === 'string' ? ev.text : '') ||
+              (typeof ev?.delta?.text === 'string' ? ev.delta.text : '') ||
+              (typeof ev?.content === 'string' ? ev.content : '');
+            if (txt) {
+              if (ev.type === 'delta' || ev.type === 'content_block_delta') streamedText += txt;
+              else if (txt.length >= streamedText.length) streamedText = txt;
+              if (onProgress) onProgress({ kind: 'text', text: streamedText.trim() });
             }
           } catch (_) {
-            finalText += (finalText ? '\n' : '') + ln;
-            if (onProgress) onProgress({ kind: 'text', text: finalText });
+            // Ignore non-JSON warning/banner lines instead of polluting reply text
           }
         }
       });
@@ -660,16 +831,52 @@ class AntigravityMcpHub {
           resolve({
             ok: false,
             authRequired: true,
-            reply:
-              'Antigravity CLI (`agy`) chưa đăng nhập. Vào **Cài đặt → Nâng cao → Antigravity MCP** bấm **Đăng nhập agy CLI** (1 lần) là dùng được ngay nhé!',
+            reply: isEn
+              ? 'Antigravity CLI (`agy`) is not signed in. Open Settings → Antigravity → click **Login agy CLI** once.'
+              : 'Antigravity CLI (`agy`) chưa đăng nhập. Vào **Cài đặt bot Antigravity** bấm **Đăng nhập agy CLI** (1 lần) là dùng được ngay nhé!',
             toolCalls,
           });
           return;
         }
-        const out = (finalText || stderrBuf).trim();
+
+        const reply = (resultResponse || streamedText).trim();
+        if (reply) {
+          resolve({ ok: true, reply, toolCalls, usedModel: resolvedModel });
+          return;
+        }
+
+        // If cached --conversation ID was deleted/expired, seamlessly retry ONCE with a fresh conversation!
+        if (!agent && this.cliChatConvId && !_retriedFreshConv && /conversation.*not found|invalid.*conversation/i.test(stderrBuf)) {
+          this.cliChatConvId = '';
+          this.runAntigravityMission({
+            prompt, agent, model, effort, isHeavy, botMeta, lang, cwd, onProgress, timeoutMs,
+            _retriedFreshConv: true,
+          }).then(resolve);
+          return;
+        }
+
+        // Never dump raw Win10 sandbox warnings or ugly headless permission stack traces into the user's bubble!
+        const cleanedErr = stderrBuf
+          .split(/\r?\n/)
+          .filter((l) => !/warning:\s*--mode auto is not available/i.test(l))
+          .join('\n')
+          .trim();
+        if (/permission|auto-denied|no output produced/i.test(cleanedErr)) {
+          resolve({
+            ok: false,
+            reply: isEn
+              ? 'This request needed terminal/command permission that background CLI cannot prompt for. Please ask without shell actions or run it directly inside the Antigravity window.'
+              : 'Tác vụ này cần quyền chạy lệnh hệ thống mà chế độ chạy ngầm không tự bật bảng duyệt được. Đại ca hỏi thẳng bằng chữ hoặc mở cửa sổ Antigravity để duyệt lệnh nhé!',
+            toolCalls,
+          });
+          return;
+        }
+
         resolve({
-          ok: code === 0 && Boolean(out),
-          reply: out || `Antigravity CLI kết thúc (code ${code}).`,
+          ok: false,
+          reply: cleanedErr
+            ? cleanedErr.slice(0, 260)
+            : (isEn ? `Antigravity CLI finished with no reply (code ${code}).` : `Antigravity CLI chưa trả lời được (mã ${code}).`),
           toolCalls,
         });
       });

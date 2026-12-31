@@ -355,6 +355,7 @@ class AntigravityNeuralLink {
 
     // Cached live Antigravity Language Server credentials (captured purely via our own hook!)
     this.lsSession = readJsonSafe(this.lsSessionPath, null) || { address: '', csrfToken: '', projectId: '', updatedAt: 0 };
+    this.lsSessionDead = false;
 
     // Stealth / Hidden Chat tracking + event-driven completion waiters (<50ms Stop wakeup)
     this.ownHiddenConvIds = new Set();
@@ -418,7 +419,7 @@ class AntigravityNeuralLink {
       pluginEnabledInAnti,
       pluginDir: this.pluginDir,
       liveConnected: Boolean(this.enabled && (recentLive || this.liveState.connected)),
-      hasLiveLsSession: Boolean(this.lsSession?.address && this.lsSession?.csrfToken),
+      hasLiveLsSession: Boolean(!this.lsSessionDead && this.lsSession?.address && this.lsSession?.csrfToken),
       livePhase: this.liveState.phase,
       lastEventName: this.liveState.lastEventName,
       lastEventAt: this.liveState.lastEventAt,
@@ -621,6 +622,7 @@ class AntigravityNeuralLink {
     const csrfToken = String(ls.csrfToken || '').trim();
     if (!address || !csrfToken) return;
     const projectId = String(ls.projectId || this.lsSession?.projectId || '').trim();
+    this.lsSessionDead = false;
     if (this.lsSession.address !== address || this.lsSession.csrfToken !== csrfToken || this.lsSession.projectId !== projectId) {
       this.lsSession = { address, csrfToken, projectId, updatedAt: Date.now() };
       writeJsonAtomic(this.lsSessionPath, this.lsSession);
@@ -1129,7 +1131,11 @@ class AntigravityNeuralLink {
       created = await this._callConversationApi('CreateConversation', createPayload, 5000);
     }
     if (!created.ok || !created.data?.conversation?.id) {
-      return { ok: false, fallbackCli: true, error: created.error || 'Không tạo được phiên Antigravity.' };
+      const errTxt = String(created.error || '');
+      if (/ECONNREFUSED|ECONNRESET|timeout|HTTP 401|HTTP 403|socket hang up/i.test(errTxt)) {
+        this.lsSessionDead = true;
+      }
+      return { ok: false, fallbackCli: true, error: errTxt || 'Không tạo được phiên Antigravity.' };
     }
 
     const convId = created.data.conversation.id;
