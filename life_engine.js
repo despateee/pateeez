@@ -21,6 +21,9 @@ const CURATED_SHAPE_IDS = [
   'lol_mastery', 'lol_ping', 'lol_defeat', 'lol_penta',
   // 5 AI Provider Brand Logos
   'logo_gemini', 'logo_claude', 'logo_openai', 'logo_ollama', 'logo_antigravity',
+  // 8 AA Arch v3.0 Specialist Agent Constellations (Antigravity Mini-Agent Clones)
+  'agent_arch', 'agent_cad', 'agent_sketchup', 'agent_render',
+  'agent_qa', 'agent_reviewer', 'agent_code', 'agent_gemini',
 ];
 
 const CURATED_SET = new Set(CURATED_SHAPE_IDS);

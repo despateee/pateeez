@@ -147,6 +147,9 @@ let antigravityLink = null;
 let antiRecallTimer = null;
 let antiSeqTimer = null;
 let fissionedBots = new Map(); // botId -> { state: 'splitting'|'active'|'merging', spawnedAt, autoMergeAt }
+const antiAgentClones = new Map(); // agentId -> { win, agentId, agent, slotIdx, state, x, y, tx, ty, size, shape, badgeText, lastActiveAt, animTimer, idleTimer }
+const MAX_ANTI_AGENT_CLONES = 3;
+let antiAgentRecallTimer = null;
 
 async function syncAntigravityLinkWithSquad() {
   if (!antigravityLink || !squad) return;
@@ -157,6 +160,7 @@ async function syncAntigravityLinkWithSquad() {
       await antigravityLink.start({ syncPlugin: true }).catch(() => {});
     }
   } else {
+    recallAntigravityAgentClones({ immediate: true });
     writeJsonSafe(CONFIG_PATH, { ...loadConfig(), antigravityLinkEnabled: false });
     if (antigravityLink.enabled) {
       antigravityLink.stop({ disablePlugin: true });
@@ -2441,6 +2445,12 @@ function reassertTopmostWindows() {
       wins.push(cw);
     }
   }
+  for (const ac of antiAgentClones.values()) {
+    if (ac?.win && !ac.win.isDestroyed() && ac.win.isVisible()) {
+      try { ac.win.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
+      wins.push(ac.win);
+    }
+  }
   if (toastWin && !toastWin.isDestroyed() && toastWin.isVisible()) {
     try { toastWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
     wins.push(toastWin);
@@ -2803,6 +2813,468 @@ function recallAllFissionBots() {
     if (recallFissionBot(b.id)) count += 1;
   }
   return count;
+}
+
+// =========================================================================
+// ANTIGRAVITY EXCLUSIVE MINI-AGENT FISSION ENGINE (8 AA ARCH v3.0 AGENTS)
+// Splits lightweight click-through hologram mini-orbs directly out of the
+// ANTIGRAVITY orb whenever Antigravity runs matching CAD/3D/Code/Render/QA/etc.
+// =========================================================================
+function getAntigravityHostId() {
+  if (!squad) return null;
+  const ab = squad.getAntigravityBot(true);
+  return ab ? ab.id : null;
+}
+
+function getAntigravityHostRgb(hostId) {
+  const bot = squad && hostId ? squad.getBot(hostId) : null;
+  return bot ? getBotAccentRgb(bot) : '167, 139, 250';
+}
+
+function setAntiAgentPosition(clone, cx, cy) {
+  if (!clone || !clone.win || clone.win.isDestroyed()) return;
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+  const half = Math.round((clone.size || 184) / 2);
+  clone.x = cx;
+  clone.y = cy;
+  try {
+    clone.win.setPosition(Math.round(cx - half), Math.round(cy - half));
+  } catch (_) {}
+}
+
+function computeAntiAgentOrbitTarget(slotIdx, hostCenter, hostId) {
+  const disp = screen.getDisplayNearestPoint({ x: Math.round(hostCenter.x), y: Math.round(hostCenter.y) }) || screen.getPrimaryDisplay();
+  const wa = disp?.workArea || { x: 0, y: 0, width: 1920, height: 1040 };
+  const margin = 96;
+  const nearRight = hostCenter.x > wa.x + wa.width * 0.56;
+  const nearBottom = hostCenter.y > wa.y + wa.height * 0.62;
+  const nearTop = hostCenter.y < wa.y + wa.height * 0.32;
+
+  const hSign = nearRight ? -1 : 1;
+  const vSign = nearBottom ? -1 : nearTop ? 1 : -1;
+  // Staggered orbital arc around ANTIGRAVITY orb (guaranteed non-overlapping with host & siblings!)
+  const presets = [
+    { dx: hSign * 144, dy: vSign * 86 },
+    { dx: hSign * 64,  dy: vSign * 168 },
+    { dx: hSign * 178, dy: -vSign * 72 },
+    { dx: -hSign * 136, dy: vSign * 110 },
+  ];
+  const base = presets[slotIdx % presets.length];
+  let tx = clamp(hostCenter.x + base.dx, wa.x + margin, wa.x + wa.width - margin);
+  let ty = clamp(hostCenter.y + base.dy, wa.y + margin, wa.y + wa.height - margin);
+
+  // De-collide against active sibling mini-agents and host orb
+  for (let pass = 0; pass < 3; pass++) {
+    for (const other of antiAgentClones.values()) {
+      if (!other || other.state === 'hidden' || other.state === 'merging') continue;
+      const ox = Number.isFinite(other.tx) ? other.tx : other.x;
+      const oy = Number.isFinite(other.ty) ? other.ty : other.y;
+      if (!Number.isFinite(ox) || !Number.isFinite(oy)) continue;
+      const dist = Math.hypot(tx - ox, ty - oy);
+      if (dist < 134) {
+        const ang = dist > 1 ? Math.atan2(ty - oy, tx - ox) : (slotIdx * 1.3 + 0.6);
+        tx = clamp(ox + Math.cos(ang) * 140, wa.x + margin, wa.x + wa.width - margin);
+        ty = clamp(oy + Math.sin(ang) * 140, wa.y + margin, wa.y + wa.height - margin);
+      }
+    }
+    const dh = Math.hypot(tx - hostCenter.x, ty - hostCenter.y);
+    if (dh < 136) {
+      const ang = dh > 1 ? Math.atan2(ty - hostCenter.y, tx - hostCenter.x) : (hSign < 0 ? Math.PI * 0.78 : -Math.PI * 0.22);
+      tx = clamp(hostCenter.x + Math.cos(ang) * 146, wa.x + margin, wa.x + wa.width - margin);
+      ty = clamp(hostCenter.y + Math.sin(ang) * 146, wa.y + margin, wa.y + wa.height - margin);
+    }
+  }
+
+  return { x: Math.round(tx), y: Math.round(ty), angle: Math.atan2(ty - hostCenter.y, tx - hostCenter.x), hostId };
+}
+
+function pushAntiAgentConfig(clone) {
+  if (!clone || !clone.win || clone.win.isDestroyed()) return;
+  const cfg = loadConfig();
+  const ag = clone.agent || {};
+  try {
+    clone.win.webContents.send('orb:config', {
+      lang: getCurrentLang(),
+      palette: ag.palette || 'custom',
+      customColor: ag.hex || '#818cf8',
+      orbSkin: ag.orbSkin || 'jarvis',
+      avatarForm: ag.avatarForm || 'astra',
+      orbScale: 0.78,
+      scatterStrength: 0.85,
+      sfxEnabled: false,
+      botDisplayName: clone.badgeText || ag.shortName || 'AA AGENT',
+      showHoverTag: true,
+      pinBadge: true,
+    });
+    clone.win.webContents.send('orb:surface', { light: Boolean(lastOrbLightSurface) });
+    clone.win.webContents.send('orb:zen', { zen: Boolean(isZenActive) });
+    clone.win.webContents.send('orb:state', {
+      shape: clone.shape || ag.shape || 'agent_arch',
+      durationMs: 0,
+      burst: true,
+      badgeText: clone.badgeText || ag.shortName || 'AA AGENT',
+    });
+  } catch (_) {}
+}
+
+function ensureAntiAgentClone(agentId, agent, startX, startY, slotIdx, shape, badgeText) {
+  let clone = antiAgentClones.get(agentId);
+  if (clone && clone.win && !clone.win.isDestroyed()) {
+    clone.agent = agent;
+    clone.shape = shape || agent.shape || 'agent_arch';
+    clone.badgeText = badgeText || agent.shortName || agentId;
+    clone.lastActiveAt = Date.now();
+    return clone;
+  }
+  const sz = 186;
+  const win = new BrowserWindow({
+    title: '',
+    x: Math.round(startX - sz / 2),
+    y: Math.round(startY - sz / 2),
+    width: sz,
+    height: sz,
+    transparent: true,
+    frame: false,
+    thickFrame: false,
+    roundedCorners: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    focusable: false,
+    show: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  win.setTitle('');
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // Click-through hologram so Antigravity mini-agents NEVER block clicks in AutoCAD / SketchUp / VS Code!
+  try { win.setIgnoreMouseEvents(true); } catch (_) {}
+
+  clone = {
+    win,
+    agentId,
+    agent,
+    slotIdx,
+    state: 'loading',
+    loaded: false,
+    x: startX,
+    y: startY,
+    tx: startX,
+    ty: startY,
+    size: sz,
+    shape: shape || agent.shape || 'agent_arch',
+    badgeText: badgeText || agent.shortName || agentId,
+    lastActiveAt: Date.now(),
+    animTimer: null,
+    idleTimer: null,
+    pendingSplitFn: null,
+  };
+  antiAgentClones.set(agentId, clone);
+
+  win.loadFile(path.join(__dirname, 'orb.html'), { query: { botId: `anti-agent-${agentId}`, lite: '1' } });
+  win.webContents.on('did-finish-load', () => {
+    clone.loaded = true;
+    hardenWindowsNative([win]);
+    pushAntiAgentConfig(clone);
+    if (typeof clone.pendingSplitFn === 'function') {
+      const fn = clone.pendingSplitFn;
+      clone.pendingSplitFn = null;
+      fn();
+    }
+  });
+  return clone;
+}
+
+function animateAntiAgentFlight(clone, sx, sy, ex, ey, durMs, onDone) {
+  if (!clone) return;
+  if (clone.animTimer) {
+    clearInterval(clone.animTimer);
+    clone.animTimer = null;
+  }
+  const t0 = Date.now();
+  const dx = ex - sx;
+  const dy = ey - sy;
+  const dist = Math.hypot(dx, dy) || 1;
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  const curveAmp = Math.min(34, dist * 0.16) * (clone.slotIdx % 2 === 0 ? 1 : -1);
+
+  clone.animTimer = setInterval(() => {
+    if (!clone.win || clone.win.isDestroyed()) {
+      clearInterval(clone.animTimer);
+      clone.animTimer = null;
+      return;
+    }
+    const p = Math.min(1, (Date.now() - t0) / Math.max(120, durMs));
+    const ease = 1 - Math.pow(1 - p, 3);
+    const arc = Math.sin(p * Math.PI) * curveAmp;
+    const cx = sx + dx * ease + nx * arc;
+    const cy = sy + dy * ease + ny * arc;
+    setAntiAgentPosition(clone, cx, cy);
+    if (p >= 1) {
+      clearInterval(clone.animTimer);
+      clone.animTimer = null;
+      if (typeof onDone === 'function') onDone();
+    }
+  }, 16);
+}
+
+function startAntiAgentOrbitBob(clone) {
+  if (!clone || !clone.win || clone.win.isDestroyed()) return;
+  if (clone.animTimer) clearInterval(clone.animTimer);
+  const baseTx = clone.tx;
+  const baseTy = clone.ty;
+  const phase0 = clone.slotIdx * 2.1;
+  const t0 = Date.now();
+  clone.animTimer = setInterval(() => {
+    if (!clone.win || clone.win.isDestroyed() || clone.state !== 'active') {
+      clearInterval(clone.animTimer);
+      clone.animTimer = null;
+      return;
+    }
+    const sec = (Date.now() - t0) / 1000;
+    const bx = baseTx + Math.cos(sec * 1.15 + phase0) * 5.5;
+    const by = baseTy + Math.sin(sec * 1.65 + phase0) * 6.5;
+    setAntiAgentPosition(clone, bx, by);
+  }, 45);
+}
+
+async function spawnAntigravityAgentClone({ agentId, agent, shape, statusText } = {}) {
+  if (!agentId || !agent || isInGame || isStealthHidden) return false;
+  const cfg = loadConfig();
+  if (cfg.antigravityExprSync === false) return false;
+
+  const hostId = getAntigravityHostId();
+  if (!hostId) return false;
+  clearTimeout(antiAgentRecallTimer);
+
+  // If ANTIGRAVITY is currently a dormant companion bot in Fission mode, split ANTIGRAVITY itself first!
+  if (hostId !== 'pateeez-prime' && isFissionMode() && !fissionedBots.has(hostId)) {
+    await materializeFissionBot(hostId, { slotIdx: 0, totalSlots: 1, holdMs: 65000, showLogo: false }).catch(() => {});
+  }
+
+  const hostCenter = getBotOrbCenter(hostId);
+  const hostRgb = getAntigravityHostRgb(hostId);
+  const agentRgb = agent.rgb || '129, 140, 248';
+  const cleanStatus = String(statusText || agent.defaultAction || '').trim().slice(0, 16);
+  const badgeText = cleanStatus ? `${agent.shortName} · ${cleanStatus}` : agent.shortName;
+  const targetShape = shape || agent.shape || 'agent_arch';
+
+  const existing = antiAgentClones.get(agentId);
+  if (existing && existing.win && !existing.win.isDestroyed() && (existing.state === 'active' || existing.state === 'splitting')) {
+    existing.shape = targetShape;
+    existing.badgeText = badgeText;
+    existing.lastActiveAt = Date.now();
+    clearTimeout(existing.idleTimer);
+    existing.idleTimer = setTimeout(() => recallSingleAntiAgentClone(agentId, { immediate: false }), 34000);
+    try {
+      existing.win.webContents.send('orb:state', { shape: targetShape, durationMs: 0, burst: true, badgeText });
+    } catch (_) {}
+    // Pulse a quick starlight data link from ANTIGRAVITY host -> active mini-agent
+    fireStarlightStreams([
+      {
+        type: 'stream',
+        x0: hostCenter.x,
+        y0: hostCenter.y,
+        x1: existing.x,
+        y1: existing.y,
+        colorFrom: hostRgb,
+        colorTo: agentRgb,
+        durationMs: 520,
+      },
+    ]);
+    return true;
+  }
+
+  // Cap concurrent mini-agent clones at MAX_ANTI_AGENT_CLONES (3): recycle oldest if full
+  const liveEntries = Array.from(antiAgentClones.values()).filter((c) => c.state === 'active' || c.state === 'splitting');
+  if (liveEntries.length >= MAX_ANTI_AGENT_CLONES) {
+    liveEntries.sort((a, b) => (a.lastActiveAt || 0) - (b.lastActiveAt || 0));
+    recallSingleAntiAgentClone(liveEntries[0].agentId, { immediate: true });
+  }
+
+  // Pick first free orbital slot 0..2
+  const usedSlots = new Set(
+    Array.from(antiAgentClones.values())
+      .filter((c) => c.state === 'active' || c.state === 'splitting')
+      .map((c) => c.slotIdx)
+  );
+  let slotIdx = 0;
+  while (usedSlots.has(slotIdx) && slotIdx < 4) slotIdx += 1;
+
+  const target = computeAntiAgentOrbitTarget(slotIdx, hostCenter, hostId);
+  const clone = ensureAntiAgentClone(agentId, agent, hostCenter.x, hostCenter.y, slotIdx, targetShape, badgeText);
+  clone.slotIdx = slotIdx;
+  clone.tx = target.x;
+  clone.ty = target.y;
+  clone.shape = targetShape;
+  clone.badgeText = badgeText;
+  clone.lastActiveAt = Date.now();
+  clearTimeout(clone.idleTimer);
+  clone.idleTimer = setTimeout(() => recallSingleAntiAgentClone(agentId, { immediate: false }), 34000);
+
+  const launchSplit = () => {
+    if (!clone.win || clone.win.isDestroyed() || isStealthHidden || isInGame) return;
+    clone.state = 'splitting';
+    const hc = getBotOrbCenter(hostId);
+    const ang = Math.atan2(clone.ty - hc.y, clone.tx - hc.x);
+    const FLIGHT_MS = 580;
+
+    setAntiAgentPosition(clone, hc.x, hc.y);
+    pushAntiAgentConfig(clone);
+    try {
+      clone.win.webContents.send('orb:pause', { paused: false });
+      clone.win.webContents.send('orb:fission', { kind: 'split_child', angle: ang, colorRgb: agentRgb, durationMs: FLIGHT_MS + 90 });
+      clone.win.showInactive();
+    } catch (_) {}
+    reassertTopmostWindows();
+
+    sendBotFissionFx(hostId, { kind: 'split_host', angle: ang, colorRgb: agentRgb, durationMs: FLIGHT_MS, sfx: slotIdx === 0 ? 'fission' : '' });
+    fireStarlightStreams([
+      {
+        type: 'mitosis',
+        x0: hc.x,
+        y0: hc.y,
+        x1: clone.tx,
+        y1: clone.ty,
+        colorFrom: hostRgb,
+        colorTo: agentRgb,
+        durationMs: FLIGHT_MS,
+      },
+    ]);
+
+    animateAntiAgentFlight(clone, hc.x, hc.y, clone.tx, clone.ty, FLIGHT_MS, () => {
+      if (clone.state !== 'splitting') return;
+      clone.state = 'active';
+      try {
+        clone.win.webContents.send('orb:state', { shape: clone.shape, durationMs: 0, burst: true, badgeText: clone.badgeText });
+      } catch (_) {}
+      startAntiAgentOrbitBob(clone);
+    });
+  };
+
+  if (clone.loaded) {
+    launchSplit();
+  } else {
+    clone.pendingSplitFn = launchSplit;
+  }
+  return true;
+}
+
+function recallSingleAntiAgentClone(agentId, { immediate = false, hadError = false } = {}) {
+  const clone = antiAgentClones.get(agentId);
+  if (!clone || clone.state === 'hidden' || clone.state === 'merging') return false;
+  clearTimeout(clone.idleTimer);
+  clone.pendingSplitFn = null;
+
+  if (!clone.win || clone.win.isDestroyed() || !clone.win.isVisible()) {
+    if (clone.animTimer) clearInterval(clone.animTimer);
+    clone.animTimer = null;
+    clone.state = 'hidden';
+    return false;
+  }
+
+  clone.state = 'merging';
+  if (clone.animTimer) {
+    clearInterval(clone.animTimer);
+    clone.animTimer = null;
+  }
+
+  const hostId = getAntigravityHostId() || 'pateeez-prime';
+  const hc = getBotOrbCenter(hostId);
+  const hostRgb = getAntigravityHostRgb(hostId);
+  const agentRgb = clone.agent?.rgb || '129, 140, 248';
+  const ang = Math.atan2(hc.y - clone.y, hc.x - clone.x);
+
+  if (immediate) {
+    try {
+      clone.win.webContents.send('orb:pause', { paused: true });
+      clone.win.hide();
+    } catch (_) {}
+    clone.state = 'hidden';
+    return true;
+  }
+
+  try {
+    clone.win.webContents.send('orb:fission', { kind: 'merge_child', angle: ang, colorRgb: agentRgb, durationMs: 460 });
+  } catch (_) {}
+  fireStarlightStreams([
+    {
+      type: 'fusion',
+      x0: clone.x,
+      y0: clone.y,
+      x1: hc.x,
+      y1: hc.y,
+      colorFrom: agentRgb,
+      colorTo: hostRgb,
+      durationMs: 480,
+    },
+  ]);
+
+  animateAntiAgentFlight(clone, clone.x, clone.y, hc.x, hc.y, 460, () => {
+    try {
+      clone.win.webContents.send('orb:pause', { paused: true });
+      clone.win.hide();
+    } catch (_) {}
+    clone.state = 'hidden';
+    sendBotFissionFx(hostId, { kind: 'merge_host', angle: ang + Math.PI, colorRgb: agentRgb, durationMs: 360, sfx: hadError ? '' : 'fusion' });
+  });
+  return true;
+}
+
+function recallAntigravityAgentClones({ immediate = false, hadError = false, isHeavy = false } = {}) {
+  clearTimeout(antiAgentRecallTimer);
+  const active = Array.from(antiAgentClones.values()).filter((c) => c.state === 'active' || c.state === 'splitting');
+  if (!active.length) return 0;
+
+  if (immediate) {
+    let n = 0;
+    for (const c of active) {
+      if (recallSingleAntiAgentClone(c.agentId, { immediate: true, hadError })) n += 1;
+    }
+    return n;
+  }
+
+  // Brief celebratory shimmer (spark/trophy or sweat on error) before fusing smoothly back into ANTIGRAVITY!
+  const finishShape = hadError ? 'sweat' : (isHeavy ? 'trophy' : 'spark');
+  for (const c of active) {
+    try {
+      if (c.win && !c.win.isDestroyed()) {
+        c.win.webContents.send('orb:state', {
+          shape: finishShape,
+          durationMs: 0,
+          burst: true,
+          badgeText: hadError ? `${c.agent.shortName} · Lỗi` : `${c.agent.shortName} · Xong ✓`,
+        });
+      }
+    } catch (_) {}
+  }
+
+  antiAgentRecallTimer = setTimeout(() => {
+    for (const c of active) {
+      recallSingleAntiAgentClone(c.agentId, { immediate: false, hadError });
+    }
+  }, 950);
+  return active.length;
+}
+
+function destroyAntigravityAgentClones() {
+  clearTimeout(antiAgentRecallTimer);
+  for (const c of antiAgentClones.values()) {
+    clearTimeout(c.idleTimer);
+    if (c.animTimer) clearInterval(c.animTimer);
+    try { if (c.win && !c.win.isDestroyed()) c.win.destroy(); } catch (_) {}
+  }
+  antiAgentClones.clear();
 }
 
 function syncSquadWindows() {
@@ -5958,6 +6430,7 @@ async function handleGameMonitorTick(fg) {
           cw.hide();
         }
       }
+      recallAntigravityAgentClones({ immediate: true });
     }
 
     if (!activeGameSession || activeGameSession.proc !== gInfo.proc) {
@@ -6488,20 +6961,24 @@ ipcMain.handle('antigravity:test-sync', async () => {
     }
   }
   if (!antigravityLink.enabled) return { ok: false, error: 'Hãy bật bot ANTIGRAVITY trước nhé!' };
-  // Choreographed 4-stage Antigravity sync preview on the Antigravity bot: Thinking -> CAD Compass -> Render Paint -> Trophy + Fusion!
+  // Choreographed multi-agent Antigravity fission showcase: splits AA CAD -> AA 3D -> AA CODE right out of ANTIGRAVITY, then fuses back!
   antigravityLink.handleHookEvent({ hookEventName: 'PreInvocation', invocationNum: 0, modelName: 'antigravity-preview' });
   setTimeout(() => {
     if (!antigravityLink?.enabled) return;
-    antigravityLink.handleHookEvent({ hookEventName: 'PreToolUse', toolCall: { name: 'autocad-pro', args: { action: 'preview' } } });
-  }, 1100);
+    antigravityLink.handleHookEvent({ hookEventName: 'PreToolUse', toolCall: { name: 'autocad-pro', args: { action: 'drawing_info' } } });
+  }, 450);
   setTimeout(() => {
     if (!antigravityLink?.enabled) return;
-    antigravityLink.handleHookEvent({ hookEventName: 'PreToolUse', toolCall: { name: 'image-generator', args: { prompt: 'render' } } });
-  }, 2150);
+    antigravityLink.handleHookEvent({ hookEventName: 'PreToolUse', toolCall: { name: 'sketchup', args: { action: 'create_room' } } });
+  }, 1550);
+  setTimeout(() => {
+    if (!antigravityLink?.enabled) return;
+    antigravityLink.handleHookEvent({ hookEventName: 'PreToolUse', toolCall: { name: 'edit_file', args: { Path: 'orb.js' } } });
+  }, 2650);
   setTimeout(() => {
     if (!antigravityLink?.enabled) return;
     antigravityLink.handleHookEvent({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL' });
-  }, 3250);
+  }, 5400);
   return { ok: true };
 });
 
@@ -7001,6 +7478,9 @@ ipcMain.handle('hud:save-config', (_e, partial) => {
     pickNextRoamTarget();
   }
   writeJsonSafe(CONFIG_PATH, next);
+  if (partial.antigravityExprSync === false) {
+    recallAntigravityAgentClones({ immediate: true });
+  }
   if (orbWin && !orbWin.isDestroyed()) {
     if (typeof partial.orbScale === 'number') {
       applyBotWindowSize('pateeez-prime', next.orbScale);
@@ -7404,13 +7884,10 @@ app.whenReady().then(async () => {
     onHookFissionSplit: () => {
       if (!squad || !isFissionMode() || isInGame || isStealthHidden) return;
       const antiBot = squad.getAntigravityBot(true);
-      const subs = squad.getActiveBots().filter((b) => !b.isPrimary);
-      if (!subs.length) return;
-      // Prefer splitting Antigravity bot first, then an extra helper companion when subagents fan out!
-      const target = (antiBot && !fissionedBots.has(antiBot.id))
-        ? antiBot
-        : (subs.find((b) => !fissionedBots.has(b.id)) || subs[0]);
-      materializeFissionBot(target.id, { slotIdx: fissionedBots.size, totalSlots: Math.max(1, fissionedBots.size + 1), holdMs: 60000, showLogo: false }).catch(() => {});
+      // Only materialize the ANTIGRAVITY orb itself if dormant (its own specialist AA Agents split via onHookAgentSpawn!)
+      if (antiBot && !antiBot.isPrimary && !fissionedBots.has(antiBot.id)) {
+        materializeFissionBot(antiBot.id, { slotIdx: fissionedBots.size, totalSlots: Math.max(1, fissionedBots.size + 1), holdMs: 60000, showLogo: false }).catch(() => {});
+      }
     },
     onHookFissionRecall: ({ immediate = false, delayMs = 3600 } = {}) => {
       clearTimeout(antiRecallTimer);
@@ -7422,6 +7899,12 @@ app.whenReady().then(async () => {
           if (fissionedBots.size > 0) recallAllFissionBots();
         }, Math.max(1200, Number(delayMs) || 3600));
       }
+    },
+    onHookAgentSpawn: (ev) => {
+      spawnAntigravityAgentClone(ev).catch(() => {});
+    },
+    onHookAgentRecall: (ev) => {
+      recallAntigravityAgentClones(ev);
     },
     onStatusChanged: (st) => {
       if (hudWin && !hudWin.isDestroyed()) {
@@ -7692,6 +8175,7 @@ app.on('will-quit', () => {
   stopVoicePttWatcher();
   if (timerManager) timerManager.cancel(false);
   if (mcpHub) mcpHub.shutdownAll();
+  destroyAntigravityAgentClones();
   if (antigravityLink) antigravityLink.stop({ disablePlugin: false });
   if (proactive) proactive.stop();
   if (winDaemon) winDaemon.quit();

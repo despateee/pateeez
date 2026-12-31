@@ -44,7 +44,202 @@ function writeJsonAtomic(fp, obj) {
 }
 
 /**
- * Semantically maps an Antigravity tool call to the most expressive PATEEEZ shape + fission behavior.
+ * Official AA Arch v3.0 Specialist Agent Registry (8 Agents -> bespoke 3D constellation, color, skin & status tags).
+ * Antigravity splits dedicated mini-agent clones directly from the ANTIGRAVITY orb whenever matching work runs!
+ */
+const AA_AGENT_CATALOG = {
+  'aa-arch': {
+    id: 'aa-arch',
+    shortName: 'AA ARCH',
+    shape: 'agent_arch',
+    palette: 'custom',
+    hex: '#818cf8',
+    rgb: '129, 140, 248',
+    orbSkin: 'jarvis',
+    avatarForm: 'jarvis',
+    defaultAction: 'Điều phối',
+  },
+  'aa-cad': {
+    id: 'aa-cad',
+    shortName: 'AA CAD',
+    shape: 'agent_cad',
+    palette: 'ice',
+    hex: '#38bdf8',
+    rgb: '56, 189, 248',
+    orbSkin: 'hextech',
+    avatarForm: 'prism',
+    defaultAction: 'Bản vẽ 2D',
+  },
+  'aa-sketchup': {
+    id: 'aa-sketchup',
+    shortName: 'AA 3D',
+    shape: 'agent_sketchup',
+    palette: 'gold',
+    hex: '#f59e0b',
+    rgb: '245, 158, 11',
+    orbSkin: 'prism',
+    avatarForm: 'prism',
+    defaultAction: 'Dựng 3D',
+  },
+  'aa-render': {
+    id: 'aa-render',
+    shortName: 'AA RENDER',
+    shape: 'agent_render',
+    palette: 'rose',
+    hex: '#fb7185',
+    rgb: '251, 113, 133',
+    orbSkin: 'nebula',
+    avatarForm: 'lotus',
+    defaultAction: 'Diễn họa AI',
+  },
+  'aa-qa': {
+    id: 'aa-qa',
+    shortName: 'AA QA',
+    shape: 'agent_qa',
+    palette: 'emerald',
+    hex: '#34d399',
+    rgb: '52, 211, 153',
+    orbSkin: 'jarvis',
+    avatarForm: 'atom',
+    defaultAction: 'Kiểm toán BOQ',
+  },
+  'aa-drawing-reviewer': {
+    id: 'aa-drawing-reviewer',
+    shortName: 'AA REVIEW',
+    shape: 'agent_reviewer',
+    palette: 'crimson',
+    hex: '#f43f5e',
+    rgb: '244, 63, 94',
+    orbSkin: 'hextech',
+    avatarForm: 'quantum',
+    defaultAction: 'Soát lỗi',
+  },
+  'aa-code': {
+    id: 'aa-code',
+    shortName: 'AA CODE',
+    shape: 'agent_code',
+    palette: 'custom',
+    hex: '#2dd4bf',
+    rgb: '45, 212, 191',
+    orbSkin: 'hextech',
+    avatarForm: 'atom',
+    defaultAction: 'Lập trình',
+  },
+  'aa-gemini': {
+    id: 'aa-gemini',
+    shortName: 'AA GEMINI',
+    shape: 'agent_gemini',
+    palette: 'violet',
+    hex: '#a78bfa',
+    rgb: '167, 139, 250',
+    orbSkin: 'astra',
+    avatarForm: 'astra',
+    defaultAction: 'Đa luồng AI',
+  },
+};
+
+function resolveAntigravityAgent(toolName = '', args = {}) {
+  const name = String(toolName || '').toLowerCase();
+  const argStr = (() => {
+    try { return JSON.stringify(args || {}).toLowerCase().slice(0, 900); } catch (_) { return ''; }
+  })();
+  const combined = `${name} ${argStr}`;
+
+  // 1. Explicit Subagent / Swarm / Workflow target name
+  const subType = String(args?.TypeName || args?.typeName || args?.name || '').trim().toLowerCase();
+  if (subType && AA_AGENT_CATALOG[subType]) {
+    return {
+      agentId: subType,
+      agent: AA_AGENT_CATALOG[subType],
+      action: String(args?.Role || args?.role || AA_AGENT_CATALOG[subType].defaultAction).slice(0, 18),
+      isSubagent: true,
+    };
+  }
+  if (name === 'invoke_subagent' || name === 'run_workflow' || (name === 'swarm' && /"action"\s*:\s*"add"/.test(argStr))) {
+    if (/image-generator|render|archviz|flow/i.test(combined)) {
+      return { agentId: 'aa-render', agent: AA_AGENT_CATALOG['aa-render'], action: 'Tạo ảnh AI', isSubagent: true };
+    }
+    if (/browser|research|gemini|workgen|search/i.test(combined)) {
+      return { agentId: 'aa-gemini', agent: AA_AGENT_CATALOG['aa-gemini'], action: 'Tra cứu', isSubagent: true };
+    }
+    if (/cad|dwg|dxf|2d/i.test(combined)) {
+      return { agentId: 'aa-cad', agent: AA_AGENT_CATALOG['aa-cad'], action: 'Triển khai 2D', isSubagent: true };
+    }
+    if (/sketchup|skp|3d|rhino/i.test(combined)) {
+      return { agentId: 'aa-sketchup', agent: AA_AGENT_CATALOG['aa-sketchup'], action: 'Dựng khối 3D', isSubagent: true };
+    }
+    if (/review|audit|redline|punch/i.test(combined)) {
+      return { agentId: 'aa-drawing-reviewer', agent: AA_AGENT_CATALOG['aa-drawing-reviewer'], action: 'Thẩm tra', isSubagent: true };
+    }
+    if (/boq|qa|qcvn|takeoff/i.test(combined)) {
+      return { agentId: 'aa-qa', agent: AA_AGENT_CATALOG['aa-qa'], action: 'Kiểm toán', isSubagent: true };
+    }
+    if (/code|dev|plugin|ruby|script|build|test/i.test(combined)) {
+      return { agentId: 'aa-code', agent: AA_AGENT_CATALOG['aa-code'], action: 'Lập trình', isSubagent: true };
+    }
+    // Custom unknown subagent -> graceful custom mini-agent!
+    if (subType && subType !== 'self' && subType !== 'aa-arch') {
+      const label = subType.replace(/[_-]+/g, ' ').toUpperCase().slice(0, 12);
+      return {
+        agentId: subType,
+        agent: { ...AA_AGENT_CATALOG['aa-arch'], id: subType, shortName: label, defaultAction: 'Đang chạy' },
+        action: String(args?.Role || 'Đang chạy').slice(0, 16),
+        isSubagent: true,
+      };
+    }
+    return { agentId: 'aa-arch', agent: AA_AGENT_CATALOG['aa-arch'], action: 'Điều phối', isSubagent: true };
+  }
+
+  // 2. Drawing Reviewer & Redline Audit (check before generic CAD so drawing_critique routes to Reviewer!)
+  if (/(drawing_critique|redline|punchlist|aa_vn_drawing_audit|aa-drawing-reviewer|aa_cad_rule_checker)/i.test(combined)) {
+    return { agentId: 'aa-drawing-reviewer', agent: AA_AGENT_CATALOG['aa-drawing-reviewer'], action: 'Soát lỗi 2D', isSubagent: false };
+  }
+
+  // 3. QA & BOQ Quantity Takeoff
+  if (/(quantity_takeoff|interior_takeoff|check_model|check_design|aa-qa|aa-boq|qcvn|tcvn|boq)/i.test(combined)) {
+    return { agentId: 'aa-qa', agent: AA_AGENT_CATALOG['aa-qa'], action: 'Kiểm toán', isSubagent: false };
+  }
+
+  // 4. AutoCAD 2D (autocad-pro / DWG / DXF)
+  if (/(autocad-pro|autocad|cad_batch|drawing_info|entity_list|aa_cad_agent|\.dwg|\.dxf)/i.test(combined)) {
+    return { agentId: 'aa-cad', agent: AA_AGENT_CATALOG['aa-cad'], action: 'AutoCAD 2D', isSubagent: false };
+  }
+
+  // 5. SketchUp & Rhino 3D Modeling
+  if (/(sketchup|create_room|create_box|furnish_room|plan_symbols|export_for_render|rhino|\.skp|\.3dm|aa_sketchup)/i.test(combined)) {
+    return { agentId: 'aa-sketchup', agent: AA_AGENT_CATALOG['aa-sketchup'], action: /rhino|\.3dm/i.test(combined) ? 'Rhino 3D' : 'SketchUp 3D', isSubagent: false };
+  }
+
+  // 6. AI ArchViz Render & Image Generation
+  if (/(aa-render-studio|run_flow_.*render|clean_gemini_logo|image-generator|kling-ai|aa_archviz|aa_flow_render)/i.test(combined)) {
+    return { agentId: 'aa-render', agent: AA_AGENT_CATALOG['aa-render'], action: 'Diễn họa 8K', isSubagent: false };
+  }
+
+  // 7. AA Gemini / Web Search / Browser / Tailscale Gemini Web
+  if (/(tailscale-bridge|gemini_web_|gemini_cdp_runner|aa-gemini|workgen|search_web|browser_)/i.test(combined)) {
+    return { agentId: 'aa-gemini', agent: AA_AGENT_CATALOG['aa-gemini'], action: name === 'search_web' ? 'Tra cứu Web' : 'Gemini Ultra', isSubagent: false };
+  }
+
+  // 8. AA Code (editing, writing, terminal builds, scripts, plugins, CUA/Desktop Pilot)
+  if (
+    /(edit_file|write_file|run_command|cua-driver|aa-desktop-pilot|pilot_smart_act|pilot_run_recipe|aa-code)/i.test(name) ||
+    /(cua-driver|aa-desktop-pilot|ponytail|sync_all_agents|\.(js|mjs|cjs|ts|tsx|py|rb|rbz|html|css|json|ps1)\b)/i.test(argStr)
+  ) {
+    const act = name === 'run_command' ? 'Chạy lệnh' : (name === 'edit_file' || name === 'write_file') ? 'Sửa code' : name === 'read_file' ? 'Đọc code' : 'Kỹ thuật';
+    return { agentId: 'aa-code', agent: AA_AGENT_CATALOG['aa-code'], action: act, isSubagent: false };
+  }
+
+  // 9. AA Arch (Planning, Reading Docs, Coordinating, Architectural Analysis, Ask User)
+  if (/(ask_question|update_steps|update_focus|read_file|list_|aa-arch|project_spec|aa_architectural|aa_house)/i.test(combined)) {
+    const act = name === 'ask_question' ? 'Hỏi bạn' : name === 'read_file' ? 'Đọc hồ sơ' : 'Phân tích';
+    return { agentId: 'aa-arch', agent: AA_AGENT_CATALOG['aa-arch'], action: act, isSubagent: false };
+  }
+
+  return { agentId: 'aa-arch', agent: AA_AGENT_CATALOG['aa-arch'], action: toolName ? String(toolName).slice(0, 14) : 'Đang xử lý', isSubagent: false };
+}
+
+/**
+ * Semantically maps an Antigravity tool call to the most expressive PATEEEZ shape + exact AA Agent clone!
  */
 function classifyAntigravityTool(toolName = '', args = {}) {
   const name = String(toolName || '').toLowerCase();
@@ -54,50 +249,54 @@ function classifyAntigravityTool(toolName = '', args = {}) {
 
   // Ignore self-calls so explicit pateeez_* MCP calls are never overwritten by the hook!
   if (name.includes('pateeez') || argStr.includes('"servername":"pateeez"') || argStr.includes('"pateeez_')) {
-    return { kind: 'self', shape: null };
+    return { kind: 'self', shape: null, agentId: null, agent: null };
   }
+
+  const resolved = resolveAntigravityAgent(toolName, args);
+  const agentMeta = resolved.agent;
+  const agentId = resolved.agentId;
+  const agentAction = resolved.action;
 
   // Multi-agent / subagent orchestration -> Quantum Fission split!
   if (name === 'invoke_subagent' || name === 'run_workflow' || (name === 'swarm' && /"action"\s*:\s*"add"/.test(argStr))) {
-    const role = String(args?.Role || args?.role || args?.TypeName || args?.name || 'Subagent').slice(0, 32);
-    return { kind: 'fission', shape: 'idea', label: role, burst: true };
+    const role = String(args?.Role || args?.role || args?.TypeName || args?.name || agentMeta.shortName).slice(0, 32);
+    return {
+      kind: 'fission',
+      shape: agentMeta.shape || 'idea',
+      hostShape: 'logo_antigravity',
+      label: role,
+      agentId,
+      agent: agentMeta,
+      agentAction,
+      burst: true,
+    };
   }
 
-  // Architecture / CAD / 3D Modeling (AutoCAD, SketchUp, Rhino)
-  if (
-    /(autocad|cad_batch|drawing_|entity_list|sketchup|create_room|create_box|rhino|furnish_room|plan_symbols)/i.test(name) ||
-    /(autocad-pro|sketchup|rhino|\.dwg|\.dxf|\.skp|\.3dm)/i.test(argStr)
-  ) {
-    if (/(takeoff|boq|check_model|check_design|area|audit)/i.test(name + ' ' + argStr)) {
-      return { kind: 'work', shape: 'calculating', label: 'Kiểm toán / BOQ', burst: false };
-    }
-    return { kind: 'work', shape: 'compass', label: 'CAD / 3D Kiến trúc', burst: false };
-  }
-
-  // Image Generation & AI Rendering
-  if (/(image-generator|render|flow_.*render|clean_gemini_logo|paint)/i.test(name + ' ' + argStr)) {
-    return { kind: 'work', shape: 'painting', label: 'Diễn họa AI', burst: true };
-  }
-
-  // Waiting for user / browser inspection
+  // Waiting for user question
   if (name === 'ask_question') {
-    return { kind: 'ask', shape: 'uwu_gaze', label: 'Chờ bạn chọn', burst: true };
-  }
-  if (name.includes('browser') || name === 'search_web') {
-    return { kind: 'scan', shape: 'scanning', label: 'Tra cứu web', burst: false };
+    return { kind: 'ask', shape: 'uwu_gaze', hostShape: 'uwu_gaze', label: 'Chờ bạn chọn', agentId, agent: agentMeta, agentAction: 'Chờ bạn', burst: true };
   }
 
-  // File reading, listing, visual screenshots, accessibility scanning
-  if (/(read_file|read_resource|list_|screenshot|som_snapshot|accessibility|desktop_state|window_state|grep|find_by_name|view_file)/i.test(name)) {
-    return { kind: 'scan', shape: 'scanning', label: 'Đọc & phân tích', burst: false };
-  }
+  // Architecture / CAD / 3D / Render / QA / Reviewer / Code / Gemini -> spawn matching specialist agent clone!
+  const isBuild = agentId === 'aa-code' || agentId === 'aa-cad' || agentId === 'aa-sketchup' || agentId === 'aa-render';
+  const isScan = /(read_file|read_resource|list_|screenshot|som_snapshot|accessibility|desktop_state|window_state|grep|find_by_name|view_file|search_web)/i.test(name);
+  const hostShape =
+    agentId === 'aa-cad' || agentId === 'aa-sketchup' ? 'compass'
+    : agentId === 'aa-render' ? 'painting'
+    : isScan ? 'scanning'
+    : isBuild ? 'calculating'
+    : 'thinking';
 
-  // Code editing, writing, terminal builds, desktop automation
-  if (/(edit_file|write_file|run_command|cua-driver|smart_act|run_script|click|type_text)/i.test(name)) {
-    return { kind: 'build', shape: 'calculating', label: 'Triển khai & chạy lệnh', burst: false };
-  }
-
-  return { kind: 'work', shape: 'thinking', label: toolName || 'Antigravity', burst: false };
+  return {
+    kind: isBuild ? 'build' : isScan ? 'scan' : 'work',
+    shape: agentMeta.shape || hostShape,
+    hostShape,
+    label: `${agentMeta.shortName} · ${agentAction}`,
+    agentId,
+    agent: agentMeta,
+    agentAction,
+    burst: agentId === 'aa-render' || agentId === 'aa-cad' || agentId === 'aa-sketchup',
+  };
 }
 
 class AntigravityNeuralLink {
@@ -121,6 +320,8 @@ class AntigravityNeuralLink {
     this.onMemoryAction = opts.onMemoryAction || (() => ({ ok: true }));
     this.onHookFissionSplit = opts.onHookFissionSplit || (() => {});
     this.onHookFissionRecall = opts.onHookFissionRecall || (() => {});
+    this.onHookAgentSpawn = opts.onHookAgentSpawn || (() => {});
+    this.onHookAgentRecall = opts.onHookAgentRecall || (() => {});
     this.isAntigravityFocused = opts.isAntigravityFocused || (() => false);
     this.isQuietMode = opts.isQuietMode || (() => false);
     this.onStatusChanged = opts.onStatusChanged || (() => {});
@@ -478,6 +679,7 @@ class AntigravityNeuralLink {
           this.liveState.turnFissioned = false;
           this.onHookFissionRecall();
         }
+        this.onHookAgentRecall({ immediate: true, reason: 'idle_decay' });
         this._applySyncedExpression('sphere', { force: true });
       }
     }, 92000);
@@ -537,14 +739,38 @@ class AntigravityNeuralLink {
         this.liveState.turnFissioned = true;
         this.liveState.turnHadBuildOrSubagent = true;
         if (syncOn) {
-          this._applySyncedExpression('idea', { hold: true, burst: true, force: true });
-          this.onHookFissionSplit({ role: cls.label, toolName });
+          this._applySyncedExpression(cls.hostShape || 'logo_antigravity', { hold: true, burst: true, force: true });
+          if (cls.agentId && cls.agent) {
+            this.onHookAgentSpawn({
+              agentId: cls.agentId,
+              agent: cls.agent,
+              shape: cls.shape,
+              statusText: cls.agentAction || cls.label,
+              toolName,
+              isSubagent: true,
+            });
+          }
+          this.onHookFissionSplit({ role: cls.label, toolName, agentId: cls.agentId });
         }
       } else {
         this.liveState.phase = 'tool';
         if (cls.kind === 'build') this.liveState.turnHadBuildOrSubagent = true;
-        if (syncOn && cls.shape) {
-          this._applySyncedExpression(cls.shape, { hold: true, burst: Boolean(cls.burst), force: cls.kind === 'ask' });
+        if (syncOn) {
+          if (cls.hostShape || cls.shape) {
+            this._applySyncedExpression(cls.hostShape || cls.shape, { hold: true, burst: Boolean(cls.burst), force: cls.kind === 'ask' });
+          }
+          // Antigravity exclusive mini-agent fission: split the matching specialist AA Agent clone!
+          if (cls.agentId && cls.agent && cls.kind !== 'ask') {
+            this.liveState.turnFissioned = true;
+            this.onHookAgentSpawn({
+              agentId: cls.agentId,
+              agent: cls.agent,
+              shape: cls.shape,
+              statusText: cls.agentAction || cls.agent.defaultAction,
+              toolName,
+              isSubagent: false,
+            });
+          }
         }
       }
     } else if (evName === 'PostToolUse') {
@@ -577,6 +803,12 @@ class AntigravityNeuralLink {
       } else {
         this.onHookFissionRecall({ immediate: false, delayMs: 3600 });
       }
+      this.onHookAgentRecall({
+        immediate: reason === 'USER_CANCELED',
+        hadError: reason === 'ERROR' || this.liveState.turnHadError,
+        isHeavy: toolsUsed >= 2 || elapsedSec >= 10,
+        reason,
+      });
 
       if (isOwnHidden) {
         // PATEEEZ is already displaying this hidden chat's bubble — skip duplicate background toast!
@@ -1034,4 +1266,6 @@ class AntigravityNeuralLink {
 module.exports = {
   AntigravityNeuralLink,
   classifyAntigravityTool,
+  resolveAntigravityAgent,
+  AA_AGENT_CATALOG,
 };

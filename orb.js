@@ -33,6 +33,7 @@
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   let botDisplayName = '';
   let showHoverTag = IS_LITE;
+  let pinBadge = false;
   let hoverTagTimer = null;
 
   let mediaMode = false;
@@ -745,6 +746,335 @@
         b: 1.82,
         logoBrand: 'antigravity',
         hueOverride: '240, 249, 255',
+      });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  // =========================================================================
+  // 8 BESPOKE AA ARCH v3.0 AGENT 3D STAR CONSTELLATION EXPRESSIONS
+  // =========================================================================
+  function genAgentArch() {
+    // AA Arch (Tổng Tư Lệnh): Classical Architectural Dome Archway + 3-Peak Command Crown + Central Compass Star!
+    const arr = [];
+    for (let k = 0; k < 24; k++) {
+      const u = k / 23;
+      arr.push({ x: -42, y: lerp(48, -6, u), z: 40, b: 1.54, agentKind: 'arch', hueOverride: '129, 140, 248' });
+      arr.push({ x: 42, y: lerp(48, -6, u), z: 40, b: 1.54, agentKind: 'arch', hueOverride: '129, 140, 248' });
+    }
+    for (let k = 0; k < 48; k++) {
+      const a = Math.PI + (k / 47) * Math.PI;
+      arr.push({ x: Math.cos(a) * 42, y: -6 + Math.sin(a) * 42, z: 44 - Math.sin(a) * 6, b: 1.62, agentKind: 'arch', hueOverride: '96, 165, 250' });
+    }
+    for (let k = 0; k < 24; k++) {
+      arr.push({ x: lerp(-54, 54, k / 23), y: 50, z: 40, b: 1.52, agentKind: 'arch', hueOverride: '165, 180, 252' });
+    }
+    const crownPts = [[-26, -54], [-22, -72], [-10, -60], [0, -78], [10, -60], [22, -72], [26, -54]];
+    for (let s = 0; s < crownPts.length - 1; s++) {
+      for (let k = 0; k < 8; k++) {
+        const u = k / 7;
+        arr.push({
+          x: lerp(crownPts[s][0], crownPts[s + 1][0], u),
+          y: lerp(crownPts[s][1], crownPts[s + 1][1], u),
+          z: 50,
+          b: 1.72,
+          agentKind: 'arch',
+          agentCrown: true,
+          hueOverride: '251, 191, 36',
+        });
+      }
+    }
+    for (let k = 0; k < 28; k++) {
+      const a = (k / 28) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      arr.push({
+        x: Math.sign(ca) * Math.pow(Math.abs(ca), 2.2) * 20,
+        y: 12 + Math.sign(sa) * Math.pow(Math.abs(sa), 2.2) * 20,
+        z: 52,
+        b: 1.78,
+        agentKind: 'arch',
+        hueOverride: '224, 242, 254',
+      });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  function genAgentCad() {
+    // AA CAD (AutoCAD 2D): Crisp 45° Drafting Set-Square (Ê-ke) + Inner Cutout + Blueprint Crosshair Target!
+    const arr = [];
+    const outer = [[-48, 44], [52, 44], [-48, -56], [-48, 44]];
+    for (let s = 0; s < 3; s++) {
+      const nSeg = s === 1 ? 40 : 28;
+      for (let k = 0; k < nSeg; k++) {
+        const u = k / (nSeg - 1);
+        arr.push({
+          x: lerp(outer[s][0], outer[s + 1][0], u),
+          y: lerp(outer[s][1], outer[s + 1][1], u),
+          z: 44,
+          b: 1.66,
+          agentKind: 'cad',
+          hueOverride: '56, 189, 248',
+        });
+      }
+    }
+    const inner = [[-32, 28], [16, 28], [-32, -20], [-32, 28]];
+    for (let s = 0; s < 3; s++) {
+      for (let k = 0; k < 14; k++) {
+        const u = k / 13;
+        arr.push({
+          x: lerp(inner[s][0], inner[s + 1][0], u),
+          y: lerp(inner[s][1], inner[s + 1][1], u),
+          z: 46,
+          b: 1.50,
+          agentKind: 'cad',
+          hueOverride: '186, 230, 253',
+        });
+      }
+    }
+    for (let t = 0; t < 8; t++) {
+      const rx = lerp(-40, 40, t / 7);
+      arr.push({ x: rx, y: 44, z: 48, b: 1.72, agentKind: 'cad', hueOverride: '255, 255, 255' });
+      arr.push({ x: rx, y: t % 2 === 0 ? 35 : 39, z: 48, b: 1.62, agentKind: 'cad', hueOverride: '224, 242, 254' });
+    }
+    const cx = 30, cy = -26;
+    for (let k = 0; k < 20; k++) {
+      const a = (k / 20) * Math.PI * 2;
+      arr.push({ x: cx + Math.cos(a) * 18, y: cy + Math.sin(a) * 18, z: 48, b: 1.60, agentKind: 'cad', agentCadCross: true, hueOverride: '125, 211, 252' });
+    }
+    for (let k = 0; k < 10; k++) {
+      const u = (k / 9) * 2 - 1;
+      arr.push({ x: cx + u * 24, y: cy, z: 50, b: 1.74, agentKind: 'cad', agentCadCross: true, hueOverride: '240, 249, 255' });
+      arr.push({ x: cx, y: cy + u * 24, z: 50, b: 1.74, agentKind: 'cad', agentCadCross: true, hueOverride: '240, 249, 255' });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  function genAgentSketchup() {
+    // AA SketchUp (3D Modeling): True 3D Isometric Wireframe Cube (12 edges) + RGB 3D Gizmo Axes!
+    const arr = [];
+    const S = 38;
+    const verts = [
+      [-S, -S, -S], [S, -S, -S], [S, S, -S], [-S, S, -S],
+      [-S, -S,  S], [S, -S,  S], [S, S,  S], [-S, S,  S],
+    ];
+    const edges = [
+      [0, 1], [1, 2], [2, 3], [3, 0],
+      [4, 5], [5, 6], [6, 7], [7, 4],
+      [0, 4], [1, 5], [2, 6], [3, 7],
+    ];
+    for (const [i0, i1] of edges) {
+      const v0 = verts[i0], v1 = verts[i1];
+      for (let k = 0; k < 13; k++) {
+        const u = k / 12;
+        arr.push({
+          x: lerp(v0[0], v1[0], u),
+          y: lerp(v0[1], v1[1], u),
+          z: lerp(v0[2], v1[2], u),
+          b: (k === 0 || k === 12) ? 1.85 : 1.58,
+          agentKind: 'sketchup',
+          cube3d: true,
+          hueOverride: (k === 0 || k === 12) ? '254, 243, 199' : '245, 158, 11',
+        });
+      }
+    }
+    for (let k = 1; k <= 12; k++) {
+      const d = (k / 12) * 32;
+      arr.push({ x: d, y: 0, z: 0, b: 1.72, agentKind: 'sketchup', cube3d: true, hueOverride: '248, 113, 113' });
+      arr.push({ x: 0, y: -d, z: 0, b: 1.72, agentKind: 'sketchup', cube3d: true, hueOverride: '52, 211, 153' });
+      arr.push({ x: 0, y: 0, z: d, b: 1.72, agentKind: 'sketchup', cube3d: true, hueOverride: '56, 189, 248' });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  function genAgentRender() {
+    // AA Render (ArchViz 8K): 6-Blade Camera Aperture Shutter Ring + Golden Ray-Tracing Prism Sunbeams!
+    const arr = [];
+    for (let k = 0; k < 60; k++) {
+      const a = (k / 60) * Math.PI * 2;
+      arr.push({ x: Math.cos(a) * 56, y: Math.sin(a) * 56, z: 40, b: 1.56, agentKind: 'render', renderRing: true, hueOverride: '251, 113, 133' });
+    }
+    for (let b = 0; b < 6; b++) {
+      const a0 = (b / 6) * Math.PI * 2;
+      const a1 = a0 + 1.02;
+      const x0 = Math.cos(a0) * 22, y0 = Math.sin(a0) * 22;
+      const x1 = Math.cos(a1) * 54, y1 = Math.sin(a1) * 54;
+      for (let k = 0; k < 14; k++) {
+        const u = k / 13;
+        arr.push({
+          x: lerp(x0, x1, u),
+          y: lerp(y0, y1, u),
+          z: 45,
+          b: 1.62,
+          agentKind: 'render',
+          renderRing: true,
+          hueOverride: b % 2 === 0 ? '249, 115, 22' : '251, 146, 60',
+        });
+      }
+    }
+    for (let k = 0; k < 44; k++) {
+      const a = (k / 44) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      arr.push({
+        x: Math.sign(ca) * Math.pow(Math.abs(ca), 2.3) * 22,
+        y: Math.sign(sa) * Math.pow(Math.abs(sa), 2.3) * 22,
+        z: 52,
+        b: 1.84,
+        agentKind: 'render',
+        hueOverride: '254, 249, 195',
+      });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  function genAgentQa() {
+    // AA QA & BOQ: Hexagonal Audit Shield + Crisp Luminous Checkmark (✓) + BOQ Ledger Bars!
+    const arr = [];
+    const shield = [[0, -60], [48, -42], [44, 6], [24, 38], [0, 56], [-24, 38], [-44, 6], [-48, -42], [0, -60]];
+    for (let s = 0; s < shield.length - 1; s++) {
+      for (let k = 0; k < 11; k++) {
+        const u = k / 10;
+        arr.push({
+          x: lerp(shield[s][0], shield[s + 1][0], u),
+          y: lerp(shield[s][1], shield[s + 1][1], u),
+          z: 42,
+          b: 1.58,
+          agentKind: 'qa',
+          hueOverride: '52, 211, 153',
+        });
+      }
+    }
+    const chk = [[-22, -2], [-6, 16], [26, -22]];
+    for (let s = 0; s < 2; s++) {
+      const nSeg = s === 0 ? 12 : 18;
+      for (let k = 0; k < nSeg; k++) {
+        const u = k / (nSeg - 1);
+        const bx = lerp(chk[s][0], chk[s + 1][0], u);
+        const by = lerp(chk[s][1], chk[s + 1][1], u);
+        for (const off of [-1.8, 1.8]) {
+          arr.push({ x: bx, y: by + off, z: 52, b: 1.82, agentKind: 'qa', qaCheck: true, hueOverride: '209, 250, 229' });
+        }
+      }
+    }
+    for (let row = 0; row < 3; row++) {
+      const w = row === 0 ? 22 : row === 1 ? 16 : 10;
+      const y = 26 + row * 7;
+      for (let k = 0; k < 10; k++) {
+        arr.push({ x: lerp(-w, w, k / 9), y, z: 46, b: 1.48, agentKind: 'qa', hueOverride: '110, 231, 183' });
+      }
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  function genAgentReviewer() {
+    // AA Reviewer (Kiểm duyệt 5 Tầng & Redline): Magnifying Lens + Wavy Redline Revision Cloud + Focus (!)!
+    const arr = [];
+    const lx = -8, ly = -12, lr = 38;
+    for (let k = 0; k < 64; k++) {
+      const a = (k / 64) * Math.PI * 2;
+      arr.push({ x: lx + Math.cos(a) * lr, y: ly + Math.sin(a) * lr, z: 44, b: 1.66, agentKind: 'reviewer', hueOverride: '244, 63, 94' });
+    }
+    for (let k = 0; k < 16; k++) {
+      const u = k / 15;
+      const hx = lerp(lx + 27, lx + 56, u);
+      const hy = lerp(ly + 27, ly + 56, u);
+      arr.push({ x: hx - 2.2, y: hy + 2.2, z: 44, b: 1.62, agentKind: 'reviewer', hueOverride: '251, 113, 133' });
+      arr.push({ x: hx + 2.2, y: hy - 2.2, z: 44, b: 1.62, agentKind: 'reviewer', hueOverride: '251, 113, 133' });
+    }
+    for (let k = 0; k < 60; k++) {
+      const a = (k / 60) * Math.PI * 2;
+      const scallop = 19 + Math.abs(Math.sin(a * 4)) * 7;
+      arr.push({
+        x: lx + Math.cos(a) * scallop,
+        y: ly + Math.sin(a) * scallop,
+        z: 50,
+        b: 1.74,
+        agentKind: 'reviewer',
+        revCloud: true,
+        hueOverride: '253, 164, 175',
+      });
+    }
+    for (let k = 0; k < 16; k++) {
+      arr.push({ x: lx, y: lerp(ly - 12, ly + 3, k / 15), z: 54, b: 1.85, agentKind: 'reviewer', hueOverride: '255, 241, 242' });
+    }
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      arr.push({ x: lx + Math.cos(a) * 2.5, y: ly + 11 + Math.sin(a) * 2.5, z: 54, b: 1.85, agentKind: 'reviewer', hueOverride: '255, 241, 242' });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  function genAgentCode() {
+    // AA Code (Kỹ sư Plugin/MCP/Ruby): Bold Razor-Sharp `< / >` Code Brackets + Orbiting Compile Pulse!
+    const arr = [];
+    const leftChev = [[-22, -32], [-56, 0], [-22, 32]];
+    for (let s = 0; s < 2; s++) {
+      for (let k = 0; k < 14; k++) {
+        const u = k / 13;
+        const x = lerp(leftChev[s][0], leftChev[s + 1][0], u);
+        const y = lerp(leftChev[s][1], leftChev[s + 1][1], u);
+        arr.push({ x: x - 1.6, y, z: 46, b: 1.72, agentKind: 'code', codeIdx: 0, hueOverride: '45, 212, 191' });
+        arr.push({ x: x + 1.6, y, z: 46, b: 1.72, agentKind: 'code', codeIdx: 0, hueOverride: '45, 212, 191' });
+      }
+    }
+    for (let k = 0; k < 22; k++) {
+      const u = k / 21;
+      const x = lerp(12, -12, u);
+      const y = lerp(-40, 40, u);
+      arr.push({ x: x - 1.5, y, z: 50, b: 1.80, agentKind: 'code', codeIdx: 1, hueOverride: '204, 251, 241' });
+      arr.push({ x: x + 1.5, y, z: 50, b: 1.80, agentKind: 'code', codeIdx: 1, hueOverride: '204, 251, 241' });
+    }
+    const rightChev = [[22, -32], [56, 0], [22, 32]];
+    for (let s = 0; s < 2; s++) {
+      for (let k = 0; k < 14; k++) {
+        const u = k / 13;
+        const x = lerp(rightChev[s][0], rightChev[s + 1][0], u);
+        const y = lerp(rightChev[s][1], rightChev[s + 1][1], u);
+        arr.push({ x: x - 1.6, y, z: 46, b: 1.72, agentKind: 'code', codeIdx: 2, hueOverride: '56, 189, 248' });
+        arr.push({ x: x + 1.6, y, z: 46, b: 1.72, agentKind: 'code', codeIdx: 2, hueOverride: '56, 189, 248' });
+      }
+    }
+    for (let k = 0; k < 14; k++) {
+      arr.push({ x: lerp(-18, 18, k / 13), y: 50, z: 48, b: 1.68, agentKind: 'code', codeIdx: 3, hueOverride: '153, 246, 228' });
+    }
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      arr.push({ x: Math.cos(a) * 62, y: Math.sin(a) * 62, z: 34, b: 1.38, agentKind: 'code', codeOrbit: true, hueOverride: '45, 212, 191' });
+    }
+    return makeAstraFaceAura(arr);
+  }
+
+  function genAgentGemini() {
+    // AA Gemini (Đa luồng Gemini Ultra): Twin 4-Point Gemini Stars + Tilted Parallel-Thread Infinity Loop!
+    const arr = [];
+    const addSpark = (cx, cy, r, count, hue, twinId) => {
+      for (let k = 0; k < count; k++) {
+        const a = (k / count) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        arr.push({
+          x: cx + Math.sign(ca) * Math.pow(Math.abs(ca), 2.4) * r,
+          y: cy + Math.sign(sa) * Math.pow(Math.abs(sa), 2.4) * r,
+          z: 48,
+          b: 1.78,
+          agentKind: 'gemini',
+          twinId,
+          hueOverride: hue,
+        });
+      }
+    };
+    addSpark(-24, -10, 32, 56, '167, 139, 250', 1);
+    addSpark(26, 12, 24, 46, '96, 165, 250', 2);
+    for (let k = 0; k < 84; k++) {
+      const a = (k / 84) * Math.PI * 2;
+      const denom = 1 + Math.sin(a) * Math.sin(a);
+      const x = (60 * Math.cos(a)) / denom;
+      const y = (46 * Math.sin(a) * Math.cos(a)) / denom;
+      arr.push({
+        x,
+        y,
+        z: 36 + Math.sin(a) * 14,
+        b: 1.48,
+        agentKind: 'gemini',
+        hueOverride: Math.cos(a) > 0 ? '125, 211, 252' : '192, 132, 252',
       });
     }
     return makeAstraFaceAura(arr);
@@ -2422,6 +2752,15 @@
     logo_openai: genLogoOpenAi(),
     logo_ollama: genLogoOllama(),
     logo_antigravity: genLogoAntigravity(),
+    // --- 8 AA Arch v3.0 Specialist Agent Constellations ---
+    agent_arch: genAgentArch(),
+    agent_cad: genAgentCad(),
+    agent_sketchup: genAgentSketchup(),
+    agent_render: genAgentRender(),
+    agent_qa: genAgentQa(),
+    agent_reviewer: genAgentReviewer(),
+    agent_code: genAgentCode(),
+    agent_gemini: genAgentGemini(),
   };
 
   function resolveActiveTargets(shapeKey) {
@@ -2511,6 +2850,14 @@
     if (shape === 'logo_openai') return { halo: '16, 185, 129', core: '236, 253, 245', line: '52, 211, 153' };
     if (shape === 'logo_ollama') return { halo: '186, 230, 253', core: '255, 255, 255', line: '148, 163, 184' };
     if (shape === 'logo_antigravity') return { halo: '167, 139, 250', core: '240, 249, 255', line: '56, 189, 248' };
+    if (shape === 'agent_arch') return { halo: '129, 140, 248', core: '238, 242, 255', line: '251, 191, 36' };
+    if (shape === 'agent_cad') return { halo: '56, 189, 248', core: '240, 249, 255', line: '14, 165, 233' };
+    if (shape === 'agent_sketchup') return { halo: '245, 158, 11', core: '255, 251, 235', line: '251, 146, 60' };
+    if (shape === 'agent_render') return { halo: '251, 113, 133', core: '255, 247, 237', line: '249, 115, 22' };
+    if (shape === 'agent_qa') return { halo: '52, 211, 153', core: '236, 253, 245', line: '16, 185, 129' };
+    if (shape === 'agent_reviewer') return { halo: '244, 63, 94', core: '255, 241, 242', line: '251, 113, 133' };
+    if (shape === 'agent_code') return { halo: '45, 212, 191', core: '240, 253, 250', line: '56, 189, 248' };
+    if (shape === 'agent_gemini') return { halo: '167, 139, 250', core: '245, 243, 255', line: '96, 165, 250' };
     if (shape === 'blackhole' || shape === 'yasuo_q' || shape === 'yasuo_w') return { halo: '56, 189, 248', core: '240, 253, 255', line: '125, 211, 252' };
     if (shape === 'painting' || shape === 'zed_r') return { halo: '192, 132, 252', core: '255, 245, 255', line: '168, 85, 247' };
     if (shape === 'calculating') return { halo: '56, 189, 248', core: '240, 249, 255', line: '14, 165, 233' };
@@ -2927,6 +3274,55 @@
         baseY = ny;
       } else if (currentShape === 'logo_ollama') {
         baseY += Math.sin(t * 2.2) * 2.5;
+      } else if (currentShape === 'logo_antigravity') {
+        baseY += Math.sin(t * 2.6) * 3.0;
+      } else if (currentShape === 'agent_sketchup' && tgt.cube3d) {
+        // True 3D isometric wireframe cube spinning smoothly in 3D space!
+        const ay = t * 0.78;
+        const ax = 0.42 + Math.sin(t * 0.65) * 0.14;
+        const x1 = baseX * Math.cos(ay) + baseZ * Math.sin(ay);
+        const z1 = -baseX * Math.sin(ay) + baseZ * Math.cos(ay);
+        const y2 = baseY * Math.cos(ax) - z1 * Math.sin(ax);
+        const z2 = baseY * Math.sin(ax) + z1 * Math.cos(ax);
+        baseX = x1;
+        baseY = y2;
+        baseZ = z2 + 26;
+      } else if (currentShape === 'agent_render' && tgt.renderRing) {
+        const ang = t * 0.62;
+        const pulse = 1 + Math.sin(t * 2.8) * 0.04;
+        const nx = (baseX * Math.cos(ang) - baseY * Math.sin(ang)) * pulse;
+        const ny = (baseX * Math.sin(ang) + baseY * Math.cos(ang)) * pulse;
+        baseX = nx;
+        baseY = ny;
+      } else if (currentShape === 'agent_code') {
+        if (tgt.codeOrbit) {
+          const ang = t * 0.95;
+          const nx = baseX * Math.cos(ang) - baseY * Math.sin(ang);
+          const ny = baseX * Math.sin(ang) + baseY * Math.cos(ang);
+          baseX = nx;
+          baseY = ny;
+        } else if (typeof tgt.codeIdx === 'number') {
+          baseY += Math.sin(t * 3.4 - tgt.codeIdx * 1.1) * 2.8;
+        }
+      } else if (currentShape === 'agent_cad' && tgt.agentCadCross) {
+        const pulse = 1 + Math.sin(t * 3.6) * 0.06;
+        baseX = 30 + (baseX - 30) * pulse;
+        baseY = -26 + (baseY + 26) * pulse;
+      } else if (currentShape === 'agent_reviewer' && tgt.revCloud) {
+        const ang = t * 0.45;
+        const dx = baseX + 8, dy = baseY + 12;
+        baseX = -8 + dx * Math.cos(ang) - dy * Math.sin(ang);
+        baseY = -12 + dx * Math.sin(ang) + dy * Math.cos(ang);
+      } else if (currentShape === 'agent_qa' && tgt.qaCheck) {
+        const pulse = 1 + Math.sin(t * 3.2) * 0.065;
+        baseX *= pulse;
+        baseY *= pulse;
+      } else if (currentShape === 'agent_arch' && tgt.agentCrown) {
+        baseY += Math.sin(t * 2.8) * 3.2;
+      } else if (currentShape === 'agent_gemini' && tgt.twinId) {
+        const phase = t * 2.4 + (tgt.twinId === 1 ? 0 : Math.PI);
+        baseX += Math.cos(phase) * 4.2;
+        baseY += Math.sin(phase) * 3.2;
       }
 
       // Swirling Drop-to-Orb Blackhole intake vortex
@@ -3905,7 +4301,7 @@
     pointer.active = false;
     petTravel = 0;
     clearTimeout(hoverTagTimer);
-    if (botNameTag) botNameTag.classList.remove('show');
+    if (botNameTag && !pinBadge) botNameTag.classList.remove('show');
   });
 
   stage.addEventListener('mousedown', (e) => {
@@ -4018,6 +4414,8 @@
       bolt: 'spark', crown: 'trophy', eye: 'peek_cursor', question: 'lol_ping', gg: 'trophy',
       exhausted: 'tired', limit: 'tired', fatigue: 'tired',
       gemini: 'logo_gemini', claude: 'logo_claude', openai: 'logo_openai', chatgpt: 'logo_openai', ollama: 'logo_ollama', antigravity: 'logo_antigravity', anti: 'logo_antigravity',
+      'aa-arch': 'agent_arch', 'aa-cad': 'agent_cad', 'aa-sketchup': 'agent_sketchup', 'aa-render': 'agent_render',
+      'aa-qa': 'agent_qa', 'aa-drawing-reviewer': 'agent_reviewer', 'aa-code': 'agent_code', 'aa-gemini': 'agent_gemini',
       blush: 'uwu_gaze', nerd: 'calculating', fire: 'spark', rocket: 'spark', shield: 'proud',
       butterfly: 'smile', galaxy: 'sphere', northstar: 'spark', star_eyes: 'uwu_gaze',
       kiss: 'love', angel: 'smile', devil: 'smirk', money: 'proud', ghost: 'shy_peek',
@@ -4034,6 +4432,11 @@
       morphSwirl = next === 'sphere' ? 0.55 : gentleNext ? 0.42 : 1.0;
     }
     currentShape = next;
+    if (typeof data.badgeText === 'string' && botNameTxt && botNameTag) {
+      botDisplayName = data.badgeText;
+      botNameTxt.textContent = data.badgeText;
+      if (pinBadge && data.badgeText) botNameTag.classList.add('show');
+    }
     if (data.burst && next !== 'overthink') scatterBurst = next === 'thinking' ? 0.45 : 0.95;
     clearTimeout(revertTimer);
     if (data.durationMs && data.durationMs > 0 && next !== 'moon' && next !== 'sleepy') {
@@ -4164,7 +4567,21 @@
     if (typeof cfg.sfxEnabled === 'boolean') sfxEnabled = cfg.sfxEnabled;
     if (typeof cfg.orbScale === 'number') orbScale = clamp(cfg.orbScale, 0.55, 1.50);
     if (typeof cfg.scatterStrength === 'number') scatterStrength = clamp(cfg.scatterStrength, 0.4, 1.8);
-    if (typeof cfg.botDisplayName === 'string') botDisplayName = cfg.botDisplayName;
+    if (typeof cfg.botDisplayName === 'string') {
+      botDisplayName = cfg.botDisplayName;
+      if (botNameTxt) botNameTxt.textContent = botDisplayName;
+    }
     if (typeof cfg.showHoverTag === 'boolean') showHoverTag = cfg.showHoverTag;
+    if (typeof cfg.pinBadge === 'boolean') {
+      pinBadge = cfg.pinBadge;
+      if (botNameTag) {
+        if (pinBadge && botDisplayName) {
+          if (botNameTxt) botNameTxt.textContent = botDisplayName;
+          botNameTag.classList.add('show');
+        } else if (!pinBadge) {
+          botNameTag.classList.remove('show');
+        }
+      }
+    }
   });
 })();
