@@ -391,8 +391,13 @@ class SquadManager {
     if (typeof cfg.smartVisionEnabled === 'boolean' && cfg.smartVisionEnabled !== p.smartVisionEnabled) { p.smartVisionEnabled = cfg.smartVisionEnabled; changed = true; }
     if (typeof cfg.smartVisionIntervalSec === 'number' && cfg.smartVisionIntervalSec !== p.smartVisionIntervalSec) { p.smartVisionIntervalSec = Math.max(45, Math.min(1800, cfg.smartVisionIntervalSec)); changed = true; }
     if (typeof cfg.smartVisionModel === 'string' && cfg.smartVisionModel.trim() !== p.smartVisionModel) { p.smartVisionModel = cfg.smartVisionModel.trim(); changed = true; }
-    const mappedBrain = cfg.brainMode === 'ollama' ? 'ollama' : cfg.brainMode === 'api' ? 'api' : 'gemini_web';
-    if (cfg.brainMode && mappedBrain !== p.brain) { p.brain = mappedBrain; changed = true; }
+    const mappedBrain =
+      ['gemini_web', 'claude_web', 'chatgpt_web', 'antigravity', 'ollama', 'api'].includes(cfg.brainMode)
+        ? cfg.brainMode
+        : cfg.brainMode === 'web'
+        ? (['claude_web', 'chatgpt_web', 'antigravity'].includes(p.brain) ? p.brain : 'gemini_web')
+        : p.brain;
+    if (cfg.brainMode && mappedBrain && mappedBrain !== p.brain) { p.brain = mappedBrain; changed = true; }
     if (changed) this.save();
   }
 
@@ -486,6 +491,39 @@ class SquadManager {
     if (this.getActiveBots().length < 2 && this.state.activeBotId === 'all') this.state.activeBotId = 'pateeez-prime';
     this.save();
     return { ok: true };
+  }
+
+  /**
+   * Promotes ANY companion bot to the Primary Orb slot (`pateeez-prime`) by cleanly swapping
+   * all identity, brain, model, look, persona, and vision fields with zero data loss.
+   */
+  promoteToPrimary(targetId) {
+    const prime = this.getBot('pateeez-prime');
+    const target = this.getBot(targetId);
+    if (!prime || !target) return { ok: false, error: 'Bot not found.' };
+    if (target.id === prime.id || target.isPrimary) return { ok: true, primary: prime, demoted: null };
+
+    const swapFields = [
+      'name', 'selfRef', 'addressUser', 'persona', 'customPersonaNote',
+      'palette', 'customColor', 'orbSkin', 'avatarForm', 'scale',
+      'brain', 'selectedModel', 'apiProvider', 'apiModel', 'apiKey', 'apiBaseUrl',
+      'ollamaUrl', 'ollamaModel', 'talkLevel',
+      'smartVisionEnabled', 'smartVisionIntervalSec', 'smartVisionModel',
+      'homeZone', 'homeRx', 'homeRy',
+    ];
+    const prevPrimeCopy = {};
+    for (const k of swapFields) {
+      prevPrimeCopy[k] = prime[k];
+      prime[k] = target[k];
+      target[k] = prevPrimeCopy[k];
+    }
+    prime.isPrimary = true;
+    prime.enabled = true;
+    target.isPrimary = false;
+    target.enabled = true;
+    this.state.activeBotId = 'pateeez-prime';
+    this.save();
+    return { ok: true, primary: prime, demoted: target };
   }
 
   _activeCountWarning() {

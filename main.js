@@ -2177,6 +2177,17 @@ async function executeCommand(rawText, opts = {}) {
     }
   }
 
+  // If user promoted Claude / ChatGPT / Antigravity to be the Primary Bot, delegate seamlessly to its native brain!
+  const primeBotNow = squad ? squad.getBot('pateeez-prime') : null;
+  if (primeBotNow && ['claude_web', 'chatgpt_web', 'antigravity'].includes(primeBotNow.brain)) {
+    return await askCompanionBotBrain(primeBotNow, text, {
+      attachments,
+      withScreen: Boolean(opts.withScreen),
+      bubbleReply: Boolean(opts.bubbleReply),
+      onPartial: opts.onPartial || null,
+    });
+  }
+
   return await askGeminiBrain(text, {
     withScreen: Boolean(opts.withScreen),
     bubbleReply: Boolean(opts.bubbleReply),
@@ -2567,29 +2578,65 @@ function sendBotFissionFx(botId, payload) {
   }
 }
 
-function computeFissionTarget(slotIdx = 0, totalSlots = 1) {
-  const disp = getPreferredSafeDisplay() || screen.getPrimaryDisplay();
+function computeFissionTarget(slotIdx = 0, totalSlots = 1, excludeBotId = '') {
+  const disp = screen.getDisplayNearestPoint({ x: Math.round(orbPos.x || 960), y: Math.round(orbPos.y || 540) }) || getPreferredSafeDisplay() || screen.getPrimaryDisplay();
   const wa = disp?.workArea || { x: 0, y: 0, width: 1920, height: 1040 };
   const px = Number.isFinite(orbPos.x) ? orbPos.x : wa.x + wa.width - 115;
   const py = Number.isFinite(orbPos.y) ? orbPos.y : wa.y + wa.height - 120;
-  // Choose open side away from nearest monitor edges so clones never clip offscreen!
-  const spaceLeft = px - wa.x;
-  const spaceRight = wa.x + wa.width - px;
-  const spaceTop = py - wa.y;
-  const spaceBottom = wa.y + wa.height - py;
-  const baseDirX = spaceLeft >= spaceRight ? -1 : 1;
-  const baseDirY = spaceTop >= spaceBottom ? -1 : 1;
-  const baseAngle = Math.atan2(baseDirY * 0.42, baseDirX);
-  const spread = totalSlots <= 1 ? 0 : 0.72;
-  const offsetA = totalSlots <= 1 ? 0 : ((slotIdx / (totalSlots - 1)) - 0.5) * spread * 2;
-  const ang = baseAngle + offsetA;
-  const radius = totalSlots >= 3 ? 178 : 162;
-  const tx = clamp(Math.round(px + Math.cos(ang) * radius), wa.x + 84, wa.x + wa.width - 84);
-  const ty = clamp(Math.round(py + Math.sin(ang) * radius), wa.y + 84, wa.y + wa.height - 84);
-  return { x: tx, y: ty, angle: Math.atan2(ty - py, tx - px) };
+
+  // Gather currently visible & reserved split targets so simultaneous clones NEVER pick the same spot!
+  const occupied = [{ x: px, y: py }];
+  for (const [bid, st] of fissionedBots.entries()) {
+    if (bid === excludeBotId || st?.state === 'merging') continue;
+    if (Number.isFinite(st?.tx) && Number.isFinite(st?.ty)) {
+      occupied.push({ x: st.tx, y: st.ty });
+    } else if (squadPhysics) {
+      const b = squadPhysics.get(bid);
+      if (b && !b.dormant) occupied.push({ x: b.tx || b.x, y: b.ty || b.y });
+    }
+  }
+
+  // Speech bubbles extend horizontally (478px wide), so stagger clones along generous VERTICAL arc lanes!
+  const inwardX = (px - wa.x) >= (wa.x + wa.width - px) ? -1 : 1;
+  const openUp = (py - wa.y) >= (wa.y + wa.height - py);
+  const vDir = openUp ? -1 : 1;
+  const candidateOffsets = [
+    { dx: inwardX * 92, dy: vDir * 242 },
+    { dx: inwardX * 76, dy: -vDir * 242 },
+    { dx: inwardX * 138, dy: vDir * 448 },
+    { dx: inwardX * 124, dy: -vDir * 448 },
+    { dx: inwardX * 226, dy: vDir * 140 },
+    { dx: inwardX * 226, dy: -vDir * 140 },
+  ];
+
+  // Start checking from slotIdx so multi-bot splits fan out cleanly
+  let best = null;
+  let bestMinDist = -1;
+  for (let i = 0; i < candidateOffsets.length; i++) {
+    const off = candidateOffsets[(slotIdx + i) % candidateOffsets.length];
+    const tx = clamp(Math.round(px + off.dx), wa.x + 92, wa.x + wa.width - 92);
+    const ty = clamp(Math.round(py + off.dy), wa.y + 92, wa.y + wa.height - 92);
+    let minD = Infinity;
+    for (const o of occupied) {
+      const d = Math.hypot(tx - o.x, ty - o.y);
+      if (d < minD) minD = d;
+    }
+    if (minD >= 210) {
+      return { x: tx, y: ty, angle: Math.atan2(ty - py, tx - px) };
+    }
+    if (minD > bestMinDist) {
+      bestMinDist = minD;
+      best = { x: tx, y: ty, angle: Math.atan2(ty - py, tx - px) };
+    }
+  }
+  return best || {
+    x: clamp(Math.round(px + inwardX * 120), wa.x + 92, wa.x + wa.width - 92),
+    y: clamp(Math.round(py + vDir * 235), wa.y + 92, wa.y + wa.height - 92),
+    angle: Math.atan2(vDir * 235, inwardX * 120),
+  };
 }
 
-function materializeFissionBot(botId, { slotIdx = 0, totalSlots = 1, holdMs = 20000, showLogo = false, force = false } = {}) {
+function materializeFissionBot(botId, { slotIdx = 0, totalSlots = 1, holdMs = 24000, showLogo = false, force = false } = {}) {
   return new Promise((resolve) => {
     if (!squad || !squadPhysics || botId === 'pateeez-prime') return resolve(false);
     if (!force && !isFissionMode()) return resolve(true);
@@ -2599,6 +2646,7 @@ function materializeFissionBot(botId, { slotIdx = 0, totalSlots = 1, holdMs = 20
     const existing = fissionedBots.get(botId);
     if (existing && (existing.state === 'active' || existing.state === 'splitting')) {
       existing.autoMergeAt = Math.max(existing.autoMergeAt, Date.now() + holdMs);
+      if (existing.state === 'splitting' && existing.promise) return existing.promise.then(() => resolve(true));
       return resolve(true);
     }
 
@@ -2612,37 +2660,49 @@ function materializeFissionBot(botId, { slotIdx = 0, totalSlots = 1, holdMs = 20
     const primeBot = squad.getBot('pateeez-prime');
     const primeRgb = getBotAccentRgb(primeBot);
     const cloneRgb = getBotAccentRgb(bot);
-    const target = computeFissionTarget(slotIdx, totalSlots);
+    const activeSplitIdx = Math.max(slotIdx, fissionedBots.size);
+    const target = computeFissionTarget(activeSplitIdx, Math.max(totalSlots, activeSplitIdx + 1), botId);
+    const CHARGE_MS = 280;
+    const FLIGHT_MS = 760;
+
+    let finishSplit = () => {};
+    const splitPromise = new Promise((res) => { finishSplit = res; });
 
     fissionedBots.set(botId, {
       state: 'splitting',
       spawnedAt: Date.now(),
-      autoMergeAt: Date.now() + Math.max(5500, holdMs),
+      autoMergeAt: Date.now() + Math.max(7000, holdMs),
+      tx: target.x,
+      ty: target.y,
+      promise: splitPromise,
     });
 
-    // Phase 1 (0 -> 320ms): Prime Core Charge & Chromatic Harmonic Vibration!
+    // Phase 1 (0 -> 280ms): Prime Core Charge & Chromatic Harmonic Vibration!
     setOrbEdgeDocked(false);
     sendBotFissionFx('pateeez-prime', {
       kind: 'charge',
       angle: target.angle,
       colorRgb: cloneRgb,
-      durationMs: 340,
+      durationMs: CHARGE_MS + 40,
       sfx: slotIdx === 0 ? 'fission' : '',
     });
 
-    // Phase 2 (320ms -> 980ms): Dipole Mitosis Stretch + Clone Quantum Birth + Elastic Plasma Tether!
+    // Phase 2 (280ms -> 1040ms): Dipole Mitosis Stretch + Clone Quantum Birth + Elastic Hourglass Plasma Tether!
     setTimeout(() => {
-      if (!cw || cw.isDestroyed() || isStealthHidden) return resolve(false);
+      if (!cw || cw.isDestroyed() || isStealthHidden) {
+        finishSplit(false);
+        return resolve(false);
+      }
       const sx = orbPos.x;
       const sy = orbPos.y;
       const ang = Math.atan2(target.y - sy, target.x - sx);
       setCompanionPosition(botId, sx, sy);
       try { cw.webContents.send('orb:pause', { paused: false }); } catch (_) {}
-      sendBotFissionFx(botId, { kind: 'split_child', angle: ang, colorRgb: cloneRgb, durationMs: 780 });
+      sendBotFissionFx(botId, { kind: 'split_child', angle: ang, colorRgb: cloneRgb, durationMs: FLIGHT_MS + 100 });
       try { cw.showInactive(); } catch (_) {}
       reassertTopmostWindows();
 
-      sendBotFissionFx('pateeez-prime', { kind: 'split_host', angle: ang, colorRgb: cloneRgb, durationMs: 680 });
+      sendBotFissionFx('pateeez-prime', { kind: 'split_host', angle: ang, colorRgb: cloneRgb, durationMs: FLIGHT_MS });
       fireStarlightStreams([
         {
           type: 'mitosis',
@@ -2652,7 +2712,7 @@ function materializeFissionBot(botId, { slotIdx = 0, totalSlots = 1, holdMs = 20
           y1: target.y,
           colorFrom: primeRgb,
           colorTo: cloneRgb,
-          durationMs: 640,
+          durationMs: FLIGHT_MS,
         },
       ]);
       squadPhysics.startFissionFlight(botId, {
@@ -2661,20 +2721,29 @@ function materializeFissionBot(botId, { slotIdx = 0, totalSlots = 1, holdMs = 20
         sy,
         ex: target.x,
         ey: target.y,
-        dur: 640,
-        holdMs: Math.max(8000, holdMs),
+        dur: FLIGHT_MS,
+        holdMs: Math.max(10000, holdMs),
       });
 
       setTimeout(() => {
         const st = fissionedBots.get(botId);
-        if (st && st.state === 'splitting') st.state = 'active';
-        if (showLogo) {
-          sendBotState(botId, getBotBrandLogoShape(bot), { durationMs: 4200, burst: true });
+        if (st && st.state === 'splitting') {
+          st.state = 'active';
+          st.promise = null;
         }
+        if (showLogo) {
+          sendBotState(botId, getBotBrandLogoShape(bot), { durationMs: 3600, burst: true });
+        }
+        finishSplit(true);
         resolve(true);
-      }, 420);
-    }, 320);
+      }, FLIGHT_MS + 20);
+    }, CHARGE_MS);
   });
+}
+
+async function ensureBotSplitForSpeech(botId, { holdMs = 28000, showLogo = false } = {}) {
+  if (!botId || botId === 'pateeez-prime' || !isFissionMode() || isStealthHidden) return true;
+  return await materializeFissionBot(botId, { slotIdx: 0, totalSlots: 1, holdMs, showLogo });
 }
 
 function recallFissionBot(botId) {
@@ -2884,7 +2953,8 @@ function ensureStreamWin(disp) {
 
 function fireStarlightStreams(beams = []) {
   if (!Array.isArray(beams) || !beams.length || isInGame) return;
-  if (squad && squad.state.streamsEnabled === false) return;
+  const isCriticalFx = beams.some((b) => ['mitosis', 'fusion', 'ptt_pulse', 'ptt_launch'].includes(b?.type));
+  if (!isCriticalFx && squad && squad.state.streamsEnabled === false) return;
   const refPt = { x: Math.round(beams[0].x1 || orbPos.x), y: Math.round(beams[0].y1 || orbPos.y) };
   const disp = screen.getDisplayNearestPoint(refPt) || screen.getPrimaryDisplay();
   const ox = disp.bounds.x || 0;
@@ -3015,15 +3085,19 @@ function showSecondaryToast({ text, state = 'wink', badge = 'CLAUDE', anchorBotI
   const w2 = ensureToastWin2();
   const refCenter = getBotOrbCenter(anchorBotId);
   const pos = computeSpeechBubblePos(TOAST_W, TOAST_H, refCenter);
-  // Avoid overlapping toastWin #1 vertically if both visible
+  // Avoid overlapping toastWin #1 vertically using real TOAST_H clearance!
   if (isToastVisible && toastWin && !toastWin.isDestroyed() && toastWin.isVisible()) {
     const b1 = toastWin.getBounds();
-    if (Math.abs(pos.y - b1.y) < 118 && Math.abs(pos.x - b1.x) < 260) {
+    const minGapY = Math.max(216, TOAST_H - 36);
+    const xOverlap = Math.abs(pos.x - b1.x) < TOAST_W - 24;
+    if (xOverlap && Math.abs(pos.y - b1.y) < minGapY) {
       const disp = screen.getDisplayNearestPoint({ x: Math.round(refCenter.x), y: Math.round(refCenter.y) }) || screen.getPrimaryDisplay();
       const wa = disp.workArea;
-      const above = b1.y - 134;
-      const below = b1.y + 134;
-      pos.y = above >= wa.y + 12 ? above : clamp(below, wa.y + 12, wa.y + wa.height - TOAST_H - 12);
+      const above = b1.y - minGapY;
+      const below = b1.y + minGapY;
+      if (above >= wa.y + 12) pos.y = above;
+      else if (below + TOAST_H <= wa.y + wa.height - 12) pos.y = below;
+      else pos.y = clamp(pos.y < b1.y ? above : below, wa.y + 12, wa.y + wa.height - TOAST_H - 12);
     }
   }
   moveWindowPreserveSize(w2, pos.x, pos.y, TOAST_W, TOAST_H);
@@ -3062,11 +3136,17 @@ function showSecondaryToast({ text, state = 'wink', badge = 'CLAUDE', anchorBotI
 }
 
 let lastBanterRelayAt = 0;
-function playBanterRelay(botA, botB, banter, { force = false } = {}) {
+async function playBanterRelay(botA, botB, banter, { force = false } = {}) {
   if (!botA || !botB || !banter || isInGame) return;
   const now = Date.now();
   if (!force && now - lastBanterRelayAt < 7500) return;
   lastBanterRelayAt = now;
+
+  // In Fission mode, ALWAYS visibly split each non-primary speaker out BEFORE popping its speech bubble!
+  if (isFissionMode()) {
+    if (!botA.isPrimary) await ensureBotSplitForSpeech(botA.id, { holdMs: 22000 });
+    if (!botB.isPrimary) await ensureBotSplitForSpeech(botB.id, { holdMs: 22000 });
+  }
 
   sendBotState(botA.id, banter.aShape || 'wink', { durationMs: 6500, burst: true });
   sendBotSfx(botA.id, 'summon');
@@ -5207,45 +5287,51 @@ async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScr
 // =========================================================================
 function showConcurrentAnswerBubble({ botId, text, state, badge, speakNow = false, forceSpeak = false, durationMs = 34000 }) {
   const targetId = botId || 'pateeez-prime';
-  // If bot was resting on a secondary monitor or far away due to avoidWorkArea, glide closer to user when speaking!
-  const pt = screen.getCursorScreenPoint();
-  const c = getBotOrbCenter(targetId);
-  const farFromUser = Math.hypot(c.x - pt.x, c.y - pt.y) > 760;
+  const showNow = () => {
+    const pt = screen.getCursorScreenPoint();
+    const c = getBotOrbCenter(targetId);
+    const farFromUser = Math.hypot(c.x - pt.x, c.y - pt.y) > 760;
 
-  // If another bot's bubble is already visible on screen, show this bot's answer in toastWin2 simultaneously!
-  if (isToastVisible && activeToastBotId && activeToastBotId !== targetId) {
-    if (farFromUser && squadPhysics) {
-      const disp = getPreferredSafeDisplay();
-      squadPhysics.approachForSpeech(targetId, pt, disp?.workArea, durationMs);
+    // If another bot's bubble is already visible on screen, show this bot's answer in toastWin2 simultaneously!
+    if (isToastVisible && activeToastBotId && activeToastBotId !== targetId) {
+      if (farFromUser && squadPhysics && !isFissionMode()) {
+        const disp = getPreferredSafeDisplay();
+        squadPhysics.approachForSpeech(targetId, pt, disp?.workArea, durationMs);
+      }
+      showSecondaryToast({
+        text,
+        state,
+        badge,
+        anchorBotId: targetId,
+        compact: false,
+        isAnswer: true,
+        speakNow,
+        forceSpeak,
+        durationMs,
+      });
+      return;
     }
-    showSecondaryToast({
+    showWhisperToast({
       text,
       state,
       badge,
       anchorBotId: targetId,
-      compact: false,
       isAnswer: true,
+      streaming: false,
       speakNow,
       forceSpeak,
+      allowOverBar: true,
+      parkRightMiddle: false,
+      dockSideEdge: false,
       durationMs,
+      approachCursor: farFromUser && !isFissionMode(),
     });
+  };
+  if (targetId !== 'pateeez-prime' && isFissionMode() && !fissionedBots.has(targetId)) {
+    ensureBotSplitForSpeech(targetId, { holdMs: Math.max(28000, durationMs + 4000) }).then(showNow).catch(showNow);
     return;
   }
-  showWhisperToast({
-    text,
-    state,
-    badge,
-    anchorBotId: targetId,
-    isAnswer: true,
-    streaming: false,
-    speakNow,
-    forceSpeak,
-    allowOverBar: true,
-    parkRightMiddle: false,
-    dockSideEdge: false,
-    durationMs,
-    approachCursor: farFromUser,
-  });
+  showNow();
 }
 
 ipcMain.handle('hud:run-command', async (_e, payload) => {
@@ -5434,7 +5520,7 @@ ipcMain.handle('hud:run-command', async (_e, payload) => {
 
     // --- NON-PRIMARY COMPANION BOT SINGLE CHAT ---
     if (targetBot && !targetBot.isPrimary) {
-      if (squadPhysics) {
+      if (squadPhysics && !isFissionMode()) {
         const disp = getPreferredSafeDisplay();
         squadPhysics.huddleNearSpeaker(targetBot.id, disp?.workArea);
       }
@@ -6118,8 +6204,14 @@ ipcMain.handle('squad:set-active', (_e, botId) => {
   const sel = nextId !== 'all' ? squad.getBot(nextId) : null;
   if (sel) {
     const logo = getBotBrandLogoShape(sel);
-    if (sel.isPrimary && life) life.playSequence([{ shape: logo, ms: 2200, burst: true }], { priority: 3, tag: 'brand_pick' });
-    else sendBotState(sel.id, logo, { durationMs: 2200, burst: true });
+    if (sel.isPrimary) {
+      if (life) life.playSequence([{ shape: logo, ms: 2200, burst: true }], { priority: 3, tag: 'brand_pick' });
+    } else if (isFissionMode() && !isStealthHidden) {
+      // Switching to a companion in Fission mode splits it out dramatically with its brand logo!
+      materializeFissionBot(sel.id, { slotIdx: 0, totalSlots: 1, holdMs: 28000, showLogo: true }).catch(() => {});
+    } else {
+      sendBotState(sel.id, logo, { durationMs: 2200, burst: true });
+    }
   }
   const snap = getEnrichedSquadSnapshot();
   if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.send('hud:squad-updated', snap);
@@ -6181,45 +6273,78 @@ ipcMain.handle('squad:capture-position', (_e, botId) => {
   return { ...res, rx, ry, squad: getEnrichedSquadSnapshot() };
 });
 
+function applyPrimaryBotToMainConfig(bot) {
+  if (!bot) return;
+  if (proactive) {
+    proactive.profile.botName = bot.name;
+    proactive.profile.selfRef = bot.selfRef;
+    proactive.profile.addressUser = bot.addressUser;
+    proactive.profile.persona = bot.persona;
+    proactive.profile.customPersonaNote = bot.customPersonaNote;
+    proactive.saveProfile();
+  }
+  const cfg = loadConfig();
+  const mappedMode =
+    ['claude_web', 'chatgpt_web', 'antigravity', 'ollama', 'api'].includes(bot.brain)
+      ? bot.brain
+      : 'web';
+  const nextCfg = {
+    ...cfg,
+    brainMode: mappedMode,
+    palette: bot.palette,
+    customColor: bot.customColor,
+    orbSkin: bot.orbSkin,
+    avatarForm: bot.avatarForm,
+    orbScale: bot.scale,
+    smartVisionEnabled: Boolean(bot.smartVisionEnabled),
+    smartVisionIntervalSec: Number(bot.smartVisionIntervalSec) || 180,
+    smartVisionModel: String(bot.smartVisionModel || '').trim(),
+  };
+  if (bot.ollamaUrl) nextCfg.ollamaUrl = bot.ollamaUrl;
+  if (bot.ollamaModel) nextCfg.ollamaModel = bot.ollamaModel;
+  if (bot.apiProvider) nextCfg.apiProvider = bot.apiProvider;
+  if (bot.apiModel) nextCfg.apiModel = bot.apiModel;
+  if (typeof bot.apiBaseUrl === 'string') nextCfg.apiBaseUrl = bot.apiBaseUrl;
+  if (bot.apiKey) {
+    if (bot.apiProvider === 'gemini') nextCfg.geminiApiKey = bot.apiKey;
+    else nextCfg.openaiApiKey = bot.apiKey;
+  }
+  writeJsonSafe(CONFIG_PATH, nextCfg);
+  refreshTrayIdentity();
+}
+
 ipcMain.handle('squad:save-bot', (_e, rawBot) => {
   if (!squad) return { ok: false };
   const res = squad.upsertBot(rawBot || {});
-  if (res.ok && res.bot?.isPrimary && proactive) {
-    proactive.profile.botName = res.bot.name;
-    proactive.profile.selfRef = res.bot.selfRef;
-    proactive.profile.addressUser = res.bot.addressUser;
-    proactive.profile.persona = res.bot.persona;
-    proactive.profile.customPersonaNote = res.bot.customPersonaNote;
-    proactive.saveProfile();
-    const cfg = loadConfig();
-    const mappedMode = res.bot.brain === 'ollama' ? 'ollama' : res.bot.brain === 'api' ? 'api' : 'web';
-    const nextCfg = {
-      ...cfg,
-      brainMode: mappedMode,
-      palette: res.bot.palette,
-      customColor: res.bot.customColor,
-      orbSkin: res.bot.orbSkin,
-      avatarForm: res.bot.avatarForm,
-      orbScale: res.bot.scale,
-      smartVisionEnabled: Boolean(res.bot.smartVisionEnabled),
-      smartVisionIntervalSec: Number(res.bot.smartVisionIntervalSec) || 180,
-      smartVisionModel: String(res.bot.smartVisionModel || '').trim(),
-    };
-    if (res.bot.ollamaUrl) nextCfg.ollamaUrl = res.bot.ollamaUrl;
-    if (res.bot.ollamaModel) nextCfg.ollamaModel = res.bot.ollamaModel;
-    if (res.bot.apiProvider) nextCfg.apiProvider = res.bot.apiProvider;
-    if (res.bot.apiModel) nextCfg.apiModel = res.bot.apiModel;
-    if (typeof res.bot.apiBaseUrl === 'string') nextCfg.apiBaseUrl = res.bot.apiBaseUrl;
-    if (res.bot.apiKey) {
-      if (res.bot.apiProvider === 'gemini') nextCfg.geminiApiKey = res.bot.apiKey;
-      else nextCfg.openaiApiKey = res.bot.apiKey;
-    }
-    writeJsonSafe(CONFIG_PATH, nextCfg);
-    refreshTrayIdentity();
+  if (res.ok && res.bot?.isPrimary) {
+    applyPrimaryBotToMainConfig(res.bot);
   }
   syncSquadWindows();
   syncAntigravityLinkWithSquad().catch(() => {});
   return { ...res, squad: getEnrichedSquadSnapshot(), antiStatus: antigravityLink ? antigravityLink.getPluginStatus() : null };
+});
+
+ipcMain.handle('squad:set-primary', async (_e, targetId) => {
+  if (!squad) return { ok: false };
+  const res = squad.promoteToPrimary(String(targetId || ''));
+  if (!res.ok) return res;
+  applyPrimaryBotToMainConfig(res.primary);
+  syncSquadWindows();
+  await syncAntigravityLinkWithSquad().catch(() => {});
+  const logo = getBotBrandLogoShape(res.primary);
+  if (life) life.playSequence([{ shape: logo, ms: 2600, burst: true }], { priority: 4, tag: 'primary_swap' });
+  else sendOrbState(logo, { durationMs: 2600, burst: true });
+  sendOrbSfx('summon');
+  const snap = getEnrichedSquadSnapshot();
+  if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.send('hud:squad-updated', snap);
+  return {
+    ok: true,
+    primary: res.primary,
+    squad: snap,
+    profile: proactive ? proactive.loadProfile() : null,
+    config: loadConfig(),
+    antiStatus: antigravityLink ? antigravityLink.getPluginStatus() : null,
+  };
 });
 
 ipcMain.handle('squad:toggle-bot', async (_e, payload) => {
@@ -6555,8 +6680,8 @@ ipcMain.handle('hud:list-models', async (_e, arg) => {
   const cfg = loadConfig();
   const isEn = getCurrentLang() === 'en';
 
-  // Non-primary companion bot -> read real models from THAT bot's specific brain!
-  if (activeBot && !activeBot.isPrimary) {
+  // Non-primary companion OR promoted primary using Claude/ChatGPT/Antigravity -> read real models from THAT bot's brain!
+  if (activeBot && (!activeBot.isPrimary || ['claude_web', 'chatgpt_web', 'antigravity'].includes(activeBot.brain))) {
     if (activeBot.brain === 'antigravity') {
       const cur = activeBot.selectedModel || 'flash';
       const presets = [
@@ -6663,7 +6788,7 @@ ipcMain.handle('hud:select-model', async (_e, payload) => {
   const name = String(payload?.name || '').trim();
   const effort = payload?.effort || null;
 
-  if (activeBot && !activeBot.isPrimary) {
+  if (activeBot && (!activeBot.isPrimary || ['claude_web', 'chatgpt_web', 'antigravity'].includes(activeBot.brain))) {
     if (activeBot.brain === 'claude_web' || activeBot.brain === 'chatgpt_web') {
       const res = webSquad ? await webSquad.selectModel(activeBot.brain, name) : { ok: false };
       if (res?.ok) {
@@ -6766,7 +6891,7 @@ ipcMain.handle('hud:get-status', async (_e, botIdArg) => {
     const n = squad.getActiveBots().length;
     return { ready: n >= 2, mode: 'squad', currentModel: `Squad (${n})`, browser: { running: true, ready: true } };
   }
-  if (activeBot && !activeBot.isPrimary) {
+  if (activeBot && (!activeBot.isPrimary || ['claude_web', 'chatgpt_web', 'antigravity'].includes(activeBot.brain))) {
     if (activeBot.brain === 'antigravity') {
       const antiSt = antigravityLink ? antigravityLink.getPluginStatus() : {};
       const mcpSnap = mcpHub ? mcpHub.getSnapshot() : { enabledCount: 0 };
@@ -7150,29 +7275,36 @@ app.whenReady().then(async () => {
       const badge = String(args.badge || `${antiBot ? antiBot.name : 'ANTIGRAVITY'} · MCP`).toUpperCase().slice(0, 36);
       const speak = Boolean(args.speak);
       const durationMs = clamp(Number(args.durationMs) || 10500, 3000, 45000);
-      if (anchorId && anchorId !== 'pateeez-prime') {
-        sendBotState(anchorId, shape, { durationMs: Math.min(durationMs, 6500), burst: true });
-      } else if (life) {
-        life.setManualShape(shape, { durationMs: Math.min(durationMs, 6500), burst: true, priority: 4 });
+      const deliver = () => {
+        if (anchorId && anchorId !== 'pateeez-prime') {
+          sendBotState(anchorId, shape, { durationMs: Math.min(durationMs, 6500), burst: true });
+        } else if (life) {
+          life.setManualShape(shape, { durationMs: Math.min(durationMs, 6500), burst: true, priority: 4 });
+        } else {
+          sendOrbState(shape, { durationMs: Math.min(durationMs, 6500), burst: true });
+        }
+        if (!speak) sendOrbSfx('summon');
+        showWhisperToast({
+          text: txt,
+          state: shape,
+          badge,
+          url: String(args.url || ''),
+          proactiveFlag: true,
+          compact: args.compact !== false,
+          speakNow: speak,
+          forceSpeak: speak,
+          dockSideEdge: true,
+          allowOverBar: true,
+          anchorBotId: anchorId,
+          durationMs,
+          approachCursor: false,
+        });
+      };
+      if (anchorId && anchorId !== 'pateeez-prime' && isFissionMode() && !fissionedBots.has(anchorId)) {
+        ensureBotSplitForSpeech(anchorId, { holdMs: Math.max(22000, durationMs + 5000) }).then(deliver).catch(deliver);
       } else {
-        sendOrbState(shape, { durationMs: Math.min(durationMs, 6500), burst: true });
+        deliver();
       }
-      if (!speak) sendOrbSfx('summon');
-      showWhisperToast({
-        text: txt,
-        state: shape,
-        badge,
-        url: String(args.url || ''),
-        proactiveFlag: true,
-        compact: args.compact !== false,
-        speakNow: speak,
-        forceSpeak: speak,
-        dockSideEdge: true,
-        allowOverBar: true,
-        anchorBotId: anchorId,
-        durationMs,
-        approachCursor: false,
-      });
       return { ok: true, shown: true, shape, speak, botId: anchorId || 'pateeez-prime' };
     },
     onShowMedia: (args = {}) => {
@@ -7272,6 +7404,10 @@ app.whenReady().then(async () => {
 
   // Single Source of Truth: Antigravity Neural Link follows whether the optional ANTIGRAVITY bot is enabled!
   syncAntigravityLinkWithSquad().catch(() => {});
+  // Pre-warm transparent Starlight/Mitosis overlay silently (0% CPU hidden) so the very first split animation has 0ms lag!
+  setTimeout(() => {
+    try { ensureStreamWin(screen.getPrimaryDisplay()); } catch (_) {}
+  }, 1500);
 
   timerManager = new TimerManager({
     onTick: (st) => {

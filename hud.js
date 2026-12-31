@@ -75,6 +75,7 @@
   const sqEdKey = document.getElementById('sq-ed-key');
   const btnSqEdLogin = document.getElementById('btn-sq-ed-login');
   const btnSqEdSave = document.getElementById('btn-sq-ed-save');
+  const btnSqSetPrimary = document.getElementById('btn-sq-set-primary');
   let currentSquad = null;
   let editingBotId = null;
   let editingOrigScale = null;
@@ -1127,6 +1128,10 @@
     editingSvEnabled = Boolean(bot?.smartVisionEnabled);
     squadEditor.classList.remove('hidden');
     if (sqEdTitle) sqEdTitle.textContent = bot ? `${bot.name}${bot.isPrimary ? (isEn() ? ' (Main)' : ' (Chính)') : ''}` : (isEn() ? '+ New Companion' : '+ Tạo Bot mới');
+    if (btnSqSetPrimary) {
+      btnSqSetPrimary.classList.toggle('hidden', !bot || Boolean(bot.isPrimary));
+      btnSqSetPrimary.textContent = isEn() ? '★ Set Main' : '★ Đặt chính';
+    }
     sqEdName.value = bot ? bot.name : '';
     sqEdBrain.value = bot ? bot.brain : 'claude_web';
     sqEdSelf.value = bot ? bot.selfRef : (isEn() ? 'I' : 'tui');
@@ -1168,6 +1173,33 @@
 
   function renderBrainVisionSummary() {
     // Unified into per-bot roster tags (👁️ Live / 🪫 Hết lượt)
+  }
+
+  async function promoteBotToPrimary(botId) {
+    if (!botId || !window.pateeez.setPrimaryBot) return;
+    const r = await window.pateeez.setPrimaryBot(botId);
+    if (!r?.ok) return;
+    if (r.profile) currentProfile = r.profile;
+    if (r.config) currentConfig = { ...currentConfig, ...r.config };
+    if (r.antiStatus) currentAntiStatus = r.antiStatus;
+    if (r.squad) currentSquad = r.squad;
+    applyIdentityUI();
+    renderSquadBar();
+    renderSquadRoster();
+    renderControlCenter();
+    renderMcpUI();
+    const newPrimary = (currentSquad?.companions || []).find((b) => b.isPrimary);
+    if (newPrimary) openSquadEditor(newPrimary, false);
+    cachedModels = { ok: false, models: [] };
+    await refreshHealth();
+  }
+
+  if (btnSqSetPrimary) {
+    btnSqSetPrimary.addEventListener('click', () => {
+      if (editingBotId && editingBotId !== 'pateeez-prime') {
+        promoteBotToPrimary(editingBotId);
+      }
+    });
   }
 
   function renderSquadRoster() {
@@ -1226,6 +1258,17 @@
       row.addEventListener('click', () => openSquadEditor(bot, false));
       const acts = row.querySelector('.squad-row-actions');
       if (!bot.isPrimary) {
+        const bStar = document.createElement('button');
+        bStar.type = 'button';
+        bStar.className = 'mini-pill-btn';
+        bStar.textContent = '★';
+        bStar.title = isEn() ? 'Set as Main Orb' : 'Đặt làm Bot Chính';
+        bStar.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          promoteBotToPrimary(bot.id);
+        });
+        acts.appendChild(bStar);
+
         const bTog = document.createElement('button');
         bTog.className = `switch-btn${bot.enabled ? ' on' : ''}`;
         bTog.textContent = bot.enabled ? onTxt : offTxt;

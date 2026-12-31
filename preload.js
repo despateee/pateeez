@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   setActiveBot: (botId) => ipcRenderer.invoke('squad:set-active', botId),
   saveSquadBot: (bot) => ipcRenderer.invoke('squad:save-bot', bot),
   toggleSquadBot: (id, enabled) => ipcRenderer.invoke('squad:toggle-bot', { id, enabled }),
+  setPrimaryBot: (id) => ipcRenderer.invoke('squad:set-primary', id),
   deleteSquadBot: (id) => ipcRenderer.invoke('squad:delete-bot', id),
   setSquadOptions: (opts) => ipcRenderer.invoke('squad:set-options', opts),
   squadLoginWeb: (provider) => ipcRenderer.invoke('squad:login-web', provider),

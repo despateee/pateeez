@@ -558,16 +558,16 @@ class SquadPhysics {
 
   huddleNearSpeaker(speakerId, workArea) {
     const sp = this.bodies.get(speakerId);
-    if (!sp) return;
+    if (!sp || sp.dormant || sp.fissionFlight) return;
     const wa = workArea || { x: 0, y: 0, width: 1920, height: 1040 };
     let slot = 0;
     for (const b of this.bodies.values()) {
-      if (b.id === speakerId || b.dragging || b.thrown || b.flyBy) continue;
+      if (b.id === speakerId || b.dormant || b.fissionFlight || b.dragging || b.thrown || b.flyBy) continue;
       slot += 1;
       const dir = slot % 2 === 1 ? -1 : 1;
-      const offsetY = dir * (Math.max(96, sp.r + b.r + 14) + Math.floor((slot - 1) / 2) * 82);
+      const offsetY = dir * (Math.max(185, sp.r + b.r + 86) + Math.floor((slot - 1) / 2) * 145);
       b.docked = false;
-      b.tx = clamp(sp.x + (slot % 2 === 0 ? -12 : 8), wa.x + 86, wa.x + wa.width - 86);
+      b.tx = clamp(sp.x + (slot % 2 === 0 ? -18 : 14), wa.x + 86, wa.x + wa.width - 86);
       b.ty = clamp(sp.y + offsetY, wa.y + 86, wa.y + wa.height - 86);
       b.fastFlyUntil = Date.now() + 1200;
     }

@@ -213,7 +213,14 @@
           clamp(Math.round((cFrom[1] + cTo[1]) * 0.5 + 28), 0, 255),
           clamp(Math.round((cFrom[2] + cTo[2]) * 0.5 + 42), 0, 255),
         ];
-        const dur = Math.max(820, Math.min(1500, Number(cfg.durationMs) || 1120));
+        const effectType =
+          cfg.type === 'mitosis' || cfg.type === 'fusion' || cfg.type === 'ptt_pulse' || cfg.type === 'ptt_launch'
+            ? cfg.type
+            : 'beam';
+        const dur =
+          effectType === 'mitosis' || effectType === 'fusion' || effectType === 'ptt_pulse' || effectType === 'ptt_launch'
+            ? Math.max(360, Math.min(1500, Number(cfg.durationMs) || 760))
+            : Math.max(820, Math.min(1500, Number(cfg.durationMs) || 1120));
 
         // 155 independent small stars launching in staggered shooting waves along curved paths into the target orb!
         const stars = [];
@@ -252,10 +259,6 @@
           });
         }
 
-        const effectType =
-          cfg.type === 'mitosis' || cfg.type === 'fusion' || cfg.type === 'ptt_pulse' || cfg.type === 'ptt_launch'
-            ? cfg.type
-            : 'beam';
         return {
           type: effectType,
           p0: { x: x0, y: y0 },
@@ -378,16 +381,23 @@
             hwCore.push(Math.max(0.35, waist * neckFade * 0.45));
           }
 
+          // Dual-contrast plasma silhouette (source-over tint so mitosis neck pops cleanly on BOTH white & dark apps!)
+          const gBase = ctx.createLinearGradient(b.p0.x, b.p0.y, curX, curY);
+          gBase.addColorStop(0, `rgba(${rgbStr(b.cFrom)}, ${(0.52 * neckFade).toFixed(3)})`);
+          gBase.addColorStop(0.5, `rgba(${rgbStr(b.cMid)}, ${(0.62 * neckFade).toFixed(3)})`);
+          gBase.addColorStop(1, `rgba(${rgbStr(b.cTo)}, ${(0.58 * neckFade).toFixed(3)})`);
+          fillTaperedRibbon(pts, hwOuter, gBase, 'source-over');
+
           const gOuter = ctx.createLinearGradient(b.p0.x, b.p0.y, curX, curY);
-          gOuter.addColorStop(0, `rgba(${rgbStr(b.cFrom)}, ${(0.36 * neckFade).toFixed(3)})`);
-          gOuter.addColorStop(0.5, `rgba(${rgbStr(b.cMid)}, ${(0.44 * neckFade).toFixed(3)})`);
-          gOuter.addColorStop(1, `rgba(${rgbStr(b.cTo)}, ${(0.42 * neckFade).toFixed(3)})`);
+          gOuter.addColorStop(0, `rgba(${rgbStr(b.cFrom)}, ${(0.44 * neckFade).toFixed(3)})`);
+          gOuter.addColorStop(0.5, `rgba(${rgbStr(b.cMid)}, ${(0.54 * neckFade).toFixed(3)})`);
+          gOuter.addColorStop(1, `rgba(${rgbStr(b.cTo)}, ${(0.52 * neckFade).toFixed(3)})`);
           fillTaperedRibbon(pts, hwOuter, gOuter, 'lighter');
 
           const gCore = ctx.createLinearGradient(b.p0.x, b.p0.y, curX, curY);
-          gCore.addColorStop(0, `rgba(255, 255, 255, ${(0.52 * neckFade).toFixed(3)})`);
-          gCore.addColorStop(0.5, `rgba(255, 255, 255, ${(0.76 * neckFade).toFixed(3)})`);
-          gCore.addColorStop(1, `rgba(255, 255, 255, ${(0.62 * neckFade).toFixed(3)})`);
+          gCore.addColorStop(0, `rgba(255, 255, 255, ${(0.64 * neckFade).toFixed(3)})`);
+          gCore.addColorStop(0.5, `rgba(255, 255, 255, ${(0.88 * neckFade).toFixed(3)})`);
+          gCore.addColorStop(1, `rgba(255, 255, 255, ${(0.74 * neckFade).toFixed(3)})`);
           fillTaperedRibbon(pts, hwCore, gCore, 'lighter');
 
           // Glowing mitosis pinch node at exact midpoint
