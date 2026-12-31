@@ -829,6 +829,11 @@ function triggerVoiceHotkey() {
   const hks = { ...DEFAULT_HOTKEYS, ...(loadConfig().hotkeys || {}) };
   const vks = acceleratorToVks(hks.voice || 'Alt+V');
   const canPollPtt = Boolean(winDaemon && vks.length > 0);
+  const activeVoiceBotId = squad && squad.getActiveTargetId() !== 'all' ? squad.getActiveTargetId() : 'pateeez-prime';
+
+  if (isFissionMode() && activeVoiceBotId !== 'pateeez-prime' && !isStealthHidden) {
+    materializeFissionBot(activeVoiceBotId, { slotIdx: 0, totalSlots: 1, holdMs: 32000 }).catch(() => {});
+  }
 
   if (!isHudOpen) {
     const near = computeNearCursorOrbPos();
@@ -837,11 +842,27 @@ function triggerVoiceHotkey() {
     orbTarget.x = near.x;
     orbTarget.y = near.y;
     fastFlyUntil = Date.now() + 1400;
-    sendOrbState('music', { durationMs: 0, burst: true });
     openHud();
   } else if (hudWin && !hudWin.isDestroyed()) {
     hudWin.focus();
   }
+
+  // Distinct Alt+V Push-In Signature: 3D Sonic Vortex constellation + Glass Acoustic Lock SFX + Expanding Sonar Rings!
+  sendBotState(activeVoiceBotId, 'voice_ptt', { durationMs: 0, burst: true });
+  sendBotSfx(activeVoiceBotId, 'ptt_start');
+  const vCenter = getBotOrbCenter(activeVoiceBotId);
+  fireStarlightStreams([
+    {
+      type: 'ptt_pulse',
+      x0: vCenter.x,
+      y0: vCenter.y,
+      x1: vCenter.x,
+      y1: vCenter.y,
+      colorFrom: '34, 211, 238',
+      colorTo: '168, 85, 247',
+      durationMs: 760,
+    },
+  ]);
 
   // Send start IMMEDIATELY (hudWin is preloaded in memory — zero 170ms lag)
   if (hudWin && !hudWin.isDestroyed()) {
@@ -859,6 +880,9 @@ function triggerVoiceHotkey() {
     if (elapsed < 120) return;
     if (elapsed > 60000) {
       stopVoicePttWatcher();
+      sendBotSfx(activeVoiceBotId, 'ptt_send');
+      const vc = getBotOrbCenter(activeVoiceBotId);
+      fireStarlightStreams([{ type: 'ptt_launch', x0: vc.x, y0: vc.y, x1: vc.x, y1: vc.y, colorFrom: '34, 211, 238', colorTo: '244, 63, 94', durationMs: 520 }]);
       if (hudWin && !hudWin.isDestroyed()) {
         hudWin.webContents.send('hud:voice-ptt', { action: 'stop', shouldSend: true });
       }
@@ -872,6 +896,9 @@ function triggerVoiceHotkey() {
         stopVoicePttWatcher();
         if (hudWin && !hudWin.isDestroyed()) {
           if (heldMs >= 200) {
+            sendBotSfx(activeVoiceBotId, 'ptt_send');
+            const vc = getBotOrbCenter(activeVoiceBotId);
+            fireStarlightStreams([{ type: 'ptt_launch', x0: vc.x, y0: vc.y, x1: vc.x, y1: vc.y, colorFrom: '34, 211, 238', colorTo: '244, 63, 94', durationMs: 520 }]);
             hudWin.webContents.send('hud:voice-ptt', { action: 'stop', shouldSend: true });
           } else {
             // Super quick tap (<200ms): keep hands-free mic active so silence or 2nd press sends
@@ -4366,6 +4393,13 @@ ipcMain.on('hud:voice-level', (_e, level) => {
   const lvl = clamp(Number(level) || 0, 0, 1);
   if (orbWin && !orbWin.isDestroyed()) {
     orbWin.webContents.send('orb:audio', { level: lvl });
+  }
+  const activeId = squad ? squad.getActiveTargetId() : 'pateeez-prime';
+  if (activeId && activeId !== 'pateeez-prime' && activeId !== 'all') {
+    const cw = companionWins.get(activeId);
+    if (cw && !cw.isDestroyed()) {
+      cw.webContents.send('orb:audio', { level: lvl });
+    }
   }
 });
 

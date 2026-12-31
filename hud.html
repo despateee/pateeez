@@ -728,9 +728,11 @@
 
       <input type="text" id="cmd-input" autocomplete="off" placeholder="Hỏi PATEEEZ... (gõ /)" />
 
-      <!-- LIVE VOICE RECORDING INLINE STATUS PILL -->
+      <!-- LIVE VOICE RECORDING INLINE STATUS PILL (DISTINCT ALT+V SONIC WAVEFORM) -->
       <div class="voice-rec-pill hidden" id="voice-rec-pill">
-        <span class="rec-dot"></span>
+        <div class="voice-eq" id="voice-eq">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
         <span class="rec-clock" id="voice-clock">00:00</span>
         <span class="rec-hint" id="voice-hint">Đang nghe...</span>
         <button class="mini-pill-btn" id="btn-voice-send">Gửi ↵</button>

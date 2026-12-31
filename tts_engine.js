@@ -9,21 +9,33 @@ const CHROMIUM_MAJOR_VERSION = '143';
 const SEC_MS_GEC_VERSION = `2-${CHROMIUM_FULL_VERSION}`;
 
 const TTS_VOICES = [
-  { id: 'gtts_vi', label: 'Tiếng Việt · Nữ chuẩn (Siêu nhanh)', labelEn: 'Vietnamese Female (Ultra-Fast)', engine: 'gtts', voice: 'vi', playbackRate: 1.04, lang: 'vi', gender: 'female' },
-  { id: 'gtts_vi_fast', label: 'Tiếng Việt · Nữ năng động', labelEn: 'Vietnamese Female (Upbeat)', engine: 'gtts', voice: 'vi', playbackRate: 1.15, lang: 'vi', gender: 'female' },
-  { id: 'vivienne_multi', label: 'Vivienne · Nữ Neural (Ấm áp)', labelEn: 'Vivienne (Neural Warm Female)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (fr-FR, VivienneMultilingualNeural)', rate: '+4%', pitch: '+0Hz', lang: 'multi', gender: 'female', fastTimeoutMs: 4200, fallbackId: 'emma_multi' },
-  { id: 'emma_multi', label: 'Emma · Nữ Neural (Tự nhiên)', labelEn: 'Emma (Neural Natural Female)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (en-US, EmmaMultilingualNeural)', rate: '+5%', pitch: '+0Hz', lang: 'multi', gender: 'female', fastTimeoutMs: 4200, fallbackId: 'vivienne_multi' },
-  { id: 'seraphina_multi', label: 'Seraphina · Nữ Neural (Dịu dàng)', labelEn: 'Seraphina (Neural Soft Female)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (de-DE, SeraphinaMultilingualNeural)', rate: '+4%', pitch: '+0Hz', lang: 'multi', gender: 'female', fastTimeoutMs: 4200, fallbackId: 'vivienne_multi' },
-  { id: 'ava_multi', label: 'Ava · Nữ Neural (Nhẹ nhàng)', labelEn: 'Ava (Neural Gentle Female)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (en-US, AvaMultilingualNeural)', rate: '+3%', pitch: '+0Hz', lang: 'multi', gender: 'female', fastTimeoutMs: 4200, fallbackId: 'emma_multi' },
-  { id: 'florian_multi', label: 'Florian · Nam Neural (Trầm ấm)', labelEn: 'Florian (Neural Warm Male)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (de-DE, FlorianMultilingualNeural)', rate: '+4%', pitch: '+0Hz', lang: 'multi', gender: 'male', fastTimeoutMs: 4200, fallbackId: 'remy_multi' },
-  { id: 'remy_multi', label: 'Remy · Nam Neural (Trẻ trung)', labelEn: 'Remy (Neural Young Male)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (fr-FR, RemyMultilingualNeural)', rate: '+5%', pitch: '+0Hz', lang: 'multi', gender: 'male', fastTimeoutMs: 4200, fallbackId: 'brian_multi' },
-  { id: 'brian_multi', label: 'Brian · Nam Neural (Điềm tĩnh)', labelEn: 'Brian (Neural Calm Male)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (en-US, BrianMultilingualNeural)', rate: '+4%', pitch: '-2Hz', lang: 'multi', gender: 'male', fastTimeoutMs: 4200, fallbackId: 'florian_multi' },
+  // --- GIỌNG TIẾNG VIỆT BẢN ĐỊA SIÊU NHANH (<0.3s · Google TTS + Pitch/Rate Character Modes) ---
+  { id: 'gtts_vi', label: '🇻🇳 Việt · Nữ chuẩn (Siêu nhanh)', labelEn: '🇻🇳 Vietnamese · Crisp Female (Fast)', engine: 'gtts', voice: 'vi', playbackRate: 1.04, preservesPitch: true, lang: 'vi', gender: 'female' },
+  { id: 'gtts_vi_bua', label: '🇻🇳 Việt · Lanh lợi Bựa duyên', labelEn: '🇻🇳 Vietnamese · Witty Fast Female', engine: 'gtts', voice: 'vi', playbackRate: 1.18, preservesPitch: true, lang: 'vi', gender: 'female' },
+  { id: 'gtts_vi_cute', label: '🇻🇳 Việt · Dễ thương Chibi (Cao trong)', labelEn: '🇻🇳 Vietnamese · Cute Bright Chibi', engine: 'gtts', voice: 'vi', playbackRate: 1.14, preservesPitch: false, lang: 'vi', gender: 'female' },
+  { id: 'gtts_vi_chill', label: '🇻🇳 Việt · Trầm ấm Đêm khuya (Chill)', labelEn: '🇻🇳 Vietnamese · Warm Low-Key Chill', engine: 'gtts', voice: 'vi', playbackRate: 0.90, preservesPitch: false, lang: 'vi', gender: 'female' },
+
+  // --- GIỌNG AI NEURAL SONG NGỮ VIỆT / ANH (100% Verified Live Microsoft Edge Neural) ---
+  { id: 'emma_multi', label: '🇻🇳🇬🇧 Emma · Nữ AI Tự nhiên (Việt/Anh)', labelEn: '🇺🇸 Emma · Neural Natural Female (VI/EN)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (en-US, EmmaMultilingualNeural)', rate: '+5%', pitch: '+0Hz', lang: 'multi', gender: 'female', fastTimeoutMs: 4200, fallbackId: 'ava_chill' },
+  { id: 'emma_cute', label: '🇻🇳🇬🇧 Emma · Nữ AI Tươi vui (GenZ)', labelEn: '🇺🇸 Emma · Neural Upbeat GenZ (VI/EN)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (en-US, EmmaMultilingualNeural)', rate: '+10%', pitch: '+14Hz', lang: 'multi', gender: 'female', fastTimeoutMs: 4200, fallbackId: 'emma_multi' },
+  { id: 'ava_chill', label: '🇻🇳🇬🇧 Ava · Nữ AI Dịu dàng (Ấm áp)', labelEn: '🇺🇸 Ava · Neural Gentle Female (VI/EN)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (en-US, AvaMultilingualNeural)', rate: '-3%', pitch: '-4Hz', lang: 'multi', gender: 'female', fastTimeoutMs: 4200, fallbackId: 'emma_multi' },
+  { id: 'brian_multi', label: '🇻🇳🇬🇧 Brian · Nam AI Trầm ấm (JARVIS)', labelEn: '🇺🇸 Brian · Neural Deep Male JARVIS (VI/EN)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (en-US, BrianMultilingualNeural)', rate: '+3%', pitch: '-8Hz', lang: 'multi', gender: 'male', fastTimeoutMs: 4200, fallbackId: 'william_bua' },
+  { id: 'william_bua', label: '🇻🇳🇬🇧 William · Nam AI Năng động (Việt/Anh)', labelEn: '🇦🇺 William · Neural Lively Male (VI/EN)', engine: 'edge', voice: 'Microsoft Server Speech Text to Speech Voice (en-AU, WilliamMultilingualNeural)', rate: '+12%', pitch: '+4Hz', lang: 'multi', gender: 'male', fastTimeoutMs: 5200, fallbackId: 'brian_multi' },
+
+  // --- GIỌNG TIẾNG ANH GỐC SIÊU NHANH ---
+  { id: 'gtts_en', label: '🇬🇧 English · Chuẩn Anh-Mỹ (Siêu nhanh)', labelEn: '🇬🇧 English · Crisp Native (Ultra-Fast)', engine: 'gtts', voice: 'en', playbackRate: 1.04, preservesPitch: true, lang: 'en', gender: 'female' },
 ];
 
-// Remap legacy/upstream-broken Microsoft vi-VN voice IDs to verified working Neural voices of the same gender
+// Remap legacy/removed non-VI/EN voice IDs cleanly to verified Vietnamese & English voices
 const LEGACY_VOICE_ALIAS = {
-  hoaimy: 'vivienne_multi',
-  namminh: 'florian_multi',
+  hoaimy: 'gtts_vi',
+  namminh: 'brian_multi',
+  gtts_vi_fast: 'gtts_vi_bua',
+  vivienne_multi: 'emma_multi',
+  seraphina_multi: 'ava_chill',
+  ava_multi: 'ava_chill',
+  florian_multi: 'brian_multi',
+  remy_multi: 'william_bua',
 };
 
 const SHA256_INITIAL = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
@@ -379,14 +391,16 @@ async function synthesizeSpeech({ text = '', voiceId = 'gtts_vi', lang = 'vi' } 
 
   const cacheKey = `${preset.id}|${wantEn ? 'en' : 'vi'}|${clean}`;
   const cached = audioCache.get(cacheKey);
-  if (cached) return { ok: true, dataUrl: cached, playbackRate: preset.playbackRate || 1.0, engine: 'cache', voiceId: preset.id };
+  const preserveP = preset.preservesPitch !== false;
+  if (cached) return { ok: true, dataUrl: cached, playbackRate: preset.playbackRate || 1.0, preservesPitch: preserveP, engine: 'cache', voiceId: preset.id };
 
   if (preset.engine === 'gtts') {
-    const g = await synthGoogleTts(clean, wantEn ? 'en' : 'vi');
+    const gLang = preset.voice === 'en' ? 'en' : (wantEn ? 'en' : 'vi');
+    const g = await synthGoogleTts(clean, gLang);
     if (g.ok) {
       const dataUrl = `data:audio/mpeg;base64,${g.buffer.toString('base64')}`;
       cacheSet(cacheKey, dataUrl);
-      return { ok: true, dataUrl, playbackRate: preset.playbackRate || 1.0, engine: 'gtts', voiceId: preset.id };
+      return { ok: true, dataUrl, playbackRate: preset.playbackRate || 1.0, preservesPitch: preserveP, engine: 'gtts', voiceId: preset.id };
     }
     return { ok: false, error: g.err };
   }
@@ -396,7 +410,7 @@ async function synthesizeSpeech({ text = '', voiceId = 'gtts_vi', lang = 'vi' } 
   if (res.ok && res.buffer) {
     const dataUrl = `data:audio/mpeg;base64,${res.buffer.toString('base64')}`;
     cacheSet(cacheKey, dataUrl);
-    return { ok: true, dataUrl, playbackRate: 1.0, engine: 'edge', voiceId: preset.id };
+    return { ok: true, dataUrl, playbackRate: 1.0, preservesPitch: true, engine: 'edge', voiceId: preset.id };
   }
 
   // Keep voice gender when falling back (e.g. Florian -> Remy male, Vivienne -> Emma female)
@@ -407,7 +421,7 @@ async function synthesizeSpeech({ text = '', voiceId = 'gtts_vi', lang = 'vi' } 
       if (r2.ok && r2.buffer) {
         const dataUrl = `data:audio/mpeg;base64,${r2.buffer.toString('base64')}`;
         cacheSet(cacheKey, dataUrl);
-        return { ok: true, dataUrl, playbackRate: 1.0, engine: 'edge_fallback', voiceId: fbPreset.id };
+        return { ok: true, dataUrl, playbackRate: 1.0, preservesPitch: true, engine: 'edge_fallback', voiceId: fbPreset.id };
       }
     }
   }

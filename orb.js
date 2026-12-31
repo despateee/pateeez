@@ -214,6 +214,16 @@
         // Warm descending harmonic absorption chime
         note(1046.5, 0, 0.22, 0.022, 'sine', 659.25);
         note(659.25, 0.12, 0.30, 0.024, 'triangle', 440.0);
+      } else if (kind === 'ptt_start') {
+        // Distinct futuristic Alt+V Acoustic Lock-On Ping (crisp dual-harmonic glass chime!)
+        note(659.25, 0, 0.11, 0.032, 'sine', 987.77);
+        note(1318.5, 0.035, 0.15, 0.024, 'triangle', 1480.0);
+      } else if (kind === 'ptt_send') {
+        // Crisp ascending Sonic Release Launch Sweep on Alt+V key-up!
+        note(783.99, 0, 0.10, 0.026, 'sine', 1174.66);
+        note(1174.66, 0.05, 0.18, 0.030, 'triangle', 1567.98);
+      } else if (kind === 'ptt_cancel') {
+        note(523.25, 0, 0.09, 0.020, 'sine', 349.23);
       }
     } catch (_) {}
   }
@@ -934,6 +944,72 @@
         const r = idx < 22 ? 12 : 82;
         const cy = idx < 22 ? -72 : 0;
         arr.push({ x: Math.cos(a) * r, y: cy + Math.sin(a) * r, z: idx < 22 ? 28 : -16, b: idx < 22 ? 1.4 : 0.4 });
+      }
+    }
+    return arr;
+  }
+
+  // Dedicated Alt+V Push-to-Talk 3D Sonic Vortex & Concentric Acoustic Radar Rings
+  function genVoicePtt() {
+    const arr = [];
+    for (let i = 0; i < N; i++) {
+      if (i < 58) {
+        // Luminous pulsing vocal singularity core
+        const y = 1 - (i / 57) * 2;
+        const rad = Math.sqrt(Math.max(0, 1 - y * y));
+        const th = goldenAngle * i;
+        const r = 13 + (i % 5) * 2.2;
+        arr.push({
+          x: Math.cos(th) * rad * r,
+          y: y * r,
+          z: Math.sin(th) * rad * r,
+          b: 1.55,
+          pttPart: 'core',
+          pttA: th,
+          hue: '224, 249, 255',
+        });
+      } else if (i < 128) {
+        // Inner counter-rotating harmonic vocal wave ring (Electric Cyan)
+        const k = (i - 58) / 70;
+        const a = k * Math.PI * 2;
+        const r = 46;
+        arr.push({
+          x: Math.cos(a) * r,
+          y: Math.sin(a) * r * 0.84,
+          z: Math.sin(a) * r * 0.54,
+          b: 1.35,
+          pttPart: 'ring1',
+          pttA: a,
+          hue: '34, 211, 238',
+        });
+      } else if (i < 192) {
+        // Outer opposing acoustic gyro ring (Neon Violet -> Hot Coral when speaking)
+        const k = (i - 128) / 64;
+        const a = k * Math.PI * 2;
+        const r = 72;
+        arr.push({
+          x: Math.cos(a) * r * 0.86,
+          y: Math.sin(a) * r,
+          z: Math.cos(a) * r * 0.50,
+          b: 1.20,
+          pttPart: 'ring2',
+          pttA: a,
+          hue: '168, 85, 247',
+        });
+      } else {
+        // Expanding live acoustic sonar wavefront halo
+        const k = (i - 192) / (N - 192);
+        const a = k * Math.PI * 2;
+        arr.push({
+          x: Math.cos(a) * 86,
+          y: Math.sin(a) * 86,
+          z: 0,
+          b: 1.05,
+          pttPart: 'sonar',
+          pttA: a,
+          pttWave: i % 2,
+          hue: '56, 189, 248',
+        });
       }
     }
     return arr;
@@ -2263,6 +2339,7 @@
     idea: genIdea(),
     compass: genCompass(),
     music: genMusic(),
+    voice_ptt: genVoicePtt(),
     coffee: genCoffee(),
     sun: genSun(),
     moon: genMoon(),
@@ -2616,7 +2693,7 @@
     const targets = resolveActiveTargets(currentShape);
     const isHalo = currentShape === 'halo';
     const isCalc = currentShape === 'calculating';
-    const is3dBody = ['sphere', 'halo', 'calculating', 'blackhole'].includes(currentShape);
+    const is3dBody = ['sphere', 'halo', 'calculating', 'blackhole', 'voice_ptt'].includes(currentShape);
     const isFrontIcon = !is3dBody;
     const lifeTempo =
       lifeState.mood === 'sleepy'
@@ -3026,6 +3103,37 @@
         baseY = Math.sin(orbitA) * 78 + Math.sin(tgt.pentaSubA) * 7;
       }
 
+      if (currentShape === 'voice_ptt' && tgt.pttPart) {
+        const lv = clamp(audioSmooth, 0, 1);
+        if (tgt.pttPart === 'core') {
+          const pulse = 1 + lv * 0.72 + Math.sin(t * 11 + tgt.pttA * 2) * (0.08 + lv * 0.14);
+          baseX *= pulse;
+          baseY *= pulse;
+          baseZ *= pulse;
+        } else if (tgt.pttPart === 'ring1') {
+          const a = tgt.pttA + t * (1.8 + lv * 2.8);
+          const wave = 46 * (1 + Math.sin(tgt.pttA * 6 + t * 14) * (0.07 + lv * 0.34));
+          const tilt = 0.56;
+          baseX = Math.cos(a) * wave;
+          baseY = Math.sin(a) * wave * Math.cos(tilt);
+          baseZ = Math.sin(a) * wave * Math.sin(tilt);
+        } else if (tgt.pttPart === 'ring2') {
+          const a = tgt.pttA - t * (1.35 + lv * 2.2);
+          const wave = 72 * (1 + Math.cos(tgt.pttA * 4 - t * 11) * (0.06 + lv * 0.28));
+          const tilt = -0.62;
+          baseX = Math.cos(a) * wave * Math.cos(tilt);
+          baseY = Math.sin(a) * wave;
+          baseZ = Math.cos(a) * wave * Math.sin(tilt);
+        } else if (tgt.pttPart === 'sonar') {
+          const spd = 0.65 + lv * 0.95;
+          const phase = (t * spd + (tgt.pttWave ? 0.5 : 0)) % 1;
+          const r = 34 + phase * (62 + lv * 18);
+          baseX = Math.cos(tgt.pttA) * r;
+          baseY = Math.sin(tgt.pttA) * r;
+          baseZ = Math.sin(phase * Math.PI) * 14;
+        }
+      }
+
       if (currentShape === 'yawn' && tgt.yawnMouth) {
         const open = 0.62 + (Math.sin(t * 2.4) * 0.5 + 0.5) * 0.55;
         baseY = 26 + (baseY - 26) * open;
@@ -3340,11 +3448,20 @@
 
       let sCount = 0;
       const maxS = glRenderer.maxStars;
+      const voicePttHot = currentShape === 'voice_ptt' && audioSmooth > 0.14
+        ? clamp((audioSmooth - 0.14) / 0.62, 0, 1)
+        : 0;
       const pushStar = (x, y, sz, al, dep, fl, r, g, b) => {
         if (sCount >= maxS) return;
         const aFinal = al * fissionAlpha;
         if (aFinal <= 0.004) return;
         let rr = r, gg = g, bb = b;
+        if (voicePttHot > 0.02) {
+          // Shift dynamically toward luminous Coral-Magenta energy as voice peaks!
+          rr = lerp(rr, 0.98, voicePttHot * 0.62);
+          gg = lerp(gg, 0.34, voicePttHot * 0.45);
+          bb = lerp(bb, 0.58, voicePttHot * 0.38);
+        }
         if (fissionTintNorm && fissionTintMix > 0.01) {
           rr = lerp(r, fissionTintNorm[0], fissionTintMix);
           gg = lerp(g, fissionTintNorm[1], fissionTintMix);

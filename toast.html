@@ -453,6 +453,10 @@
         }
       await new Promise((resolve) => {
           const audio = new Audio(res.dataUrl);
+          if (typeof res.preservesPitch === 'boolean') {
+            audio.preservesPitch = res.preservesPitch;
+            audio.webkitPreservesPitch = res.preservesPitch;
+          }
           if (typeof res.playbackRate === 'number' && res.playbackRate > 0.5) {
             audio.playbackRate = res.playbackRate;
           }

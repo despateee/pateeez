@@ -252,8 +252,12 @@
           });
         }
 
+        const effectType =
+          cfg.type === 'mitosis' || cfg.type === 'fusion' || cfg.type === 'ptt_pulse' || cfg.type === 'ptt_launch'
+            ? cfg.type
+            : 'beam';
         return {
-          type: cfg.type === 'mitosis' ? 'mitosis' : cfg.type === 'fusion' ? 'fusion' : 'beam',
+          type: effectType,
           p0: { x: x0, y: y0 },
           c1,
           c2,
@@ -269,10 +273,74 @@
           absorbEnd: maxArrival + 360,
           tailLagDur: dur * 0.22,
           tailTravelDur: dur * 0.92,
-          totalDur: cfg.type === 'mitosis' ? dur + 520 : cfg.type === 'fusion' ? dur + 440 : maxArrival + 420,
+          totalDur:
+            effectType === 'mitosis'
+              ? dur + 520
+              : effectType === 'fusion'
+              ? dur + 440
+              : effectType === 'ptt_pulse' || effectType === 'ptt_launch'
+              ? dur + 180
+              : maxArrival + 420,
           stars,
           burst,
         };
+      }
+
+      function renderPttPulse(b, elapsed) {
+        const p = clamp(elapsed / Math.max(1, b.dur), 0, 1);
+        const cx = b.p0.x;
+        const cy = b.p0.y;
+        const ringCols = [b.cFrom, b.cMid, b.cTo];
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 3; k++) {
+          const rp = clamp((p - k * 0.14) / 0.72, 0, 1);
+          if (rp <= 0 || rp >= 1) continue;
+          const re = easeOutQuart(rp);
+          const fade = Math.pow(1 - rp, 1.45);
+          const rad = 18 + re * (112 - k * 14);
+          ctx.strokeStyle = `rgba(${rgbStr(ringCols[k])}, ${(fade * (0.68 - k * 0.12)).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.7, (3.0 - k * 0.5) * (1 - rp));
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // 24 crisp radial acoustic lock sparks
+        for (const spk of b.burst) {
+          const sp = clamp((p - spk.delay * 0.25) / 0.85, 0, 1);
+          if (sp <= 0 || sp >= 1) continue;
+          const d = 22 + easeOutQuart(sp) * (spk.spd * 1.65);
+          const bx = cx + Math.cos(spk.a) * d;
+          const by = cy + Math.sin(spk.a) * d;
+          drawSoftStar(bx, by, spk.size * 1.15, spk.delay > 0.12 ? b.cTo : b.cFrom, (1 - sp) * 0.78, spk.size * 3.4 * (1 - sp), false);
+        }
+      }
+
+      function renderPttLaunch(b, elapsed) {
+        const p = clamp(elapsed / Math.max(1, b.dur), 0, 1);
+        const cx = b.p0.x;
+        const cy = b.p0.y;
+        ctx.globalCompositeOperation = 'lighter';
+        // Implosive sonic capture ring collapsing into core (0..0.55), then radiant launch pop (0.55..1.0)!
+        if (p < 0.58) {
+          const ip = p / 0.58;
+          const rad = lerp(96, 8, ip * ip);
+          const a = Math.sin(ip * Math.PI) * 0.75;
+          ctx.strokeStyle = `rgba(${rgbStr(b.cFrom)}, ${a.toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.8, 2.8 * (1 - ip * 0.5));
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          const op = (p - 0.58) / 0.42;
+          const rad = 10 + easeOutQuart(op) * 68;
+          const a = Math.pow(1 - op, 1.4) * 0.72;
+          ctx.strokeStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.6, 2.2 * (1 - op));
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.stroke();
+          drawSoftStar(cx, cy, 7 * (1 - op) + 1.5, b.cTo, (1 - op) * 0.85, 24 * (1 - op), false);
+        }
       }
 
       function renderMitosis(b, elapsed, waveTime) {
@@ -455,6 +523,14 @@
           }
           if (b.type === 'fusion') {
             renderFusion(b, elapsed, waveTime);
+            continue;
+          }
+          if (b.type === 'ptt_pulse') {
+            renderPttPulse(b, elapsed);
+            continue;
+          }
+          if (b.type === 'ptt_launch') {
+            renderPttLaunch(b, elapsed);
             continue;
           }
 

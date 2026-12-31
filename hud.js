@@ -1609,9 +1609,12 @@
       isRecordingVoice = true;
 
       btnMic.classList.add('recording');
+      if (commandBar) commandBar.classList.add('ptt-active');
       cmdInput.classList.add('hidden');
       voiceRecPill.classList.remove('hidden');
       if (voiceHint) voiceHint.textContent = isPttHold ? tr('voiceHolding') : tr('voiceListening');
+      const eqBars = Array.from(document.querySelectorAll('#voice-eq span'));
+      const eqWeights = [0.45, 0.72, 0.95, 1.0, 0.92, 0.70, 0.44];
       voiceClock.textContent = '00:00';
       clearInterval(voiceClockTimer);
       voiceClockTimer = setInterval(() => {
@@ -1631,6 +1634,14 @@
         const rms = Math.sqrt(sumSq / ch.length);
         const normLevel = Math.min(1, rms * 8.5);
         window.pateeez.sendVoiceAudioLevel(normLevel);
+        if (eqBars.length) {
+          const tNow = performance.now() * 0.012;
+          for (let k = 0; k < eqBars.length; k++) {
+            const wave = 0.25 + 0.75 * Math.abs(Math.sin(tNow + k * 0.85));
+            const px = Math.round(3 + (normLevel * 12.5 * wave + 1.5 * wave) * eqWeights[k]);
+            eqBars[k].style.height = `${Math.max(3, Math.min(16, px))}px`;
+          }
+        }
 
         const now = performance.now();
         if (rms > 0.008) {
@@ -1655,6 +1666,7 @@
       isRecordingVoice = false;
       isPttHold = false;
       btnMic.classList.remove('recording');
+      if (commandBar) commandBar.classList.remove('ptt-active');
       voiceRecPill.classList.add('hidden');
       cmdInput.classList.remove('hidden');
       cmdInput.placeholder = tr('noMic');
@@ -1669,8 +1681,10 @@
     isPttHold = false;
     clearInterval(voiceClockTimer);
     btnMic.classList.remove('recording');
+    if (commandBar) commandBar.classList.remove('ptt-active');
     voiceRecPill.classList.add('hidden');
     cmdInput.classList.remove('hidden');
+    document.querySelectorAll('#voice-eq span').forEach((el) => { el.style.height = '4px'; });
     window.pateeez.sendVoiceAudioLevel(0);
     applyIdentityUI();
 
@@ -2140,9 +2154,11 @@
     const list = cachedTtsVoices.length
       ? cachedTtsVoices
       : [
-          { id: 'gtts_vi', label: 'Tiếng Việt · Nữ chuẩn (Siêu nhanh)', labelEn: 'Vietnamese Female (Ultra-Fast)' },
-          { id: 'vivienne_multi', label: 'Vivienne · Nữ Neural (Ấm áp)', labelEn: 'Vivienne (Neural Warm Female)' },
-          { id: 'florian_multi', label: 'Florian · Nam Neural (Trầm ấm)', labelEn: 'Florian (Neural Warm Male)' },
+          { id: 'gtts_vi', label: '🇻🇳 Việt · Nữ chuẩn (Siêu nhanh)', labelEn: '🇻🇳 Vietnamese · Crisp Female (Fast)' },
+          { id: 'gtts_vi_bua', label: '🇻🇳 Việt · Lanh lợi Bựa duyên', labelEn: '🇻🇳 Vietnamese · Witty Fast Female' },
+          { id: 'gtts_vi_cute', label: '🇻🇳 Việt · Dễ thương Chibi (Cao trong)', labelEn: '🇻🇳 Vietnamese · Cute Bright Chibi' },
+          { id: 'emma_multi', label: '🇻🇳🇬🇧 Emma · Nữ AI Tự nhiên (Việt/Anh)', labelEn: '🇺🇸 Emma · Neural Natural Female' },
+          { id: 'brian_multi', label: '🇻🇳🇬🇧 Brian · Nam AI Trầm ấm (JARVIS)', labelEn: '🇺🇸 Brian · Neural Deep Male JARVIS' },
         ];
     const curVal = currentConfig.ttsVoice || 'gtts_vi';
     selTtsVoice.innerHTML = '';
@@ -3202,6 +3218,10 @@
       if (btn && i === 0) btn.textContent = stopLbl;
       await new Promise((resolve) => {
         const audio = new Audio(res.dataUrl);
+        if (typeof res.preservesPitch === 'boolean') {
+          audio.preservesPitch = res.preservesPitch;
+          audio.webkitPreservesPitch = res.preservesPitch;
+        }
         if (typeof res.playbackRate === 'number' && res.playbackRate > 0.5) {
           audio.playbackRate = res.playbackRate;
         }
