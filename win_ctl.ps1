@@ -95,8 +95,10 @@ public class PtzWinBridge {
   [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
   [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
   [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+  [DllImport("gdi32.dll")] public static extern int SetStretchBltMode(IntPtr hdc, int mode);
   [DllImport("gdi32.dll")] public static extern bool StretchBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest, IntPtr hdcSrc, int xSrc, int ySrc, int wSrc, int hSrc, int rop);
   [DllImport("gdi32.dll")] public static extern uint GetPixel(IntPtr hdc, int x, int y);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
   [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr hObject);
   [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);
@@ -154,7 +156,74 @@ public class PtzWinBridge {
     }
   }
 
-  // Single-call 4x4 StretchBlt luminance probe (~6ms) for automatic Light/Dark sheer glass adaptation
+  // Single-DWM-sync (~8ms) 8-point perimeter ring RGB + trimmed-mean luminance probe (1 StretchBlt HALFTONE into 16x16 RAM bitmap!)
+  public static string SampleRingSurface(int cx, int cy, int radius) {
+    IntPtr scrDc = GetDC(IntPtr.Zero);
+    if (scrDc == IntPtr.Zero) return "30 18 22 36";
+    IntPtr memDc = IntPtr.Zero;
+    IntPtr bmp = IntPtr.Zero;
+    IntPtr oldObj = IntPtr.Zero;
+    try {
+      int vx = GetSystemMetrics(76);
+      int vy = GetSystemMetrics(77);
+      int vw = Math.Max(640, GetSystemMetrics(78));
+      int vh = Math.Max(480, GetSystemMetrics(79));
+      int r = Math.Max(40, Math.Min(180, radius));
+      int sx = Math.Max(vx, Math.Min(vx + vw - r * 2, cx - r));
+      int sy = Math.Max(vy, Math.Min(vy + vh - r * 2, cy - r));
+      int sw = Math.Max(32, Math.Min(vw, r * 2));
+      int sh = Math.Max(32, Math.Min(vh, r * 2));
+
+      memDc = CreateCompatibleDC(scrDc);
+      bmp = CreateCompatibleBitmap(scrDc, 16, 16);
+      oldObj = SelectObject(memDc, bmp);
+      SetStretchBltMode(memDc, 4); // HALFTONE preserves true colors & white backgrounds!
+      StretchBlt(memDc, 0, 0, 16, 16, scrDc, sx, sy, sw, sh, 0x00CC0020);
+
+      int[,] pts = new int[,] { {15,8}, {13,13}, {8,15}, {2,13}, {0,8}, {2,2}, {8,0}, {13,2} };
+      int[] lumas = new int[8];
+      int[] rs = new int[8];
+      int[] gs = new int[8];
+      int[] bs = new int[8];
+      int n = 0;
+      for (int i = 0; i < 8; i++) {
+        uint c = GetPixel(memDc, pts[i, 0], pts[i, 1]);
+        if (c == 0xFFFFFFFF) continue;
+        int cr = (int)(c & 0xFF);
+        int cg = (int)((c >> 8) & 0xFF);
+        int cb = (int)((c >> 16) & 0xFF);
+        lumas[n] = (cr * 299 + cg * 587 + cb * 114) / 1000;
+        rs[n] = cr; gs[n] = cg; bs[n] = cb;
+        n++;
+      }
+      if (n == 0) return "30 18 22 36";
+      int minIdx = -1, maxIdx = -1;
+      if (n >= 4) {
+        int lo = 999, hi = -1;
+        for (int i = 0; i < n; i++) {
+          if (lumas[i] < lo) { lo = lumas[i]; minIdx = i; }
+          if (lumas[i] > hi) { hi = lumas[i]; maxIdx = i; }
+        }
+      }
+      long sumL = 0, sumR = 0, sumG = 0, sumB = 0; int cnt = 0;
+      for (int i = 0; i < n; i++) {
+        if (n >= 4 && (i == minIdx || i == maxIdx) && minIdx != maxIdx) continue;
+        sumL += lumas[i]; sumR += rs[i]; sumG += gs[i]; sumB += bs[i];
+        cnt++;
+      }
+      if (cnt == 0) { sumL = lumas[0]; sumR = rs[0]; sumG = gs[0]; sumB = bs[0]; cnt = 1; }
+      return (sumL / cnt) + " " + (sumR / cnt) + " " + (sumG / cnt) + " " + (sumB / cnt);
+    } catch {
+      return "30 18 22 36";
+    } finally {
+      if (oldObj != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, oldObj);
+      if (bmp != IntPtr.Zero) DeleteObject(bmp);
+      if (memDc != IntPtr.Zero) DeleteDC(memDc);
+      ReleaseDC(IntPtr.Zero, scrDc);
+    }
+  }
+
+  // Single-call 4x4 HALFTONE StretchBlt luminance probe (~4ms) for automatic Light/Dark sheer glass adaptation
   public static int SampleRectLuma(int x, int y, int w, int h) {
     IntPtr scrDc = GetDC(IntPtr.Zero);
     if (scrDc == IntPtr.Zero) return 30;
@@ -165,6 +234,7 @@ public class PtzWinBridge {
       memDc = CreateCompatibleDC(scrDc);
       bmp = CreateCompatibleBitmap(scrDc, 4, 4);
       oldObj = SelectObject(memDc, bmp);
+      SetStretchBltMode(memDc, 4); // HALFTONE avoids default BLACKONWHITE darkening white pages with thin text!
       int sw = Math.Max(4, w);
       int sh = Math.Max(4, h);
       StretchBlt(memDc, 0, 0, 4, 4, scrDc, x, y, sw, sh, 0x00CC0020);
@@ -542,6 +612,10 @@ while ($true) {
       "LUMA" {
         $lx = [int]$f[1]; $ly = [int]$f[2]; $lw = [int]$f[3]; $lh = [int]$f[4]
         Reply ("OK " + [PtzWinBridge]::SampleRectLuma($lx, $ly, $lw, $lh))
+      }
+      "SURFACE" {
+        $sx = [int]$f[1]; $sy = [int]$f[2]; $sr = if ($f.Length -gt 3) { [int]$f[3] } else { 78 }
+        Reply ("OK " + [PtzWinBridge]::SampleRingSurface($sx, $sy, $sr))
       }
       "BACKDROP" {
         $bx = [int]$f[1]; $by = [int]$f[2]; $bw = [int]$f[3]; $bh = [int]$f[4]

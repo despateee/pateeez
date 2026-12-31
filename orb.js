@@ -64,6 +64,8 @@
   let avatarForm = 'astra'; // 'astra' | 'saturn' | 'prism' | 'atom' | 'lotus' | 'jarvis' | 'quantum' | 'fireflies'
   let lightSurfaceTarget = 0;
   let lightSurfaceSmooth = 0;
+  let bgRgbTarget = [0.06, 0.08, 0.14];
+  let bgRgbSmooth = [0.06, 0.08, 0.14];
   let dockTarget = 0;
   let dockMix = 0;
   let morphSwirl = 0;
@@ -2885,18 +2887,19 @@
   }
 
   function drawStar(x, y, r, flare, alpha, coreRgb, haloRgb) {
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = `rgba(5, 10, 22, ${(alpha * 0.24).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.arc(x, y, r * 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.globalCompositeOperation = 'lighter';
-    const hr = r * 4.0;
+    const isLight = lightSurfaceSmooth > 0.45;
+    ctx.globalCompositeOperation = isLight ? 'source-over' : 'lighter';
+    const hr = r * (isLight ? 2.6 : 3.6);
     const g = ctx.createRadialGradient(x, y, 0, x, y, hr);
-    g.addColorStop(0, `rgba(${coreRgb}, ${Math.min(1, alpha).toFixed(3)})`);
-    g.addColorStop(0.32, `rgba(${haloRgb}, ${(alpha * 0.54).toFixed(3)})`);
-    g.addColorStop(1, `rgba(${haloRgb}, 0)`);
+    if (isLight) {
+      g.addColorStop(0, `rgba(255, 255, 255, ${Math.min(0.95, alpha * 0.9).toFixed(3)})`);
+      g.addColorStop(0.32, `rgba(${haloRgb}, ${Math.min(0.95, alpha * 0.95).toFixed(3)})`);
+      g.addColorStop(1, `rgba(${haloRgb}, 0)`);
+    } else {
+      g.addColorStop(0, `rgba(${coreRgb}, ${Math.min(1, alpha).toFixed(3)})`);
+      g.addColorStop(0.34, `rgba(${haloRgb}, ${(alpha * 0.48).toFixed(3)})`);
+      g.addColorStop(1, `rgba(${haloRgb}, 0)`);
+    }
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(x, y, hr, 0, Math.PI * 2);
@@ -2992,7 +2995,13 @@
     if (orbPaused) return;
     requestAnimationFrame(tick);
 
-    // Smart 3-Tier Frame Pacing: 60fps interactive -> 30fps calm breathing -> 18fps deep Eco (Lite companion caps at 30fps/16fps!)
+    // Smart 3-Tier Frame Pacing: FULL 60fps whenever moving, morphing, dragging, or adapting to background color!
+    const isMoving = Math.hypot(flyVel.x, flyVel.y) > 0.12;
+    const isSurfaceAdapting =
+      Math.abs(lightSurfaceSmooth - lightSurfaceTarget) > 0.008 ||
+      Math.abs(bgRgbSmooth[0] - bgRgbTarget[0]) > 0.01 ||
+      Math.abs(bgRgbSmooth[1] - bgRgbTarget[1]) > 0.01 ||
+      Math.abs(bgRgbSmooth[2] - bgRgbTarget[2]) > 0.01;
     const isCalmBase =
       currentShape === 'sphere' &&
       !fissionState &&
@@ -3000,16 +3009,19 @@
       !pointer.active &&
       !mediaMode &&
       !timerState.active &&
+      !isMoving &&
+      !isSurfaceAdapting &&
+      scatterBurst < 0.02 &&
       audioTarget < 0.02 &&
       morphSwirl < 0.02 &&
       Math.abs(dockMix - dockTarget) < 0.02;
-    if (IS_LITE && !fissionState) {
+    if (IS_LITE && !fissionState && !isMoving && !isSurfaceAdapting && scatterBurst < 0.02) {
       const idleAge = now - lastWakeTs;
-      const minInt = dockMix > 0.88 || (isCalmBase && idleAge > 16000) ? 62 : 33;
-      if (now - lastRenderTs < minInt) return;
+      const minInt = dockMix > 0.88 || (isCalmBase && idleAge > 14000) ? 50 : (isCalmBase ? 33 : 0);
+      if (minInt > 0 && now - lastRenderTs < minInt) return;
     } else if (isCalmBase) {
       const idleAge = now - lastWakeTs;
-      const minInterval = dockMix > 0.88 || idleAge > 24000 ? 55 : idleAge > 6000 ? 33 : 0;
+      const minInterval = dockMix > 0.88 || idleAge > 24000 ? 48 : idleAge > 8000 ? 33 : 0;
       if (minInterval > 0 && now - lastRenderTs < minInterval) return;
     }
     lastRenderTs = now;
@@ -3039,7 +3051,10 @@
 
     const t = (now - startTs) * 0.001;
     ctx.clearRect(0, 0, W, H);
-    lightSurfaceSmooth += (lightSurfaceTarget - lightSurfaceSmooth) * 0.08;
+    lightSurfaceSmooth += (lightSurfaceTarget - lightSurfaceSmooth) * 0.16;
+    bgRgbSmooth[0] += (bgRgbTarget[0] - bgRgbSmooth[0]) * 0.16;
+    bgRgbSmooth[1] += (bgRgbTarget[1] - bgRgbSmooth[1]) * 0.16;
+    bgRgbSmooth[2] += (bgRgbTarget[2] - bgRgbSmooth[2]) * 0.16;
     dockMix += (dockTarget - dockMix) * 0.11;
     const isCalmMorph = currentShape === 'thinking' || currentShape === 'overthink';
     morphSwirl *= isCalmMorph ? 0.945 : 0.91;
@@ -4038,6 +4053,7 @@
         coreRgb: pal.core,
         lineRgb: pal.line,
         lightSurface: lightSurfaceSmooth,
+        bgRgb: bgRgbSmooth,
         audio: audioSmooth,
         isHalo,
         dockMix,
@@ -4492,9 +4508,26 @@
 
   if (window.pateeez.onOrbSurface) {
     window.pateeez.onOrbSurface((data) => {
-      lightSurfaceTarget = data?.light ? 1 : 0;
+      if (typeof data?.lightRatio === 'number' && Number.isFinite(data.lightRatio)) {
+        lightSurfaceTarget = clamp(data.lightRatio, 0, 1);
+      } else if (typeof data?.luma === 'number' && Number.isFinite(data.luma)) {
+        lightSurfaceTarget = clamp((data.luma - 82) / 108, 0, 1);
+      } else {
+        lightSurfaceTarget = data?.light ? 1 : 0;
+      }
+      if (Array.isArray(data?.bgRgb) && data.bgRgb.length >= 3) {
+        bgRgbTarget = [
+          clamp(Number(data.bgRgb[0]) / 255, 0, 1),
+          clamp(Number(data.bgRgb[1]) / 255, 0, 1),
+          clamp(Number(data.bgRgb[2]) / 255, 0, 1),
+        ];
+      } else {
+        const g = lightSurfaceTarget > 0.5 ? 0.94 : 0.07;
+        bgRgbTarget = [g, g, g];
+      }
       if (typeof data?.debugInstant === 'boolean' && data.debugInstant) {
         lightSurfaceSmooth = lightSurfaceTarget;
+        bgRgbSmooth = [...bgRgbTarget];
       }
       wakeEco();
     });

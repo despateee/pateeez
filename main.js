@@ -1713,25 +1713,46 @@ function applyBotWindowSize(botId = 'pateeez-prime', scale = 1.0) {
   return sz;
 }
 
+const orbSurfaceMap = new Map(); // botId -> { light, luma, lightRatio, bgRgb }
+
+function sampleDipRingSurface(cx, cy, ringRadius = 78) {
+  if (!winDaemon) return Promise.resolve({ luma: 30, r: 18, g: 22, b: 36 });
+  try {
+    const dipPt = { x: Math.round(cx || 0), y: Math.round(cy || 0) };
+    const disp = screen.getDisplayNearestPoint(dipPt) || screen.getPrimaryDisplay();
+    const sf = Number(disp?.scaleFactor) || 1;
+    const physPt = typeof screen.dipToScreenPoint === 'function' ? screen.dipToScreenPoint(dipPt) : dipPt;
+    const physR = Math.max(42, Math.round((ringRadius || 78) * sf));
+    return winDaemon.sampleRingSurface(physPt.x, physPt.y, physR);
+  } catch (_) {
+    return Promise.resolve({ luma: 30, r: 18, g: 22, b: 36 });
+  }
+}
+
 function probeOrbSurface(botId, cx, cy, force = false) {
   if (!winDaemon || isInGame) return;
   const k = String(botId || 'pateeez-prime');
-  const win = getBotWindow(k);
+  const isMiniClone = k.startsWith('anti-agent:');
+  const win = isMiniClone ? (antiAgentClones.get(k.slice(11))?.win || null) : getBotWindow(k);
   if (!win || win.isDestroyed() || !win.isVisible()) return;
-  const sz = getBotWindowSize(k);
-  const offset = Math.max(66, Math.round(sz * 0.56));
-  const probeX = cx > offset + 38 ? cx - offset : cx + offset - 32;
-  const probeY = Math.max(8, cy - 24);
-  sampleDipLuma({ x: probeX, y: probeY, width: 32, height: 48 }).then((luma) => {
-    const prev = Boolean(orbLightMap.get(k));
-    // Hysteresis prevents flickering on mid-tone wallpapers while reliably catching white/pastel/light-grey apps
-    const isLight = prev ? luma >= 120 : luma >= 136;
-    if (force || isLight !== prev || !orbLightMap.has(k)) {
+  const sz = isMiniClone ? 186 : getBotWindowSize(k);
+  // Sample an 8-point perimeter ring just outside the floating stars so we read TRUE background RGB/luma around the orb!
+  const ringR = Math.max(54, Math.round(sz * 0.44));
+  sampleDipRingSurface(cx, cy, ringR).then(({ luma, r, g, b }) => {
+    const prevObj = orbSurfaceMap.get(k);
+    const prevLight = Boolean(orbLightMap.get(k));
+    const isLight = prevLight ? luma >= 118 : luma >= 134;
+    const lightRatio = Number(clamp((luma - 82) / 108, 0, 1).toFixed(3));
+    const lumaDelta = prevObj ? Math.abs(prevObj.luma - luma) : 999;
+    const rgbDelta = prevObj ? (Math.abs(prevObj.bgRgb[0] - r) + Math.abs(prevObj.bgRgb[1] - g) + Math.abs(prevObj.bgRgb[2] - b)) : 999;
+    if (force || isLight !== prevLight || !prevObj || lumaDelta >= 8 || rgbDelta >= 22) {
+      const surfacePayload = { light: isLight, luma, lightRatio, bgRgb: [r, g, b] };
       orbLightMap.set(k, isLight);
+      orbSurfaceMap.set(k, surfacePayload);
       if (k === 'pateeez-prime') lastOrbLightSurface = isLight;
-      const w = getBotWindow(k);
+      const w = isMiniClone ? (antiAgentClones.get(k.slice(11))?.win || null) : getBotWindow(k);
       if (w && !w.isDestroyed()) {
-        w.webContents.send('orb:surface', { light: isLight, luma });
+        w.webContents.send('orb:surface', surfacePayload);
       }
     }
   }).catch(() => {});
@@ -2336,21 +2357,36 @@ function moveWindowPreserveSize(win, x, y, width, height) {
   const rw = Math.max(40, Math.round(width));
   const rh = Math.max(40, Math.round(height));
   if (!Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(rw) || !Number.isFinite(rh)) return;
+  // Skip redundant Win32 SetWindowPos calls when pixel coords & size haven't changed (zero micro-stutter!)
+  if (win._lastMoveX === rx && win._lastMoveY === ry && win._lockedW === rw && win._lockedH === rh) return;
   try {
-    if (win._lockedW !== rw || win._lockedH !== rh) {
+    const sizeChanged = win._lockedW !== rw || win._lockedH !== rh;
+    if (sizeChanged) {
       win._lockedW = rw;
       win._lockedH = rh;
       win.setMinimumSize(rw, rh);
       win.setMaximumSize(rw, rh);
     }
-    win.setBounds({ x: rx, y: ry, width: rw, height: rh }, false);
-    const after = win.getBounds();
-    if (Math.abs(after.width - rw) > 1 || Math.abs(after.height - rh) > 1) {
-      win.setResizable(true);
+    win._lastMoveX = rx;
+    win._lastMoveY = ry;
+    if (!sizeChanged) {
+      // Fast pure-position move avoids Chromium WM_SIZE reflow when window size didn't change!
+      win.setPosition(rx, ry, false);
+    } else {
       win.setBounds({ x: rx, y: ry, width: rw, height: rh }, false);
-      win.setContentSize(rw, rh, false);
-      win.setBounds({ x: rx, y: ry, width: rw, height: rh }, false);
-      win.setResizable(false);
+    }
+    // Check DPI scale-factor drift only when crossing between different monitors or resizing
+    const curDispId = screen.getDisplayNearestPoint({ x: rx + (rw >> 1), y: ry + (rh >> 1) })?.id || 0;
+    if (sizeChanged || win._lastDispId !== curDispId) {
+      win._lastDispId = curDispId;
+      const after = win.getBounds();
+      if (Math.abs(after.width - rw) > 1 || Math.abs(after.height - rh) > 1) {
+        win.setResizable(true);
+        win.setBounds({ x: rx, y: ry, width: rw, height: rh }, false);
+        win.setContentSize(rw, rh, false);
+        win.setBounds({ x: rx, y: ry, width: rw, height: rh }, false);
+        win.setResizable(false);
+      }
     }
   } catch (_) {}
 }
@@ -2431,42 +2467,25 @@ function setOrbPosition(cx, cy) {
   moveWindowPreserveSize(orbWin, px, py, w, h);
 }
 
-function reassertTopmostWindows() {
+function reassertTopmostWindows(forceElectronTopmost = false) {
   if (process.platform !== 'win32') return;
   if (isStealthHidden && !isHudOpen) return;
   const wins = [];
-  if (orbWin && !orbWin.isDestroyed() && orbWin.isVisible()) {
-    try { orbWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
-    wins.push(orbWin);
-  }
-  for (const cw of companionWins.values()) {
-    if (cw && !cw.isDestroyed() && cw.isVisible()) {
-      try { cw.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
-      wins.push(cw);
+  const collect = (w) => {
+    if (w && !w.isDestroyed() && w.isVisible()) {
+      if (forceElectronTopmost) {
+        try { w.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
+      }
+      wins.push(w);
     }
-  }
-  for (const ac of antiAgentClones.values()) {
-    if (ac?.win && !ac.win.isDestroyed() && ac.win.isVisible()) {
-      try { ac.win.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
-      wins.push(ac.win);
-    }
-  }
-  if (toastWin && !toastWin.isDestroyed() && toastWin.isVisible()) {
-    try { toastWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
-    wins.push(toastWin);
-  }
-  if (toastWin2 && !toastWin2.isDestroyed() && toastWin2.isVisible()) {
-    try { toastWin2.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
-    wins.push(toastWin2);
-  }
-  if (hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) {
-    try { hudWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
-    wins.push(hudWin);
-  }
-  if (snipWin && !snipWin.isDestroyed() && snipWin.isVisible()) {
-    try { snipWin.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
-    wins.push(snipWin);
-  }
+  };
+  collect(orbWin);
+  for (const cw of companionWins.values()) collect(cw);
+  for (const ac of antiAgentClones.values()) collect(ac?.win);
+  collect(toastWin);
+  collect(toastWin2);
+  collect(hudWin);
+  collect(snipWin);
   if (!wins.length || !winDaemon) return;
   const hwnds = wins.map(readHwndString).filter(Boolean);
   if (hwnds.length) {
@@ -2906,7 +2925,8 @@ function pushAntiAgentConfig(clone) {
       showHoverTag: true,
       pinBadge: true,
     });
-    clone.win.webContents.send('orb:surface', { light: Boolean(lastOrbLightSurface) });
+    const initSurf = orbSurfaceMap.get('pateeez-prime') || { light: Boolean(lastOrbLightSurface) };
+    clone.win.webContents.send('orb:surface', initSurf);
     clone.win.webContents.send('orb:zen', { zen: Boolean(isZenActive) });
     clone.win.webContents.send('orb:state', {
       shape: clone.shape || ag.shape || 'agent_arch',
@@ -3155,6 +3175,7 @@ async function spawnAntigravityAgentClone({ agentId, agent, shape, statusText } 
     animateAntiAgentFlight(clone, hc.x, hc.y, clone.tx, clone.ty, FLIGHT_MS, () => {
       if (clone.state !== 'splitting') return;
       clone.state = 'active';
+      probeOrbSurface(`anti-agent:${agentId}`, clone.tx, clone.ty, true);
       try {
         clone.win.webContents.send('orb:state', { shape: clone.shape, durationMs: 0, burst: true, badgeText: clone.badgeText });
       } catch (_) {}
@@ -4366,6 +4387,10 @@ function createWindows() {
 
   hardenWindowsNative([orbWin, toastWin, hudWin]);
 
+  let physicsTickParity = 0;
+  const interpPrevPos = new Map(); // botId -> { x, y }
+  const interpTargetPos = new Map(); // botId -> { x, y }
+
   loopTimer = setInterval(() => {
     if (!orbWin || orbWin.isDestroyed()) return;
     if (!Number.isFinite(orbPos.x) || !Number.isFinite(orbPos.y) || !Number.isFinite(orbTarget.x) || !Number.isFinite(orbTarget.y)) {
@@ -4377,6 +4402,7 @@ function createWindows() {
       isThrown = false;
     }
     const now = Date.now();
+    const isPhysicsStep = (physicsTickParity++ % 2) === 0;
     const pt = screen.getCursorScreenPoint();
     const cursorVx = pt.x - lastCursor.x;
     const cursorVy = pt.y - lastCursor.y;
@@ -4398,27 +4424,60 @@ function createWindows() {
 
     const holdingForSpeech = isToastVisible || orbMediaOpen || now < speechHoldUntil;
 
-    // Independent Per-Orb Surface Luma Probe (round-robin every ~1.1s so EVERY orb adapts cleanly to white vs dark apps!)
+    // Fast Real-RGB Perimeter Surface Probe (works EVEN while dragging/gliding! 180ms when moving, 650ms stationary)
+    const movedSinceProbe = Math.hypot(orbPos.x - lastOrbLumaPos.x, orbPos.y - lastOrbLumaPos.y);
+    const probeDue =
+      now - lastOrbLumaProbeAt > 650 ||
+      (now - lastOrbLumaProbeAt > 180 && (movedSinceProbe >= 18 || isDragging));
     if (
       winDaemon &&
       !isStealthHidden &&
-      !isDragging &&
       !orbMediaOpen &&
       orbWin.isVisible() &&
-      (now - lastOrbLumaProbeAt > 1100 || (now - lastOrbLumaProbeAt > 550 && Math.hypot(orbPos.x - lastOrbLumaPos.x, orbPos.y - lastOrbLumaPos.y) > 48))
+      probeDue
     ) {
       lastOrbLumaProbeAt = now;
       lastOrbLumaPos = { x: orbPos.x, y: orbPos.y };
       const probeTargets = [{ id: 'pateeez-prime', x: orbPos.x, y: orbPos.y }];
       for (const cid of companionWins.keys()) {
         const cb = squadPhysics ? squadPhysics.get(cid) : null;
-        if (cb && Number.isFinite(cb.x) && Number.isFinite(cb.y)) {
+        if (cb && !cb.dormant && Number.isFinite(cb.x) && Number.isFinite(cb.y)) {
           probeTargets.push({ id: cid, x: cb.x, y: cb.y });
         }
       }
-      const picked = probeTargets[surfaceProbeIdx % probeTargets.length];
-      surfaceProbeIdx = (surfaceProbeIdx + 1) % probeTargets.length;
+      for (const [aid, ac] of antiAgentClones.entries()) {
+        if (ac && ac.state === 'active' && ac.win && !ac.win.isDestroyed() && ac.win.isVisible()) {
+          probeTargets.push({ id: `anti-agent:${aid}`, x: ac.x, y: ac.y });
+        }
+      }
+      const picked = isDragging ? probeTargets[0] : probeTargets[surfaceProbeIdx % probeTargets.length];
+      if (!isDragging) surfaceProbeIdx = (surfaceProbeIdx + 1) % probeTargets.length;
       if (picked) probeOrbSurface(picked.id, picked.x, picked.y, false);
+    }
+
+    // Odd 60Hz frame: arrive cleanly at the full target position computed on the previous even 30Hz physics step!
+    // Sequence across 16ms ticks: X0 -> (X0+X1)/2 -> X1 -> (X1+X2)/2 -> X2 (100% monotonic forward, zero jitter!)
+    if (!isPhysicsStep) {
+      if (!isDragging && !orbMediaOpen) {
+        const nextP = interpTargetPos.get('pateeez-prime');
+        if (nextP) setOrbPosition(nextP.x, nextP.y);
+      }
+      for (const [cid, cw] of companionWins.entries()) {
+        if (!cw || cw.isDestroyed()) continue;
+        const cb = squadPhysics ? squadPhysics.get(cid) : null;
+        if (!cb || cb.dormant || cb.dragging) continue;
+        const nextC = interpTargetPos.get(cid);
+        if (nextC) setCompanionPosition(cid, nextC.x, nextC.y);
+      }
+      syncVisibleToastsToOrbs();
+      return;
+    }
+
+    // Snapshot pre-step positions for 60Hz midpoint interpolation on the next 16ms frame
+    if (squadPhysics) {
+      for (const b of squadPhysics.all()) {
+        interpPrevPos.set(b.id, { x: b.x, y: b.y });
+      }
     }
 
     // Curious living glance when mouse glides gently near the resting orb!
@@ -4485,10 +4544,12 @@ function createWindows() {
         }
       }
 
-      // Sync Primary Orb from Unified Physics
+      // Sync Primary Orb from Unified Physics (render midpoint on even 60Hz tick, exact target on odd tick!)
       const pBody = squadPhysics.get('pateeez-prime');
       if (pBody && !orbMediaOpen) {
-        const moved = Math.hypot(pBody.x - orbPos.x, pBody.y - orbPos.y) > 0.25;
+        const prevP = interpPrevPos.get('pateeez-prime') || { x: pBody.x, y: pBody.y };
+        interpTargetPos.set('pateeez-prime', { x: pBody.x, y: pBody.y });
+        const moved = Math.hypot(pBody.x - orbPos.x, pBody.y - orbPos.y) > 0.20;
         orbPos.x = pBody.x;
         orbPos.y = pBody.y;
         orbTarget.x = pBody.tx;
@@ -4496,7 +4557,9 @@ function createWindows() {
         orbVel.x = pBody.vx;
         orbVel.y = pBody.vy;
         isThrown = Boolean(pBody.thrown);
-        if (moved && !isDragging) setOrbPosition(orbPos.x, orbPos.y);
+        if (moved && !isDragging) {
+          setOrbPosition((prevP.x + pBody.x) * 0.5, (prevP.y + pBody.y) * 0.5);
+        }
       }
       setOrbEdgeDocked(shouldBotRenderDocked(pBody));
 
@@ -4531,7 +4594,11 @@ function createWindows() {
         if (!cw || cw.isDestroyed()) continue;
         const cb = squadPhysics.get(cid);
         if (!cb || cb.dormant) continue;
-        setCompanionPosition(cid, cb.x, cb.y);
+        const prevC = interpPrevPos.get(cid) || { x: cb.x, y: cb.y };
+        interpTargetPos.set(cid, { x: cb.x, y: cb.y });
+        if (!cb.dragging) {
+          setCompanionPosition(cid, (prevC.x + cb.x) * 0.5, (prevC.y + cb.y) * 0.5);
+        }
         setCompanionEdgeDocked(cid, shouldBotRenderDocked(cb));
         const cImp = impactByBot.get(cid);
         if (cImp || cursorSpeed > 0.5 || Math.hypot(cb.vx, cb.vy) > 0.20) {
@@ -4624,7 +4691,7 @@ function createWindows() {
       // Keep speech bubbles dynamically glued to their speaking orb!
       syncVisibleToastsToOrbs();
     }
-  }, 33);
+  }, 16);
 }
 
 // --- Configurable Global Hotkey Registration ---

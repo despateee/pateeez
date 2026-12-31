@@ -154,6 +154,25 @@ class WinDaemonBridge {
     return 30;
   }
 
+  async sampleRingSurface(cx, cy, radius = 78) {
+    const raw = await this.send(
+      'SURFACE',
+      String(Math.round(cx)),
+      String(Math.round(cy)),
+      String(Math.max(36, Math.round(radius)))
+    ).catch(() => 'OK 30 18 22 36');
+    if (raw && raw.startsWith('OK ')) {
+      const parts = raw.slice(3).trim().split(/\s+/).map((n) => parseInt(n, 10));
+      if (parts.length >= 4 && parts.every(Number.isFinite)) {
+        return { luma: parts[0], r: parts[1], g: parts[2], b: parts[3] };
+      }
+      if (Number.isFinite(parts[0])) {
+        return { luma: parts[0], r: parts[0], g: parts[0], b: parts[0] };
+      }
+    }
+    return { luma: 30, r: 18, g: 22, b: 36 };
+  }
+
   async captureBackdrop(x, y, w, h, maxW = 240) {
     const raw = await this.send(
       'BACKDROP',

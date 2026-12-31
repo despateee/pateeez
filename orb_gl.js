@@ -78,20 +78,21 @@
         col = mix(col, vec3(0.98, 0.78, 0.24), rim * 0.9);
       }
 
-      // Dual-Surface Crystal Adaptation: silky luminous nebula on dark, rich smoked-obsidian jewel crystal on bright/white screens!
-      vec3 darkRgb = col * density * 0.62;
-      float darkAlpha = clamp(density * 0.38, 0.0, 0.55);
+      // Zero-Smudge Surface Adaptation:
+      // - Dark screens: whisper-clean inner starlight mist strictly inside the sphere (zero outer fog!)
+      // - Light/White/Mid screens: 100% transparent backdrop (NO dark/grey obsidian shadow smudge behind the bot!)
+      float innerMask = smoothstep(0.90, 0.22, r);
+      vec3 darkRgb = col * density * innerMask * 0.34;
+      float darkAlpha = clamp(density * innerMask * 0.16, 0.0, 0.22);
 
-      vec3 richHue = pow(clamp(uHalo, 0.04, 1.0), vec3(1.55));
-      float bodyAura = smoothstep(1.06, 0.24, r);
-      vec3 obsidianCore = mix(vec3(0.05, 0.07, 0.13), richHue * 0.44, 0.48);
-      vec3 jewelRim = mix(richHue * 0.72, uCore * 0.85, coreGlow * 0.32);
-      vec3 lightTint = mix(obsidianCore, jewelRim, clamp(rim * 0.9 + coreGlow * 0.26, 0.0, 1.0));
-      float lightAlpha = clamp(mix(bodyAura * 0.74 + rim * 0.52 + density * 0.24, haloRing * 0.86, uHaloMode) * mask, 0.0, 0.86);
-      vec3 lightRgb = lightTint * lightAlpha;
+      // On light surfaces, keep only a hairline luminous ring during Media Halo mode; 0.0 backdrop smudge in normal orb mode!
+      float lightAlpha = clamp(mix(0.0, haloRing * 0.52 * mask, uHaloMode), 0.0, 0.52);
+      vec3 richHue = pow(clamp(uHalo, 0.04, 1.0), vec3(1.55)) * 0.65;
+      vec3 lightRgb = richHue * lightAlpha;
 
       vec3 outRgb = mix(darkRgb, lightRgb, uLightSurface);
       float outA = mix(darkAlpha, lightAlpha, uLightSurface);
+      if (outA < 0.004) discard;
       gl_FragColor = vec4(outRgb, outA);
     }
   `;
@@ -132,38 +133,55 @@
 
     uniform float uLightSurface;
     uniform vec3 uCoreColor;
+    uniform vec3 uBgColor;
 
     void main() {
       vec2 uv = gl_PointCoord * 2.0 - 1.0;
       float r2 = dot(uv, uv);
-      if (r2 > 1.0) discard;
+      if (r2 > 0.92) discard;
       float r = sqrt(r2);
 
-      // True Depth-of-Field Bokeh: rear stars gently defocus, front stars sparkle razor-sharp!
-      float coreSharp = mix(7.5, 28.0, vDepth);
+      // True Depth-of-Field Bokeh: razor-sharp front stars, clean soft rear stars (zero muddy outer haze!)
+      float coreSharp = mix(9.5, 30.0, vDepth);
       float core = exp(-r2 * coreSharp);
-      float halo = exp(-r2 * 4.4) * 0.62;
+      float halo = exp(-r2 * mix(5.8, 8.2, uLightSurface)) * mix(0.50, 0.34, uLightSurface);
 
-      // Subtle 4-point anamorphic diamond cross-flare for hero stars
+      // Crisp 4-point anamorphic diamond cross-flare for hero stars
       float flare = 0.0;
       if (vFlare > 0.04) {
-        float ax = exp(-abs(uv.y) * 18.0) * exp(-abs(uv.x) * 3.4);
-        float ay = exp(-abs(uv.x) * 18.0) * exp(-abs(uv.y) * 3.4);
-        flare = (ax + ay) * vFlare * 0.85 * smoothstep(1.0, 0.14, r);
+        float ax = exp(-abs(uv.y) * 20.0) * exp(-abs(uv.x) * 3.8);
+        float ay = exp(-abs(uv.x) * 20.0) * exp(-abs(uv.y) * 3.8);
+        flare = (ax + ay) * vFlare * 0.85 * smoothstep(0.92, 0.14, r);
       }
 
       float intensity = clamp(core * 1.15 + halo + flare, 0.0, 1.35) * vAlpha;
-      if (intensity < 0.008) discard;
+      if (intensity < 0.01) discard;
 
-      // Dark-surface mode: pure glowing starlight + white diamond pinpoint core (premultiplied low alpha = additive HDR bloom!)
-      vec3 darkCol = mix(vColor, uCoreColor, clamp(core * 0.88 + flare * 0.55, 0.0, 1.0));
+      // Perceptual contrast check against the REAL sampled background RGB behind this orb!
+      vec3 bg = clamp(uBgColor, 0.0, 1.0);
+      float bgLuma = dot(bg, vec3(0.299, 0.587, 0.114));
+
+      // Dark-surface mode: luminous starlight + diamond pinpoint center (lifted if too close to colored dark bg)
+      vec3 darkBase = mix(vColor, uCoreColor, clamp(core * 0.86 + flare * 0.55, 0.0, 1.0));
+      float darkDiff = length(darkBase - bg);
+      vec3 darkCol = mix(darkBase, mix(darkBase, vec3(0.96, 0.98, 1.0), 0.55), smoothstep(0.42, 0.12, darkDiff));
       vec3 darkPremul = darkCol * intensity;
-      float darkA = clamp(intensity * 0.42, 0.0, 0.92);
+      float darkA = clamp((core * 0.82 + halo * 0.28 + flare * 0.58) * vAlpha, 0.0, 0.92);
 
-      // Light/White-surface mode: rich jewel-toned halo preserving each bot's true hue + sparkling star core!
-      vec3 jewel = pow(clamp(vColor, 0.04, 1.0), vec3(1.65)) * 0.52 + vec3(0.03, 0.04, 0.08);
-      vec3 lightCol = mix(jewel, vec3(0.98, 0.99, 1.0), clamp(core * 0.76 + flare * 0.28, 0.0, 0.86));
-      float lightA = clamp((core * 1.56 + halo * 1.24 + flare * 1.12) * min(1.0, vAlpha * 1.48), 0.0, 0.99);
+      // Light/Mid/White-surface mode: crisp high-contrast Deep Jewel stars (NO blurry dark cloud!)
+      // Preserves each bot's signature hue while deepening saturation & shifting away from same-hue wallpapers!
+      float maxC = max(vColor.r, max(vColor.g, vColor.b));
+      float minC = min(vColor.r, min(vColor.g, vColor.b));
+      vec3 satHue = maxC > minC + 0.04 ? (vColor - vec3(minC)) / max(0.08, maxC - minC) : vec3(0.18, 0.42, 0.88);
+      vec3 deepJewel = mix(vec3(0.03, 0.06, 0.15), satHue * 0.56, 0.80);
+      // If wallpaper hue matches star hue (e.g. green bot on green mountain), deepen + push crisp dark-navy contrast!
+      float lightDiff = length(deepJewel - bg);
+      vec3 antiCamo = mix(deepJewel * 0.36, vec3(0.04, 0.08, 0.18), 0.55);
+      vec3 jewelCol = mix(deepJewel, antiCamo, smoothstep(0.62, 0.22, lightDiff));
+      vec3 sparkleTip = mix(jewelCol * 1.38 + vec3(0.10), vec3(1.0, 1.0, 1.0), clamp(bgLuma * 0.45, 0.20, 0.56));
+      vec3 lightCol = mix(jewelCol, sparkleTip, clamp(core * 0.62 + flare * 0.32, 0.0, 0.72));
+      float crispShape = clamp(core * 1.72 + halo * 0.88 + flare * 1.12, 0.0, 1.0);
+      float lightA = clamp(crispShape * min(1.0, vAlpha * 1.68) * smoothstep(0.90, 0.16, r), 0.0, 0.99);
       vec3 lightPremul = lightCol * lightA;
 
       gl_FragColor = vec4(
@@ -191,10 +209,13 @@
     varying float vAlpha;
     uniform vec3 uLineColor;
     uniform float uLightSurface;
+    uniform vec3 uBgColor;
     void main() {
-      vec3 deepLine = pow(clamp(uLineColor, 0.04, 1.0), vec3(1.5)) * 0.42;
+      vec3 deepLine = pow(clamp(uLineColor, 0.04, 1.0), vec3(1.45)) * 0.48;
+      float d = length(deepLine - uBgColor);
+      deepLine = mix(deepLine, vec3(0.07, 0.11, 0.22), smoothstep(0.42, 0.14, d) * 0.65);
       vec3 col = mix(uLineColor, deepLine, uLightSurface);
-      float a = clamp(vAlpha * mix(1.0, 1.9, uLightSurface), 0.0, 0.92);
+      float a = clamp(vAlpha * mix(1.0, 1.85, uLightSurface), 0.0, 0.84);
       gl_FragColor = vec4(col * a, a);
     }
   `;
@@ -301,6 +322,7 @@
         uRes: gl.getUniformLocation(this.starProg, 'uRes'),
         uLightSurface: gl.getUniformLocation(this.starProg, 'uLightSurface'),
         uCoreColor: gl.getUniformLocation(this.starProg, 'uCoreColor'),
+        uBgColor: gl.getUniformLocation(this.starProg, 'uBgColor'),
       };
 
       this.uLine = {
@@ -309,6 +331,7 @@
         uRes: gl.getUniformLocation(this.lineProg, 'uRes'),
         uLineColor: gl.getUniformLocation(this.lineProg, 'uLineColor'),
         uLightSurface: gl.getUniformLocation(this.lineProg, 'uLightSurface'),
+        uBgColor: gl.getUniformLocation(this.lineProg, 'uBgColor'),
       };
 
       this.ready = true;
@@ -334,6 +357,7 @@
       coreRgb,
       lineRgb,
       lightSurface,
+      bgRgb,
       audio,
       isHalo,
       dockMix,
@@ -353,6 +377,7 @@
       const haloN = parseRgbNorm(haloRgb);
       const coreN = parseRgbNorm(coreRgb, [1, 1, 1]);
       const lineN = parseRgbNorm(lineRgb, haloN);
+      const bgN = Array.isArray(bgRgb) && bgRgb.length >= 3 ? bgRgb : [0.06, 0.08, 0.14];
 
       // --- PASS 1: Volumetric Living Astra Plasma Core ---
       gl.useProgram(this.coreProg);
@@ -385,6 +410,7 @@
         gl.uniform2f(this.uLine.uRes, w, h);
         gl.uniform3f(this.uLine.uLineColor, lineN[0], lineN[1], lineN[2]);
         gl.uniform1f(this.uLine.uLightSurface, lightSurface);
+        gl.uniform3f(this.uLine.uBgColor, bgN[0], bgN[1], bgN[2]);
         gl.drawArrays(gl.LINES, 0, lineVertCount);
         gl.disableVertexAttribArray(this.uLine.aPos);
         gl.disableVertexAttribArray(this.uLine.aAlpha);
@@ -411,6 +437,7 @@
         gl.uniform2f(this.uStar.uRes, w, h);
         gl.uniform1f(this.uStar.uLightSurface, lightSurface);
         gl.uniform3f(this.uStar.uCoreColor, coreN[0], coreN[1], coreN[2]);
+        gl.uniform3f(this.uStar.uBgColor, bgN[0], bgN[1], bgN[2]);
         gl.drawArrays(gl.POINTS, 0, starCount);
         gl.disableVertexAttribArray(this.uStar.aPos);
         gl.disableVertexAttribArray(this.uStar.aSize);
