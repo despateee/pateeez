@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   antigravityToggle: (enabled) => ipcRenderer.invoke('antigravity:toggle', { enabled }),
   antigravitySyncPlugin: () => ipcRenderer.invoke('antigravity:sync-plugin'),
   antigravityTestSync: () => ipcRenderer.invoke('antigravity:test-sync'),
+  antigravityCleanupChats: (opts) => ipcRenderer.invoke('antigravity:cleanup-chats', opts),
   onHudAntigravityUpdated: (cb) => ipcRenderer.on('hud:antigravity-updated', (_e, data) => cb(data)),
 
   // Region Snipping Overlay APIs (Alt+S)

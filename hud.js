@@ -2390,6 +2390,10 @@
     const antiSub = document.getElementById('adv-anti-sub');
     const bAntiExpr = document.getElementById('btn-anti-expr-sync');
     const bAntiDone = document.getElementById('btn-anti-done-notify');
+    const selAntiHidden = document.getElementById('sel-anti-hidden-mode');
+    if (selAntiHidden) {
+      selAntiHidden.value = currentConfig.antigravityHiddenMode || 'ephemeral';
+    }
     if (bAntiExpr) {
       const exprOn = currentConfig.antigravityExprSync !== false;
       bAntiExpr.classList.toggle('on', exprOn);
@@ -2591,6 +2595,26 @@
       renderMcpUI();
       bAntiSync.textContent = r?.ok ? '✓ Đã đồng bộ!' : '⚠ Lỗi cài';
       setTimeout(() => { bAntiSync.textContent = orig; }, 1800);
+    });
+  }
+  const selAntiHidden = document.getElementById('sel-anti-hidden-mode');
+  if (selAntiHidden) {
+    selAntiHidden.addEventListener('change', async () => {
+      currentConfig.antigravityHiddenMode = selAntiHidden.value || 'ephemeral';
+      await window.pateeez.saveConfig({ antigravityHiddenMode: currentConfig.antigravityHiddenMode });
+    });
+  }
+  const bAntiCleanup = document.getElementById('btn-anti-cleanup-chats');
+  if (bAntiCleanup) {
+    bAntiCleanup.addEventListener('click', async () => {
+      if (!window.pateeez.antigravityCleanupChats) return;
+      const orig = bAntiCleanup.textContent;
+      bAntiCleanup.textContent = '⏳ Đang ẩn...';
+      const r = await window.pateeez.antigravityCleanupChats({ deleteEmpty: false });
+      bAntiCleanup.textContent = r?.ok
+        ? (r.count > 0 ? `✓ Đã ẩn ${r.count} chat` : '✓ Sidebar đã sạch')
+        : '⚠ Chưa có Live';
+      setTimeout(() => { bAntiCleanup.textContent = orig; }, 2200);
     });
   }
   const bAntiTest = document.getElementById('btn-anti-test-sync');

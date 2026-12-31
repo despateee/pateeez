@@ -579,6 +579,7 @@ function loadConfig() {
     antigravityLinkEnabled: null, // null = auto-enable only when Antigravity (~/.gemini/config) is detected
     antigravityExprSync: true,
     antigravityDoneNotify: true,
+    antigravityHiddenMode: 'ephemeral', // 'ephemeral' (auto-delete Q&A, archive tool runs) | 'archive' | 'visible'
     fissionAmbientBanter: true,
     customSearchDirs: [],
     ...saved,
@@ -2102,11 +2103,16 @@ async function executeCommand(rawText, opts = {}) {
           text: isEn ? '✦ Connecting directly to Antigravity...' : '✦ Đang gửi trực tiếp sang Antigravity...',
         });
       }
-      // 1. Prefer live Antigravity desktop ConversationService (zero extra login, live expression sync!)
+      // 1. Prefer live Antigravity desktop ConversationService (zero extra login, live expression sync & hidden chat!)
       let agyRes = null;
       if (antigravityLink && antigravityLink.enabled && antigravityLink.getPluginStatus().hasLiveLsSession) {
+        const antiBotNow = squad ? squad.getAntigravityBot(false) : null;
         const liveRes = await antigravityLink.askAntigravityLive({
           prompt: explicitCmd.prompt,
+          model: explicitCmd.agent ? 'gemini-4-carbon-medium' : (antiBotNow?.selectedModel || 'auto'),
+          hiddenMode: explicitCmd.agent ? 'visible' : (cfgNow.antigravityHiddenMode || 'ephemeral'),
+          botMeta: antiBotNow,
+          onPartial: opts.onPartial || null,
           onProgress: (ev) => {
             if (ev.kind === 'tool' && hudWin && !hudWin.isDestroyed()) {
               hudWin.webContents.send('hud:status', { text: `✦ Antigravity: ${ev.tool}...` });
@@ -5075,6 +5081,7 @@ ipcMain.handle('hud:session-new', async () => {
   lastGeminiSeedKey = '';
   saveSessionsData(data);
   if (geminiBrowser) await geminiBrowser.newChat({ onlyIfRunning: true }).catch(() => {});
+  if (antigravityLink) antigravityLink.resetHiddenHistory();
   sendOrbState('spark', { durationMs: 1400, burst: true });
   return data;
 });
@@ -5143,47 +5150,49 @@ async function askCompanionBotBrain(bot, promptBody, { attachments = [], withScr
     const antiTargetPrompt = debateContext
       ? `[Bối cảnh thảo luận: ${debateContext.prevBotName} vừa nói: "${String(debateContext.prevReply || '').slice(0, 320)}"]\n${promptBody}`
       : promptBody;
-    // 1. Auto-run matching local MCP tools (AutoCAD, SketchUp, Rhino, Desktop Pilot, CUA) if relevant
-    if (mcpHub && cfg.mcpEnabled !== false) {
-      const explicitCmd = superAgent.parseExplicitCommand(promptBody);
-      const shouldTryMcp = explicitCmd?.kind === 'mcp' || (cfg.mcpAutoRoute !== false && !validAttach.length);
-      if (shouldTryMcp) {
-        const superRes = await superAgent.runSuperAgentLoop({
-          userText: explicitCmd?.kind === 'mcp' ? explicitCmd.prompt : promptBody,
-          mcpHub,
-          activeWindowTitle: cachedForegroundApp || '',
-          forcedServer: explicitCmd?.kind === 'mcp' ? explicitCmd.serverHint : '',
-          lang: isEn ? 'en' : 'vi',
-          maxSteps: 4,
-          onStep: (st) => {
-            if (st.shape) sendBotState(bot.id, st.shape, { durationMs: 4200, burst: st.phase === 'call' });
-            if (st.statusText) sendHudStatus(st.statusText);
-          },
-          askBrainFn: (stepPrompt) =>
-            askGeminiBrain(stepPrompt, {
-              withScreen: false,
-              bubbleReply: false,
-              attachments: [],
-              voiceInput: false,
-              onPartial: null,
-            }),
-        });
-        if (superRes?.handled) {
-          if (Array.isArray(superRes.images) && superRes.images.length) {
-            openOrbMedia(superRes.images.map((fp) => ({ filePath: fp })));
-          }
-          sendBotState(bot.id, superRes.state || 'spark', { durationMs: 4200, burst: true });
-          return { ok: superRes.ok, state: superRes.state || 'spark', reply: superRes.reply, images: superRes.images || [] };
+    const liveAntiReady = Boolean(antigravityLink && antigravityLink.enabled && antigravityLink.getPluginStatus().hasLiveLsSession);
+    const explicitCmd = superAgent.parseExplicitCommand(promptBody);
+    // 1. Only detour through local Gemini-Web MCP loop when user explicitly typed /mcp|/cad|/su... OR when live Antigravity is offline!
+    // (When live Antigravity is online, Antigravity itself already has all MCP servers natively mounted — zero double-hop lag!)
+    if (mcpHub && cfg.mcpEnabled !== false && (explicitCmd?.kind === 'mcp' || (!liveAntiReady && cfg.mcpAutoRoute !== false && !validAttach.length))) {
+      const superRes = await superAgent.runSuperAgentLoop({
+        userText: explicitCmd?.kind === 'mcp' ? explicitCmd.prompt : promptBody,
+        mcpHub,
+        activeWindowTitle: cachedForegroundApp || '',
+        forcedServer: explicitCmd?.kind === 'mcp' ? explicitCmd.serverHint : '',
+        lang: isEn ? 'en' : 'vi',
+        maxSteps: 4,
+        onStep: (st) => {
+          if (st.shape) sendBotState(bot.id, st.shape, { durationMs: 4200, burst: st.phase === 'call' });
+          if (st.statusText) sendHudStatus(st.statusText);
+        },
+        askBrainFn: (stepPrompt) =>
+          askGeminiBrain(stepPrompt, {
+            withScreen: false,
+            bubbleReply: false,
+            attachments: [],
+            voiceInput: false,
+            onPartial: null,
+          }),
+      });
+      if (superRes?.handled) {
+        if (Array.isArray(superRes.images) && superRes.images.length) {
+          openOrbMedia(superRes.images.map((fp) => ({ filePath: fp })));
         }
+        sendBotState(bot.id, superRes.state || 'spark', { durationMs: 4200, burst: true });
+        return { ok: superRes.ok, state: superRes.state || 'spark', reply: superRes.reply, images: superRes.images || [] };
       }
     }
-    // 2. Dispatch directly to live Antigravity desktop session (zero extra login!), then fallback to `agy` CLI
+    // 2. Dispatch directly to live Antigravity desktop session with fast transcript completion + Stealth Hidden Chat!
     sendBotState(bot.id, 'calculating', { durationMs: 0, burst: true });
     let agyRes = null;
-    if (antigravityLink && antigravityLink.enabled && antigravityLink.getPluginStatus().hasLiveLsSession) {
+    if (liveAntiReady) {
       const liveRes = await antigravityLink.askAntigravityLive({
         prompt: antiTargetPrompt,
-        model: bot.selectedModel || 'flash',
+        model: bot.selectedModel || 'auto',
+        hiddenMode: cfg.antigravityHiddenMode || 'ephemeral',
+        botMeta: bot,
+        onPartial,
         onProgress: (ev) => {
           if (ev.kind === 'tool') sendHudStatus(`✦ ${bot.name}: ${ev.tool}...`);
           else if (ev.kind === 'status') sendHudStatus(ev.text);
@@ -6496,6 +6505,11 @@ ipcMain.handle('antigravity:test-sync', async () => {
   return { ok: true };
 });
 
+ipcMain.handle('antigravity:cleanup-chats', async (_e, opts = {}) => {
+  if (!antigravityLink) return { ok: false, count: 0 };
+  return await antigravityLink.cleanupOldPateeezChats({ deleteEmpty: Boolean(opts?.deleteEmpty) });
+});
+
 ipcMain.handle('squad:login-web', async (_e, provider) => {
   const prov = String(provider || 'gemini_web');
   isPinnedForLogin = true;
@@ -6683,11 +6697,16 @@ ipcMain.handle('hud:list-models', async (_e, arg) => {
   // Non-primary companion OR promoted primary using Claude/ChatGPT/Antigravity -> read real models from THAT bot's brain!
   if (activeBot && (!activeBot.isPrimary || ['claude_web', 'chatgpt_web', 'antigravity'].includes(activeBot.brain))) {
     if (activeBot.brain === 'antigravity') {
-      const cur = activeBot.selectedModel || 'flash';
+      const rawCur = activeBot.selectedModel || 'auto';
+      const cur = rawCur === 'flash' ? 'auto' : rawCur === 'flash_lite' ? 'gemini-3.5-flash-lite' : rawCur === 'pro' ? 'gemini-4-carbon-medium' : rawCur;
       const presets = [
-        { name: 'flash', label: 'Antigravity Flash', desc: isEn ? 'Fast live Antigravity + MCP tools' : 'Nhanh · Antigravity live + MCP' },
-        { name: 'pro', label: 'Antigravity Pro', desc: isEn ? 'Deep reasoning & multi-agent' : 'Suy luận sâu & đa Agent' },
-        { name: 'flash_lite', label: 'Antigravity Lite', desc: isEn ? 'Ultra-light instant reply' : 'Siêu nhẹ · phản hồi tức thì' },
+        { name: 'auto', label: isEn ? '⚡ Auto Fast' : '⚡ Auto Nhanh', desc: isEn ? 'Flash Lite (~1.4s) for chat · Hydrogen Med for heavy/MCP tasks' : 'Flash Lite (~1.4s) cho chat · Tự nâng Hydrogen khi chạy MCP/code' },
+        { name: 'gemini-3.5-flash-lite', label: '⚡ Flash Lite (~1.4s)', desc: isEn ? 'Ultra-fast instant replies' : 'Siêu tốc · hỏi đáp tức thì (~1.4s)' },
+        { name: 'gemini-4-hydrogen-low', label: '🚀 Hydrogen Low (~2.3s)', desc: isEn ? 'Fast & smart · minimal thinking delay' : 'Nhanh & thông minh · ít độ trễ (~2.3s)' },
+        { name: 'gemini-4-carbon-low', label: '🧠 Carbon Low (~3.8s)', desc: isEn ? 'Fast coding & architecture' : 'Code & kiến trúc nhanh (~3.8s)' },
+        { name: 'gemini-4-carbon-medium', label: '🧠 Carbon Medium', desc: isEn ? 'Deep coding, CAD & multi-step MCP' : 'Chuyên sâu code, CAD & đa bước MCP' },
+        { name: 'claude-sonnet-5-5-medium', label: '✦ Claude Sonnet 5.5', desc: isEn ? 'Sharp analysis & coding via Antigravity' : 'Phân tích & code sắc bén qua Antigravity' },
+        { name: 'gemini-4-neon-medium', label: '🌟 Neon Medium', desc: isEn ? 'Maximum reasoning power' : 'Suy luận tối đa' },
       ];
       return { ok: true, mode: 'antigravity', currentModel: cur, hasEffort: false, models: presets.map((m) => ({ ...m, selected: m.name === cur })) };
     }
@@ -6895,10 +6914,19 @@ ipcMain.handle('hud:get-status', async (_e, botIdArg) => {
     if (activeBot.brain === 'antigravity') {
       const antiSt = antigravityLink ? antigravityLink.getPluginStatus() : {};
       const mcpSnap = mcpHub ? mcpHub.getSnapshot() : { enabledCount: 0 };
+      const sm = String(activeBot.selectedModel || 'auto').toLowerCase();
+      const shortMod =
+        sm === 'auto' ? 'Auto'
+        : sm.includes('lite') ? 'Lite'
+        : sm.includes('hydrogen') || sm === 'flash' ? 'Hydro'
+        : sm.includes('carbon') || sm === 'pro' ? 'Carbon'
+        : sm.includes('claude') ? 'Sonnet'
+        : sm.includes('neon') ? 'Neon'
+        : 'Live';
       const lbl = antiSt.liveConnected
-        ? 'Anti · Live'
+        ? `⚡ ${shortMod}`
         : antiSt.pluginInstalled
-        ? 'Anti · MCP'
+        ? `Anti · ${shortMod}`
         : (activeBot.selectedModel || 'Antigravity');
       return {
         ready: Boolean(antiSt.linkEnabled && (antiSt.liveConnected || antiSt.pluginInstalled || mcpSnap.enabledCount > 0)),

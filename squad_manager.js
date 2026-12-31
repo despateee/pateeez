@@ -225,7 +225,7 @@ function defaultCompanions(primaryProfile = {}, mainConfig = {}) {
       avatarForm: 'jarvis',
       scale: 0.88,
       brain: 'antigravity',
-      selectedModel: 'flash',
+      selectedModel: 'auto',
       apiProvider: 'gemini',
       apiModel: '',
       apiKey: '',

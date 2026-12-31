@@ -154,6 +154,38 @@ class AntigravityNeuralLink {
 
     // Cached live Antigravity Language Server credentials (captured purely via our own hook!)
     this.lsSession = readJsonSafe(this.lsSessionPath, null) || { address: '', csrfToken: '', projectId: '', updatedAt: 0 };
+
+    // Stealth / Hidden Chat tracking + event-driven completion waiters (<50ms Stop wakeup)
+    this.ownHiddenConvIds = new Set();
+    this.pendingConvWaiters = new Map(); // convId -> { onTool, resolveStop }
+    this.hiddenChatHistory = []; // Rolling last 6 turns so hidden ephemeral chats keep seamless memory
+  }
+
+  resetHiddenHistory() {
+    this.hiddenChatHistory = [];
+  }
+
+  static isHeavyOrToolPrompt(text = '') {
+    const s = String(text || '').trim();
+    if (!s) return false;
+    if (s.length > 260) return true;
+    return (
+      /^\/(work[a-z0-9_-]*|mcp|cad|su|sketchup|rhino|pilot|cua|anti|agy)\b/i.test(s) ||
+      /(autocad|\bcad\b|\.dwg|\.dxf|sketchup|\.skp|rhino|\.3dm|render|boq|qcvn|tcvn|bản vẽ|mặt bằng|mặt cắt|mặt đứng|mô hình 3d|tạo file|sửa file|đọc file|xem file|chạy lệnh|terminal|powershell|code|script|refactor|debug|sửa lỗi|lập kế hoạch|phân tích sâu|tìm trên web|search web|tra cứu|mở app|mở phần mềm|chụp màn hình|cửa sổ đang mở|mcp|plugin|github|commit|push|build|test|c:\\|d:\\|g:\\|z:\\)/i.test(s)
+    );
+  }
+
+  static resolveModelId(requestedModel = 'auto', prompt = '') {
+    const raw = String(requestedModel || 'auto').trim();
+    const low = raw.toLowerCase();
+    const heavy = AntigravityNeuralLink.isHeavyOrToolPrompt(prompt);
+    if (!raw || low === 'auto') {
+      return heavy ? 'gemini-4-hydrogen-medium' : 'gemini-3.5-flash-lite';
+    }
+    if (low === 'flash_lite' || low === 'lite') return 'gemini-3.5-flash-lite';
+    if (low === 'flash') return heavy ? 'gemini-4-hydrogen-medium' : 'gemini-3.5-flash-lite';
+    if (low === 'pro') return 'gemini-4-carbon-medium';
+    return raw;
   }
 
   hasAntigravityInstalled() {
@@ -452,8 +484,12 @@ class AntigravityNeuralLink {
 
     const cfg = this.getConfig() || {};
     const syncOn = cfg.antigravityExprSync !== false;
+    const hookConvId = String(payload.conversationId || '').trim();
+    const isOwnHidden = Boolean(hookConvId && this.ownHiddenConvIds.has(hookConvId));
+    const convWaiter = hookConvId ? this.pendingConvWaiters.get(hookConvId) : null;
 
     if (evName === 'SessionStart') {
+      if (isOwnHidden) return { synced: true, phase: this.liveState.phase, hidden: true };
       this.liveState.phase = 'idle';
       if (syncOn) {
         this._applySyncedExpression('wink', {
@@ -489,6 +525,9 @@ class AntigravityNeuralLink {
       const toolName = String(tc.name || '');
       const cls = classifyAntigravityTool(toolName, tc.args || {});
       this.liveState.lastTool = toolName;
+      if (convWaiter && typeof convWaiter.onTool === 'function' && cls.kind !== 'self') {
+        try { convWaiter.onTool(toolName, cls); } catch (_) {}
+      }
       if (cls.kind === 'self') {
         return { synced: false, reason: 'self_mcp_call' };
       }
@@ -517,6 +556,9 @@ class AntigravityNeuralLink {
         }
       }
     } else if (evName === 'Stop') {
+      if (convWaiter && typeof convWaiter.resolveStop === 'function') {
+        try { convWaiter.resolveStop(payload); } catch (_) {}
+      }
       clearTimeout(this.overthinkTimer);
       this.overthinkTimer = null;
       const reason = String(payload.terminationReason || 'NO_TOOL_CALL');
@@ -534,6 +576,12 @@ class AntigravityNeuralLink {
         this.onHookFissionRecall({ immediate: true });
       } else {
         this.onHookFissionRecall({ immediate: false, delayMs: 3600 });
+      }
+
+      if (isOwnHidden) {
+        // PATEEEZ is already displaying this hidden chat's bubble — skip duplicate background toast!
+        this.liveState.phase = reason === 'ERROR' ? 'error' : 'done';
+        return { synced: true, phase: this.liveState.phase, hidden: true };
       }
 
       if (reason === 'ERROR' || reason === 'MAX_INVOCATIONS' || reason === 'MAX_TOKEN_BUDGET_EXCEEDED') {
@@ -684,7 +732,47 @@ class AntigravityNeuralLink {
     });
   }
 
+  _readTranscriptProgress(conversationId) {
+    if (!conversationId) return { done: false, partial: '', reply: '', toolCount: 0, lastTool: '' };
+    const brainDir = path.join(os.homedir(), '.gemini', 'antigravity', 'brain', String(conversationId), '.system_generated', 'logs');
+    const fp = path.join(brainDir, 'transcript.jsonl');
+    if (!fs.existsSync(fp)) return { done: false, partial: '', reply: '', toolCount: 0, lastTool: '' };
+    try {
+      const lines = fs.readFileSync(fp, 'utf8').split(/\r?\n/).filter(Boolean);
+      if (!lines.length) return { done: false, partial: '', reply: '', toolCount: 0, lastTool: '' };
+      let lastPlanner = null;
+      let lastStepIdx = -1;
+      let toolCount = 0;
+      let lastTool = '';
+      for (const ln of lines) {
+        let row;
+        try { row = JSON.parse(ln); } catch (_) { continue; }
+        if (typeof row?.step_index === 'number') lastStepIdx = row.step_index;
+        if (row?.type === 'PLANNER_RESPONSE') {
+          lastPlanner = row;
+          if (Array.isArray(row.tool_calls) && row.tool_calls.length) {
+            toolCount += row.tool_calls.length;
+            const lastTc = row.tool_calls[row.tool_calls.length - 1];
+            if (lastTc?.name) lastTool = String(lastTc.name);
+          }
+        }
+      }
+      if (!lastPlanner) return { done: false, partial: '', reply: '', toolCount, lastTool };
+      const hasTools = Array.isArray(lastPlanner.tool_calls) && lastPlanner.tool_calls.length > 0;
+      const isDone = String(lastPlanner.status || '').toUpperCase() === 'DONE';
+      const text = typeof lastPlanner.content === 'string' ? lastPlanner.content.trim() : '';
+      if (isDone && !hasTools && text && lastPlanner.step_index === lastStepIdx) {
+        return { done: true, partial: text, reply: text, toolCount, lastTool, model: lastPlanner.model || '' };
+      }
+      return { done: false, partial: !hasTools ? text : '', reply: '', toolCount, lastTool };
+    } catch (_) {
+      return { done: false, partial: '', reply: '', toolCount: 0, lastTool: '' };
+    }
+  }
+
   _extractLatestAssistantReply(conversationId) {
+    const prog = this._readTranscriptProgress(conversationId);
+    if (prog.reply) return prog.reply;
     if (!conversationId) return '';
     const brainDir = path.join(os.homedir(), '.gemini', 'antigravity', 'brain', String(conversationId), '.system_generated', 'logs');
     const candidates = [path.join(brainDir, 'transcript.jsonl'), path.join(brainDir, 'transcript_full.jsonl')];
@@ -695,20 +783,11 @@ class AntigravityNeuralLink {
         for (let i = lines.length - 1; i >= 0; i--) {
           let row;
           try { row = JSON.parse(lines[i]); } catch (_) { continue; }
+          if (row?.type === 'USER_INPUT') continue;
           const role = String(row?.role || row?.author || row?.type || '').toLowerCase();
           if (role.includes('user')) continue;
-          const textCandidates = [
-            row?.text,
-            row?.response,
-            row?.output,
-            row?.message,
-            row?.content,
-            Array.isArray(row?.parts) ? row.parts.map((p) => p?.text || '').join('\n') : '',
-          ];
-          for (const t of textCandidates) {
-            if (typeof t === 'string' && t.trim().length > 0) {
-              return t.trim();
-            }
+          if (row?.type === 'PLANNER_RESPONSE' && typeof row.content === 'string' && row.content.trim()) {
+            return row.content.trim();
           }
         }
       } catch (_) {}
@@ -716,53 +795,231 @@ class AntigravityNeuralLink {
     return '';
   }
 
+  async _applyHiddenPolicy(convId, hiddenMode = 'ephemeral', hadTools = false) {
+    if (!convId || hiddenMode === 'visible') return { hidden: false, mode: 'visible' };
+    try {
+      // Preserve artifacts/logs safely by archiving whenever tools were invoked; delete pure Q&A turns in ephemeral mode
+      if (hiddenMode === 'ephemeral' && !hadTools) {
+        const del = await this._callConversationApi('DeleteConversation', { conversationId: convId }, 3000);
+        if (del.ok) return { hidden: true, mode: 'deleted' };
+      }
+      const arch = await this._callConversationApi(
+        'UpdateConversation',
+        { conversationId: convId, annotations: { archived: true, tags: ['pateeez', 'pateeez-hidden'] } },
+        3000
+      );
+      return { hidden: Boolean(arch.ok), mode: arch.ok ? 'archived' : 'visible' };
+    } catch (_) {
+      return { hidden: false, mode: 'error' };
+    } finally {
+      setTimeout(() => this.ownHiddenConvIds.delete(convId), 15000);
+    }
+  }
+
   /**
-   * Dispatches a prompt straight into the live running Antigravity app (no `agy login` required!).
+   * Archives or cleans old visible PATEEEZ conversations from Antigravity sidebar (never touches user's other chats!).
    */
-  async askAntigravityLive({ prompt, model = 'flash', title = '', onProgress = null, timeoutMs = 150000 } = {}) {
+  async cleanupOldPateeezChats({ deleteEmpty = false } = {}) {
+    if (!this.lsSession?.address || !this.lsSession?.csrfToken) {
+      return { ok: false, count: 0, error: 'Chưa kết nối phiên Antigravity live.' };
+    }
+    const listed = await this._callConversationApi('ListConversations', { pageSize: 50, includeArchived: false }, 4000);
+    if (!listed.ok) return { ok: false, count: 0, error: listed.error || 'Không đọc được danh sách chat.' };
+    const convs = Array.isArray(listed.data?.conversations) ? listed.data.conversations : [];
+    const targets = convs.filter((c) => {
+      const tags = [...(c?.metadata?.tags || []), ...(c?.annotations?.tags || [])].map((t) => String(t).toLowerCase());
+      const title = String(c?.annotations?.title || '');
+      return tags.includes('pateeez') || tags.includes('pateeez-hidden') || /^PATEEEZ:/i.test(title);
+    });
+    let cleaned = 0;
+    for (const c of targets) {
+      if (c?.state?.runState === 'RUN_STATE_RUNNING') continue;
+      const r = deleteEmpty
+        ? await this._callConversationApi('DeleteConversation', { conversationId: c.id }, 2500)
+        : await this._callConversationApi('UpdateConversation', { conversationId: c.id, annotations: { archived: true, tags: ['pateeez', 'pateeez-hidden'] } }, 2500);
+      if (r.ok) cleaned += 1;
+    }
+    return { ok: true, count: cleaned, found: targets.length };
+  }
+
+  /**
+   * Dispatches a prompt straight into live Antigravity with ultra-fast <80ms transcript/hook completion
+   * and automatic Stealth Hidden Chat cleanup (ephemeral delete or instant archive).
+   */
+  async askAntigravityLive({
+    prompt,
+    model = 'auto',
+    title = '',
+    hiddenMode = 'ephemeral',
+    botMeta = null,
+    onProgress = null,
+    onPartial = null,
+    timeoutMs = 150000,
+  } = {}) {
     if (!this.lsSession?.address || !this.lsSession?.csrfToken) {
       return { ok: false, fallbackCli: true, error: 'Chưa có phiên Antigravity live (sẽ thử agy CLI).' };
     }
     const cleanPrompt = String(prompt || '').trim();
     if (!cleanPrompt) return { ok: false, error: 'Prompt trống.' };
 
+    const isHeavy = AntigravityNeuralLink.isHeavyOrToolPrompt(cleanPrompt);
+    const resolvedModel = AntigravityNeuralLink.resolveModelId(model, cleanPrompt);
+
+    // Build compact prompt with optional rolling hidden-chat memory + fast-reply directive for casual chat
+    const blocks = [];
+    if (!isHeavy) {
+      const selfRef = botMeta?.selfRef || 'tui';
+      const addr = botMeta?.addressUser || 'bro';
+      blocks.push(
+        `[PATEEEZ Fast Chat — trả lời ngắn gọn, tự nhiên, xưng "${selfRef}" gọi "${addr}". KHÔNG gọi tool/chạy lệnh nếu câu hỏi có thể trả lời trực tiếp ngay.]`
+      );
+    }
+    if (this.hiddenChatHistory.length) {
+      const recent = this.hiddenChatHistory.slice(-4).map((t) => `User: ${t.u}\nBot: ${t.a}`).join('\n');
+      blocks.push(`[Mạch chat ẩn gần nhất]\n${recent}\n[/Mạch chat ẩn]`);
+    }
+    blocks.push(cleanPrompt);
+    const finalPrompt = blocks.join('\n\n');
+
     const createPayload = {
-      title: title || `PATEEEZ: ${cleanPrompt.slice(0, 48)}`,
-      model: model || 'flash',
-      tags: ['pateeez'],
-      prompt: [{ text: cleanPrompt }],
+      title: title || `PATEEEZ: ${cleanPrompt.slice(0, 44)}`,
+      model: resolvedModel,
+      tags: ['pateeez', hiddenMode !== 'visible' ? 'pateeez-hidden' : 'pateeez-visible'],
+      prompt: [{ text: finalPrompt }],
     };
     if (this.lsSession.projectId) createPayload.projectId = this.lsSession.projectId;
 
-    const created = await this._callConversationApi('CreateConversation', createPayload, 5000);
+    const t0 = Date.now();
+    let created = await this._callConversationApi('CreateConversation', createPayload, 5000);
+    // Graceful fallback to 'flash' alias if a specific model ID isn't enabled on this user's Antigravity plan
+    if (!created.ok && resolvedModel !== 'flash') {
+      createPayload.model = 'flash';
+      created = await this._callConversationApi('CreateConversation', createPayload, 5000);
+    }
     if (!created.ok || !created.data?.conversation?.id) {
       return { ok: false, fallbackCli: true, error: created.error || 'Không tạo được phiên Antigravity.' };
     }
 
     const convId = created.data.conversation.id;
-    const deadline = Date.now() + timeoutMs;
-    if (onProgress) onProgress({ kind: 'status', text: '⚡ Antigravity đang xử lý trực tiếp...' });
+    this.ownHiddenConvIds.add(convId);
 
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 1400));
-      const st = await this._callConversationApi('GetConversation', { conversationId: convId }, 3500);
-      if (!st.ok) continue;
-      const conv = st.data?.conversation || st.data || {};
-      const runState = String(conv?.state?.runState || '');
-      if (runState === 'RUN_STATE_IDLE') {
-        const reply = this._extractLatestAssistantReply(convId) || String(conv?.state?.summary || '').trim();
-        return {
-          ok: true,
-          conversationId: convId,
-          reply: reply || `Antigravity đã xử lý xong (phiên \`${convId.slice(0, 8)}\`).`,
-        };
+    let stopEvent = null;
+    let hookToolCount = 0;
+    let resolveStopWake = null;
+    const stopPromise = new Promise((res) => { resolveStopWake = res; });
+
+    this.pendingConvWaiters.set(convId, {
+      onTool: (toolName) => {
+        hookToolCount += 1;
+        if (onProgress) onProgress({ kind: 'tool', tool: toolName });
+      },
+      resolveStop: (ev) => {
+        stopEvent = ev || {};
+        if (resolveStopWake) resolveStopWake(stopEvent);
+      },
+    });
+
+    const deadline = Date.now() + timeoutMs;
+    if (onProgress) {
+      onProgress({ kind: 'status', text: isHeavy ? '✦ Antigravity đang xử lý...' : '⚡ Antigravity đang trả lời nhanh...' });
+    }
+
+    let lastPartialSent = '';
+    let lastHttpCheck = 0;
+    let finalReply = '';
+    let hadTools = false;
+    let cancelled = false;
+
+    try {
+      while (Date.now() < deadline) {
+        // 1. Ultra-fast <3ms local transcript read (resolves ~1.4s-2.3s without waiting 14s for RUN_STATE_IDLE!)
+        const prog = this._readTranscriptProgress(convId);
+        if (prog.toolCount > 0) hadTools = true;
+        if (prog.lastTool && onProgress && hookToolCount === 0) {
+          onProgress({ kind: 'tool', tool: prog.lastTool });
+        }
+        if (prog.partial && prog.partial !== lastPartialSent && onPartial) {
+          lastPartialSent = prog.partial;
+          try { onPartial(prog.partial); } catch (_) {}
+        }
+        if (prog.done && prog.reply) {
+          finalReply = prog.reply;
+          break;
+        }
+
+        // 2. Instant Stop hook wakeup (fires <20ms after Antigravity finishes or errors)
+        if (stopEvent) {
+          // Small 60ms flush grace for transcript.jsonl write
+          await new Promise((r) => setTimeout(r, 60));
+          const afterStop = this._extractLatestAssistantReply(convId);
+          if (afterStop) {
+            finalReply = afterStop;
+            break;
+          }
+          if (stopEvent.terminationReason === 'USER_CANCELED') {
+            cancelled = true;
+            break;
+          }
+          if (stopEvent.terminationReason === 'ERROR') {
+            finalReply = stopEvent.error ? `Antigravity báo lỗi: ${String(stopEvent.error).slice(0, 180)}` : '';
+            break;
+          }
+        }
+
+        // 3. Low-frequency HTTP fallback check (every 1200ms) for idle/cancel edge cases
+        const now = Date.now();
+        if (now - lastHttpCheck >= 1200) {
+          lastHttpCheck = now;
+          const st = await this._callConversationApi('GetConversation', { conversationId: convId }, 2500);
+          const rs = String(st.data?.conversation?.state?.runState || '');
+          if (rs === 'RUN_STATE_IDLE') {
+            finalReply = this._extractLatestAssistantReply(convId) || String(st.data?.conversation?.state?.summary || '').trim();
+            break;
+          }
+          if (rs === 'RUN_STATE_CANCELLING') {
+            cancelled = true;
+            break;
+          }
+        }
+
+        // Wait 90ms OR wake up immediately if Stop hook fires!
+        await Promise.race([
+          stopPromise,
+          new Promise((r) => setTimeout(r, 90)),
+        ]);
       }
-      if (runState === 'RUN_STATE_CANCELLING') {
-        return { ok: false, conversationId: convId, reply: 'Tác vụ Antigravity đã bị hủy.' };
-      }
-      if (onProgress && this.liveState.lastTool) {
-        onProgress({ kind: 'tool', tool: this.liveState.lastTool });
-      }
+    } finally {
+      this.pendingConvWaiters.delete(convId);
+    }
+
+    if (cancelled) {
+      this._applyHiddenPolicy(convId, hiddenMode, false).catch(() => {});
+      return { ok: false, conversationId: convId, reply: 'Tác vụ Antigravity đã bị hủy.' };
+    }
+
+    const totalTools = Math.max(hookToolCount, hadTools ? 1 : 0);
+    if (finalReply) {
+      // Save compact rolling memory for seamless hidden multi-turn chat
+      this.hiddenChatHistory.push({
+        u: cleanPrompt.slice(0, 220),
+        a: finalReply.slice(0, 320),
+      });
+      if (this.hiddenChatHistory.length > 6) this.hiddenChatHistory.shift();
+
+      // Hide/delete in background right away so user receives reply immediately (~0ms extra wait!)
+      const hideDelay = totalTools > 0 ? 500 : 0;
+      setTimeout(() => {
+        this._applyHiddenPolicy(convId, hiddenMode, totalTools > 0).catch(() => {});
+      }, hideDelay);
+
+      return {
+        ok: true,
+        conversationId: convId,
+        elapsedMs: Date.now() - t0,
+        usedModel: createPayload.model,
+        hiddenMode,
+        reply: finalReply,
+      };
     }
 
     return {
