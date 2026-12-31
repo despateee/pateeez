@@ -14,6 +14,9 @@
 #   MOUSE_BTN                       -> "OK <bitmask: 0=none, 1=L, 2=R, 3=both>"
 #   LUMA <x> <y> <w> <h>            -> "OK <0..255 avg screen luminance at rect>"
 #   BACKDROP <x> <y> <w> <h> [maxW] -> "OK <luma> data:image/jpeg;base64,<downscaled frosted backdrop>"
+#   SNAP_FILE <x> <y> <w> <h> <bmp> -> "OK <w> <h>" (instant GDI capture cached in RAM + lossless BMP preview)
+#   CROP_SNAP <sx> <sy> <sw> <sh> <png> -> "OK <thumbDataUrl>" (crop RAM bitmap -> PNG + tiny thumb, frees RAM)
+#   CLEAR_SNAP                      -> "OK" (frees RAM bitmap)
 #   OCR_FILE <imgPath>              -> "OK <single-line local Windows.Media.Ocr text>"
 #   PROC_MATCH <csv_names>          -> "OK <matched_csv>" (fast <2ms running game/launcher scanner, Vanguard-safe)
 #   QUIT
@@ -105,6 +108,73 @@ public class PtzWinBridge {
 
   public static void EnablePerMonitorDpi() {
     try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch {}
+  }
+
+  static Bitmap _snipBmp = null;
+
+  public static void ClearSnipCache() {
+    if (_snipBmp != null) {
+      try { _snipBmp.Dispose(); } catch {}
+      _snipBmp = null;
+    }
+  }
+
+  // Zero-compression GDI screen snap (~20-40ms): caches lossless Bitmap in RAM & writes fast BMP for GPU display
+  public static string SnapScreenToFile(int x, int y, int w, int h, string outBmpPath) {
+    ClearSnipCache();
+    int sw = Math.Max(16, w);
+    int sh = Math.Max(16, h);
+    var bmp = new Bitmap(sw, sh, PixelFormat.Format24bppRgb);
+    using (var g = Graphics.FromImage(bmp)) {
+      g.CopyFromScreen(x, y, 0, 0, new Size(sw, sh), CopyPixelOperation.SourceCopy);
+    }
+    bmp.Save(outBmpPath, ImageFormat.Bmp);
+    _snipBmp = bmp;
+    return sw.ToString() + " " + sh.ToString();
+  }
+
+  // Instant RAM crop (~5-15ms): saves lossless PNG + returns tiny <=220px JPEG thumb for HUD, then frees RAM cache
+  public static string CropSnipToFile(int sx, int sy, int sw, int sh, string outPngPath) {
+    if (_snipBmp == null) throw new Exception("No cached snap bitmap.");
+    try {
+      int cx = Math.Max(0, Math.Min(_snipBmp.Width - 1, sx));
+      int cy = Math.Max(0, Math.Min(_snipBmp.Height - 1, sy));
+      int cw = Math.Max(1, Math.Min(_snipBmp.Width - cx, sw));
+      int ch = Math.Max(1, Math.Min(_snipBmp.Height - cy, sh));
+      using (var crop = new Bitmap(cw, ch, PixelFormat.Format24bppRgb)) {
+        using (var g = Graphics.FromImage(crop)) {
+          g.DrawImage(_snipBmp, new Rectangle(0, 0, cw, ch), new Rectangle(cx, cy, cw, ch), GraphicsUnit.Pixel);
+        }
+        crop.Save(outPngPath, ImageFormat.Png);
+        int maxThumb = 220;
+        double ratio = Math.Min(1.0, (double)maxThumb / Math.Max(cw, ch));
+        int tw = Math.Max(16, (int)Math.Round(cw * ratio));
+        int th = Math.Max(16, (int)Math.Round(ch * ratio));
+        using (var thumb = new Bitmap(tw, th, PixelFormat.Format24bppRgb)) {
+          using (var gt = Graphics.FromImage(thumb)) {
+            gt.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            gt.DrawImage(crop, 0, 0, tw, th);
+          }
+          ImageCodecInfo jpgEnc = null;
+          foreach (var enc in ImageCodecInfo.GetImageEncoders()) {
+            if (enc.MimeType == "image/jpeg") { jpgEnc = enc; break; }
+          }
+          using (var ms = new MemoryStream()) {
+            if (jpgEnc != null) {
+              using (var ep = new EncoderParameters(1)) {
+                ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 80L);
+                thumb.Save(ms, jpgEnc, ep);
+              }
+            } else {
+              thumb.Save(ms, ImageFormat.Jpeg);
+            }
+            return "data:image/jpeg;base64," + Convert.ToBase64String(ms.ToArray());
+          }
+        }
+      }
+    } finally {
+      ClearSnipCache();
+    }
   }
 
   // Fast ~6ms desktop backdrop capture + average luminance for true VisionOS behind-window frosted glass!
@@ -621,6 +691,18 @@ while ($true) {
         $bx = [int]$f[1]; $by = [int]$f[2]; $bw = [int]$f[3]; $bh = [int]$f[4]
         $mw = if ($f.Length -gt 5 -and $f[5] -match '^\d+$') { [int]$f[5] } else { 240 }
         Reply ("OK " + [PtzWinBridge]::SampleBackdrop($bx, $by, $bw, $bh, $mw))
+      }
+      "SNAP_FILE" {
+        $sx = [int]$f[1]; $sy = [int]$f[2]; $sw = [int]$f[3]; $sh = [int]$f[4]; $outBmp = $f[5]
+        Reply ("OK " + [PtzWinBridge]::SnapScreenToFile($sx, $sy, $sw, $sh, $outBmp))
+      }
+      "CROP_SNAP" {
+        $cx = [int]$f[1]; $cy = [int]$f[2]; $cw = [int]$f[3]; $ch = [int]$f[4]; $outPng = $f[5]
+        Reply ("OK " + [PtzWinBridge]::CropSnipToFile($cx, $cy, $cw, $ch, $outPng))
+      }
+      "CLEAR_SNAP" {
+        [PtzWinBridge]::ClearSnipCache()
+        Reply "OK"
       }
       "OCR_FILE" {
         $txt = Read-OcrFromFile $f[1]

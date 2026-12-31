@@ -4,277 +4,379 @@
   <meta charset="UTF-8" />
   <title></title>
   <style>
-    :root {
-      --accent: #7dd3fc;
-      --accent-rgb: 125, 211, 252;
-    }
-    * { box-sizing: border-box; user-select: none; }
+    * { box-sizing: border-box; user-select: none; -webkit-user-drag: none; }
     html, body {
-      margin: 0; padding: 0; width: 100%; height: 100%;
-      overflow: hidden; background: transparent;
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #040812;
       cursor: crosshair;
-      font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", -apple-system, sans-serif;
     }
-    #bg-canvas {
-      position: absolute;
+    #bg-img, #ui-canvas {
+      position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
       display: block;
-    }
-    #shade {
-      position: absolute;
-      inset: 0;
-      background: rgba(4, 8, 18, 0.42);
       pointer-events: none;
-    }
-    #sel-box {
-      position: absolute;
-      display: none;
-      border: 1px solid rgba(var(--accent-rgb), 0.85);
-      box-shadow:
-        0 0 0 9999px rgba(4, 8, 18, 0.48),
-        0 0 24px rgba(var(--accent-rgb), 0.45);
-      border-radius: 5px;
-      pointer-events: none;
-    }
-    .sel-corner {
-      position: absolute;
-      width: 14px;
-      height: 14px;
-      border-color: #ffffff;
-      border-style: solid;
-      border-width: 0;
-      filter: drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.95));
-    }
-    .sc-tl { top: -2px; left: -2px; border-top-width: 2.5px; border-left-width: 2.5px; border-top-left-radius: 5px; }
-    .sc-tr { top: -2px; right: -2px; border-top-width: 2.5px; border-right-width: 2.5px; border-top-right-radius: 5px; }
-    .sc-bl { bottom: -2px; left: -2px; border-bottom-width: 2.5px; border-left-width: 2.5px; border-bottom-left-radius: 5px; }
-    .sc-br { bottom: -2px; right: -2px; border-bottom-width: 2.5px; border-right-width: 2.5px; border-bottom-right-radius: 5px; }
-    .guide-h, .guide-v {
-      position: fixed;
-      pointer-events: none;
-      background: rgba(var(--accent-rgb), 0.34);
-    }
-    .guide-h { left: 0; right: 0; height: 1px; }
-    .guide-v { top: 0; bottom: 0; width: 1px; }
-    #loupe {
-      position: fixed;
-      width: 96px;
-      height: 96px;
-      border-radius: 50%;
-      border: 1.5px solid rgba(255, 255, 255, 0.85);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52), 0 0 12px rgba(var(--accent-rgb), 0.45);
-      overflow: hidden;
-      pointer-events: none;
-      display: none;
-      background: #060a14;
-    }
-    #loupe canvas { width: 100%; height: 100%; display: block; }
-    #loupe::after {
-      content: '';
-      position: absolute;
-      inset: 0;
-      background:
-        linear-gradient(to right, transparent calc(50% - 0.5px), rgba(var(--accent-rgb), 0.78) 50%, transparent calc(50% + 0.5px)),
-        linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(var(--accent-rgb), 0.78) 50%, transparent calc(50% + 0.5px));
-    }
-    #size-pill {
-      position: absolute;
-      left: 0;
-      top: -26px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: rgba(6, 11, 24, 0.84);
-      border: 1px solid rgba(var(--accent-rgb), 0.55);
-      color: #ffffff;
-      font-size: 10.5px;
-      font-weight: 600;
-      white-space: nowrap;
-      font-variant-numeric: tabular-nums;
-    }
-    #hint-pill {
-      position: fixed;
-      top: 22px;
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 7px 16px;
-      border-radius: 999px;
-      background: linear-gradient(155deg, rgba(10, 16, 30, 0.76), rgba(6, 10, 22, 0.86));
-      backdrop-filter: blur(16px);
-      border: 1px solid rgba(var(--accent-rgb), 0.48);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
-      color: #f8fafc;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.3px;
-      pointer-events: none;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .dot {
-      width: 7px; height: 7px; border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 10px var(--accent);
     }
   </style>
 </head>
 <body>
-  <canvas id="bg-canvas"></canvas>
-  <div id="shade"></div>
-  <div class="guide-h" id="guide-h"></div>
-  <div class="guide-v" id="guide-v"></div>
-  <div id="sel-box">
-    <span class="sel-corner sc-tl"></span><span class="sel-corner sc-tr"></span>
-    <span class="sel-corner sc-bl"></span><span class="sel-corner sc-br"></span>
-    <div id="size-pill">0 × 0 px</div>
-  </div>
-  <div id="loupe"><canvas id="loupe-canvas" width="96" height="96"></canvas></div>
-  <div id="hint-pill">
-    <span class="dot"></span>
-    <span id="hint-txt">Kéo chuột khoanh vùng cần hỏi PATEEEZ • Nhấn Esc hoặc Chuột phải để hủy</span>
-  </div>
+  <img id="bg-img" alt="" decoding="async" />
+  <canvas id="ui-canvas"></canvas>
 
   <script>
-    const bgCanvas = document.getElementById('bg-canvas');
-    const bgCtx = bgCanvas.getContext('2d');
-    const shadeEl = document.getElementById('shade');
-    const selBox = document.getElementById('sel-box');
-    const sizePill = document.getElementById('size-pill');
-    const hintTxt = document.getElementById('hint-txt');
-    const guideH = document.getElementById('guide-h');
-    const guideV = document.getElementById('guide-v');
-    const loupeEl = document.getElementById('loupe');
-    const loupeCanvas = document.getElementById('loupe-canvas');
-    const loupeCtx = loupeCanvas.getContext('2d');
+    const bgImg = document.getElementById('bg-img');
+    const uiCanvas = document.getElementById('ui-canvas');
+    const ctx = uiCanvas.getContext('2d', { alpha: true, desynchronized: true });
 
-    function updateCrosshairAndLoupe(cx, cy) {
-      if (guideH) guideH.style.top = `${cy}px`;
-      if (guideV) guideV.style.left = `${cx}px`;
-      if (!sourceImg || !loupeEl) return;
-      loupeEl.style.display = 'block';
-      const lx = cx + 22 + 96 > window.innerWidth ? cx - 118 : cx + 22;
-      const ly = cy + 22 + 96 > window.innerHeight ? cy - 118 : cy + 22;
-      loupeEl.style.left = `${lx}px`;
-      loupeEl.style.top = `${ly}px`;
-      const scaleX = sourceImg.naturalWidth / Math.max(1, window.innerWidth);
-      const scaleY = sourceImg.naturalHeight / Math.max(1, window.innerHeight);
-      const srcSz = 38;
-      loupeCtx.imageSmoothingEnabled = false;
-      loupeCtx.clearRect(0, 0, 96, 96);
-      loupeCtx.drawImage(sourceImg, cx * scaleX - srcSz / 2, cy * scaleY - srcSz / 2, srcSz, srcSz, 0, 0, 96, 96);
-    }
+    let accentHex = '#7dd3fc';
+    let accentRgb = '125, 211, 252';
+    let hintLabel = 'Kéo chuột khoanh vùng • Giữ Shift soi pixel • Esc / Chuột phải hủy';
+    let physW = 0;
+    let physH = 0;
+    let fallbackMode = false;
 
-    let sourceImg = null;
+    let vw = window.innerWidth || 1920;
+    let vh = window.innerHeight || 1080;
+    let dpr = Math.min(2, window.devicePixelRatio || 1);
+
     let dragging = false;
+    let shiftHeld = false;
     let startX = 0;
     let startY = 0;
+    let mouseX = -1;
+    let mouseY = -1;
     let curRect = { x: 0, y: 0, w: 0, h: 0 };
+    let rafId = 0;
+    let activeSession = false;
 
-    window.pateeez.onSnipInit((payload) => {
-      if (payload?.accentHex) {
-        document.documentElement.style.setProperty('--accent', payload.accentHex);
+    function syncCanvasSize() {
+      vw = Math.max(1, window.innerWidth || 1920);
+      vh = Math.max(1, window.innerHeight || 1080);
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      const pw = Math.round(vw * dpr);
+      const ph = Math.round(vh * dpr);
+      if (uiCanvas.width !== pw || uiCanvas.height !== ph) {
+        uiCanvas.width = pw;
+        uiCanvas.height = ph;
       }
-      if (payload?.accentRgb) {
-        document.documentElement.style.setProperty('--accent-rgb', payload.accentRgb);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function drawRoundedRectPath(x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rr);
+      ctx.arcTo(x + w, y + h, x, y + h, rr);
+      ctx.arcTo(x, y + h, x, y, rr);
+      ctx.arcTo(x, y, x + w, y, rr);
+      ctx.closePath();
+    }
+
+    function renderFrame() {
+      ctx.clearRect(0, 0, vw, vh);
+      if (!activeSession) return;
+
+      const hasBox = dragging && curRect.w >= 1 && curRect.h >= 1;
+      if (!hasBox) {
+        // Idle veil + crisp 1px crosshair + top hint pill (pure 2D canvas, 0 DOM reflow)
+        ctx.fillStyle = 'rgba(4, 8, 18, 0.34)';
+        ctx.fillRect(0, 0, vw, vh);
+
+        if (mouseX >= 0 && mouseY >= 0) {
+          const gx = Math.floor(mouseX) + 0.5;
+          const gy = Math.floor(mouseY) + 0.5;
+          ctx.strokeStyle = `rgba(${accentRgb}, 0.45)`;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(vw, gy);
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, vh);
+          ctx.stroke();
+        }
+
+        // Compact floating hint pill (no backdrop-filter blur overhead)
+        ctx.font = '600 12px "Segoe UI Variable Text", "Segoe UI", sans-serif';
+        const tw = ctx.measureText(hintLabel).width;
+        const pillW = Math.ceil(tw + 44);
+        const pillH = 30;
+        const px = Math.round((vw - pillW) / 2);
+        const py = 20;
+        drawRoundedRectPath(px, py, pillW, pillH, 15);
+        ctx.fillStyle = 'rgba(7, 12, 24, 0.86)';
+        ctx.fill();
+        ctx.strokeStyle = `rgba(${accentRgb}, 0.55)`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(px + 16, py + pillH / 2, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = accentHex;
+        ctx.fill();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(hintLabel, px + 27, py + pillH / 2 + 0.5);
+      } else {
+        // 4 simple GPU scrim quads around selection (replaces heavy 9999px CSS box-shadow!)
+        const x = Math.round(curRect.x);
+        const y = Math.round(curRect.y);
+        const w = Math.round(curRect.w);
+        const h = Math.round(curRect.h);
+
+        ctx.fillStyle = 'rgba(4, 8, 18, 0.46)';
+        if (y > 0) ctx.fillRect(0, 0, vw, y);
+        if (y + h < vh) ctx.fillRect(0, y + h, vw, vh - (y + h));
+        if (x > 0) ctx.fillRect(0, y, x, h);
+        if (x + w < vw) ctx.fillRect(x + w, y, vw - (x + w), h);
+
+        // Crisp 1px accent border
+        ctx.strokeStyle = `rgba(${accentRgb}, 0.92)`;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
+
+        // 4 bright white corner L-brackets
+        const arm = Math.min(14, Math.floor(Math.min(w, h) / 2));
+        if (arm >= 4) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x, y + arm); ctx.lineTo(x, y); ctx.lineTo(x + arm, y);
+          ctx.moveTo(x + w - arm, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + arm);
+          ctx.moveTo(x, y + h - arm); ctx.lineTo(x, y + h); ctx.lineTo(x + arm, y + h);
+          ctx.moveTo(x + w - arm, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - arm);
+          ctx.stroke();
+          ctx.lineCap = 'butt';
+        }
+
+        // Physical pixel dimension pill
+        const natW = physW || bgImg.naturalWidth || Math.round(vw * dpr);
+        const natH = physH || bgImg.naturalHeight || Math.round(vh * dpr);
+        const realW = Math.max(1, Math.round((w / vw) * natW));
+        const realH = Math.max(1, Math.round((h / vh) * natH));
+        const dimTxt = `${realW} × ${realH} px`;
+        ctx.font = '600 11px "Segoe UI Variable Text", "Segoe UI", sans-serif';
+        const dtw = Math.ceil(ctx.measureText(dimTxt).width + 16);
+        const dth = 22;
+        const dx = Math.min(vw - dtw - 6, Math.max(6, x));
+        const dy = y >= 28 ? y - 26 : y + 6;
+        drawRoundedRectPath(dx, dy, dtw, dth, 11);
+        ctx.fillStyle = 'rgba(6, 11, 24, 0.86)';
+        ctx.fill();
+        ctx.strokeStyle = `rgba(${accentRgb}, 0.62)`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(dimTxt, dx + 8, dy + dth / 2 + 0.5);
       }
-      if (hintTxt) {
-        hintTxt.textContent = payload?.lang === 'en'
-          ? 'Drag to snip a screen region for PATEEEZ • Press Esc or Right-Click to cancel'
-          : 'Kéo chuột khoanh vùng cần hỏi PATEEEZ • Nhấn Esc hoặc Chuột phải để hủy';
+
+      // Precision pixel loupe on demand (hold Shift) — single rAF blit, 0 drag overhead by default
+      if (shiftHeld && mouseX >= 0 && mouseY >= 0 && bgImg.complete && bgImg.naturalWidth > 0) {
+        const size = 96;
+        const r = size / 2;
+        const lx = mouseX + 20 + size > vw ? mouseX - size - 20 : mouseX + 20;
+        const ly = mouseY + 20 + size > vh ? mouseY - size - 20 : mouseY + 20;
+        const scaleX = bgImg.naturalWidth / vw;
+        const scaleY = bgImg.naturalHeight / vh;
+        const srcSz = 28;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(lx + r, ly + r, r, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.fillStyle = '#060a14';
+        ctx.fillRect(lx, ly, size, size);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(
+          bgImg,
+          mouseX * scaleX - srcSz / 2,
+          mouseY * scaleY - srcSz / 2,
+          srcSz,
+          srcSz,
+          lx,
+          ly,
+          size,
+          size
+        );
+        ctx.strokeStyle = `rgba(${accentRgb}, 0.85)`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly + r); ctx.lineTo(lx + size, ly + r);
+        ctx.moveTo(lx + r, ly); ctx.lineTo(lx + r, ly + size);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.arc(lx + r, ly + r, r, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
       }
+    }
+
+    function scheduleDraw() {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        renderFrame();
+      });
+    }
+
+    function cleanupAndHide(cb) {
+      activeSession = false;
       dragging = false;
-      selBox.style.display = 'none';
-      shadeEl.style.display = 'block';
-      if (loupeEl) loupeEl.style.display = 'none';
-      if (guideH) guideH.style.display = 'block';
-      if (guideV) guideV.style.display = 'block';
+      shiftHeld = false;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      ctx.clearRect(0, 0, vw, vh);
+      cb();
+      bgImg.removeAttribute('src');
+    }
 
-      const img = new Image();
-      img.onload = () => {
-        sourceImg = img;
-        bgCanvas.width = img.naturalWidth;
-        bgCanvas.height = img.naturalHeight;
-        bgCtx.drawImage(img, 0, 0);
-      };
-      img.src = payload.dataUrl;
+    window.pateeez.onSnipInit(async (payload) => {
+      if (payload?.accentHex) accentHex = payload.accentHex;
+      if (payload?.accentRgb) accentRgb = payload.accentRgb;
+      hintLabel = payload?.lang === 'en'
+        ? 'Drag to snip region • Hold Shift for pixel loupe • Esc / Right-Click to cancel'
+        : 'Kéo chuột khoanh vùng • Giữ Shift soi pixel • Esc / Chuột phải hủy';
+      physW = Number(payload?.physW) || 0;
+      physH = Number(payload?.physH) || 0;
+      fallbackMode = Boolean(payload?.fallbackMode);
+
+      dragging = false;
+      shiftHeld = false;
+      mouseX = Number.isFinite(payload?.cursorX) ? payload.cursorX : -1;
+      mouseY = Number.isFinite(payload?.cursorY) ? payload.cursorY : -1;
+      curRect = { x: 0, y: 0, w: 0, h: 0 };
+      activeSession = true;
+      syncCanvasSize();
+
+      const srcUrl = payload?.imgUrl || payload?.dataUrl || '';
+      if (srcUrl) {
+        bgImg.src = srcUrl;
+        try {
+          if (typeof bgImg.decode === 'function') {
+            await bgImg.decode();
+          } else {
+            await new Promise((resolve) => {
+              bgImg.onload = resolve;
+              bgImg.onerror = resolve;
+            });
+          }
+        } catch (_) {}
+      }
+
+      renderFrame();
+      // Signal main process ONLY after GPU frame is committed (0 white/black flash, 0 ghost frame)
+      requestAnimationFrame(() => {
+        window.pateeez.snipReady();
+      });
+    });
+
+    window.addEventListener('resize', () => {
+      syncCanvasSize();
+      if (activeSession) scheduleDraw();
     });
 
     window.addEventListener('mousedown', (e) => {
+      if (!activeSession) return;
       if (e.button === 2) {
-        window.pateeez.snipCancel();
+        cleanupAndHide(() => window.pateeez.snipCancel());
         return;
       }
       if (e.button !== 0) return;
       dragging = true;
+      shiftHeld = e.shiftKey;
       startX = e.clientX;
       startY = e.clientY;
+      mouseX = e.clientX;
+      mouseY = e.clientY;
       curRect = { x: startX, y: startY, w: 0, h: 0 };
-      shadeEl.style.display = 'none';
-      if (guideH) guideH.style.display = 'none';
-      if (guideV) guideV.style.display = 'none';
-      selBox.style.display = 'block';
-      updateBox();
+      scheduleDraw();
     });
 
     window.addEventListener('mousemove', (e) => {
-      updateCrosshairAndLoupe(e.clientX, e.clientY);
-      if (!dragging) return;
-      const x1 = Math.min(startX, e.clientX);
-      const y1 = Math.min(startY, e.clientY);
-      const w = Math.abs(e.clientX - startX);
-      const h = Math.abs(e.clientY - startY);
-      curRect = { x: x1, y: y1, w, h };
-      updateBox();
-    });
-
-    function updateBox() {
-      selBox.style.left = `${curRect.x}px`;
-      selBox.style.top = `${curRect.y}px`;
-      selBox.style.width = `${curRect.w}px`;
-      selBox.style.height = `${curRect.h}px`;
-      sizePill.textContent = `${Math.round(curRect.w)} × ${Math.round(curRect.h)} px`;
-      sizePill.style.top = curRect.y < 32 ? '6px' : '-26px';
-      sizePill.style.left = '0px';
-    }
+      if (!activeSession) return;
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      shiftHeld = e.shiftKey;
+      if (dragging) {
+        curRect.x = Math.min(startX, mouseX);
+        curRect.y = Math.min(startY, mouseY);
+        curRect.w = Math.abs(mouseX - startX);
+        curRect.h = Math.abs(mouseY - startY);
+      }
+      scheduleDraw();
+    }, { passive: true });
 
     window.addEventListener('mouseup', (e) => {
-      if (!dragging || e.button !== 0) return;
+      if (!activeSession || !dragging || e.button !== 0) return;
       dragging = false;
-      if (!sourceImg || curRect.w < 14 || curRect.h < 14) {
-        window.pateeez.snipCancel();
+      if (curRect.w < 12 || curRect.h < 12) {
+        cleanupAndHide(() => window.pateeez.snipCancel());
         return;
       }
-      const scaleX = sourceImg.naturalWidth / window.innerWidth;
-      const scaleY = sourceImg.naturalHeight / window.innerHeight;
-      const sx = Math.max(0, Math.round(curRect.x * scaleX));
-      const sy = Math.max(0, Math.round(curRect.y * scaleY));
-      const sw = Math.min(sourceImg.naturalWidth - sx, Math.max(1, Math.round(curRect.w * scaleX)));
-      const sh = Math.min(sourceImg.naturalHeight - sy, Math.max(1, Math.round(curRect.h * scaleY)));
+      const natW = physW || bgImg.naturalWidth || Math.round(vw * dpr);
+      const natH = physH || bgImg.naturalHeight || Math.round(vh * dpr);
+      const sx = Math.max(0, Math.round((curRect.x / vw) * natW));
+      const sy = Math.max(0, Math.round((curRect.y / vh) * natH));
+      const sw = Math.min(natW - sx, Math.max(1, Math.round((curRect.w / vw) * natW)));
+      const sh = Math.min(natH - sy, Math.max(1, Math.round((curRect.h / vh) * natH)));
+      const rect = {
+        x: Math.round(curRect.x),
+        y: Math.round(curRect.y),
+        w: Math.round(curRect.w),
+        h: Math.round(curRect.h),
+      };
 
-      const out = document.createElement('canvas');
-      out.width = sw;
-      out.height = sh;
-      out.getContext('2d').drawImage(sourceImg, sx, sy, sw, sh, 0, 0, sw, sh);
-      const croppedDataUrl = out.toDataURL('image/png');
-      window.pateeez.snipDone({
-        dataUrl: croppedDataUrl,
-        rect: {
-          x: Math.round(curRect.x),
-          y: Math.round(curRect.y),
-          w: Math.round(curRect.w),
-          h: Math.round(curRect.h),
-        },
-      });
+      // Fast path: send only 4 integers (~90B IPC); native WinDaemon crops RAM bitmap -> PNG in ~8ms
+      if (!fallbackMode) {
+        cleanupAndHide(() => window.pateeez.snipDone({ sx, sy, sw, sh, rect }));
+        return;
+      }
+
+      // Fallback path (only if WinDaemon unavailable): crop in renderer canvas
+      let dataUrl = '';
+      try {
+        const out = document.createElement('canvas');
+        out.width = sw;
+        out.height = sh;
+        out.getContext('2d').drawImage(bgImg, sx, sy, sw, sh, 0, 0, sw, sh);
+        dataUrl = out.toDataURL('image/png');
+      } catch (_) {}
+      cleanupAndHide(() => window.pateeez.snipDone({ dataUrl, sx, sy, sw, sh, rect }));
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') window.pateeez.snipCancel();
+      if (!activeSession) return;
+      if (e.key === 'Escape') {
+        cleanupAndHide(() => window.pateeez.snipCancel());
+      } else if (e.key === 'Shift' && !shiftHeld) {
+        shiftHeld = true;
+        scheduleDraw();
+      }
     });
+
+    window.addEventListener('keyup', (e) => {
+      if (!activeSession) return;
+      if (e.key === 'Shift' && shiftHeld) {
+        shiftHeld = false;
+        scheduleDraw();
+      }
+    });
+
     window.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      window.pateeez.snipCancel();
+      if (activeSession) cleanupAndHide(() => window.pateeez.snipCancel());
     });
   </script>
 </body>

@@ -195,6 +195,44 @@ class WinDaemonBridge {
     return { luma: 30, dataUrl: '' };
   }
 
+  async snapScreenToFile(x, y, w, h, outBmpPath) {
+    if (!outBmpPath) return { ok: false, w: 0, h: 0 };
+    const raw = await this.send(
+      'SNAP_FILE',
+      String(Math.round(x)),
+      String(Math.round(y)),
+      String(Math.max(16, Math.round(w))),
+      String(Math.max(16, Math.round(h))),
+      String(outBmpPath)
+    ).catch(() => 'ERR');
+    if (raw && raw.startsWith('OK ')) {
+      const [rw, rh] = raw.slice(3).trim().split(/\s+/).map((n) => parseInt(n, 10));
+      if (rw > 0 && rh > 0) return { ok: true, w: rw, h: rh };
+    }
+    return { ok: false, w: 0, h: 0 };
+  }
+
+  async cropSnipToFile(sx, sy, sw, sh, outPngPath) {
+    if (!outPngPath) return { ok: false, thumbDataUrl: '' };
+    const raw = await this.send(
+      'CROP_SNAP',
+      String(Math.max(0, Math.round(sx))),
+      String(Math.max(0, Math.round(sy))),
+      String(Math.max(1, Math.round(sw))),
+      String(Math.max(1, Math.round(sh))),
+      String(outPngPath)
+    ).catch(() => 'ERR');
+    if (raw && raw.startsWith('OK ')) {
+      const thumb = raw.slice(3).trim();
+      return { ok: true, thumbDataUrl: thumb.startsWith('data:image/') ? thumb : '' };
+    }
+    return { ok: false, thumbDataUrl: '' };
+  }
+
+  async clearSnipCache() {
+    await this.send('CLEAR_SNAP').catch(() => {});
+  }
+
   async ocrFile(filePath) {
     if (!filePath || !fs.existsSync(filePath)) return '';
     const raw = await this.send('OCR_FILE', filePath).catch(() => 'OK ');

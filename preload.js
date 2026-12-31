@@ -75,6 +75,7 @@ contextBridge.exposeInMainWorld('pateeez', {
   onHudAntigravityUpdated: (cb) => ipcRenderer.on('hud:antigravity-updated', (_e, data) => cb(data)),
 
   // Region Snipping Overlay APIs (Alt+S)
+  snipReady: () => ipcRenderer.send('snip:ready'),
   snipDone: (data) => ipcRenderer.send('snip:done', data),
   snipCancel: () => ipcRenderer.send('snip:cancel'),
   onSnipInit: (cb) => ipcRenderer.on('snip:init', (_e, data) => cb(data)),

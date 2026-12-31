@@ -232,6 +232,8 @@ let isThrown = false;
 let orbMediaOpen = false;
 let isHudOpen = false;
 let wasHudOpenBeforeSnip = false;
+let isSnipping = false;
+let snipSession = null;
 let isPinnedForLogin = false;
 let isBusyThinking = false;
 let lastHudResizeAt = 0;
@@ -672,29 +674,32 @@ function getCurrentAccentColors() {
   return THEME_ACCENTS[cfg.palette] || THEME_ACCENTS.ice;
 }
 
-async function startRegionSnip() {
-  if (isBusyThinking) return { ok: false };
-  wasHudOpenBeforeSnip = isHudOpen;
-  if (hudWin && !hudWin.isDestroyed()) hudWin.hide();
-  if (toastWin && !toastWin.isDestroyed()) toastWin.hide();
-  isHudOpen = false;
+function cleanupSnipTempFile(fp) {
+  if (!fp) return;
+  // Delay slightly so Chromium finishes releasing the BMP file handle on Windows
+  setTimeout(() => fs.promises.unlink(fp).catch(() => {}), 350);
+}
 
-  await new Promise((r) => setTimeout(r, 95));
-
-  const curDisp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) || screen.getPrimaryDisplay();
-  const sf = curDisp.scaleFactor || 1;
-  const capW = Math.min(3840, Math.round(curDisp.bounds.width * sf));
-  const capH = Math.min(2160, Math.round(curDisp.bounds.height * sf));
-  const shot = await captureScreenJpeg(capW, capH, true);
-  if (!shot) {
-    if (wasHudOpenBeforeSnip) openHud({ keepPane: true });
-    return { ok: false };
+function endSnipSession({ clearDaemonCache = false } = {}) {
+  const prev = snipSession;
+  snipSession = null;
+  isSnipping = false;
+  if (prev?.readyTimer) {
+    clearTimeout(prev.readyTimer);
+    prev.readyTimer = null;
   }
+  if (prev?.bmpPath) cleanupSnipTempFile(prev.bmpPath);
+  if (clearDaemonCache && winDaemon) {
+    winDaemon.clearSnipCache().catch(() => {});
+  }
+}
 
+async function ensureSnipWindow(bounds) {
   if (!snipWin || snipWin.isDestroyed()) {
+    // Opaque fullscreen BrowserWindow = hardware DirectComposition flip (0% DWM alpha drag!)
     snipWin = new BrowserWindow({
       title: '',
-      transparent: true,
+      transparent: false,
       frame: false,
       thickFrame: false,
       roundedCorners: false,
@@ -704,11 +709,12 @@ async function startRegionSnip() {
       skipTaskbar: true,
       hasShadow: false,
       fullscreenable: false,
-      backgroundColor: '#00000000',
-      x: curDisp.bounds.x,
-      y: curDisp.bounds.y,
-      width: curDisp.bounds.width,
-      height: curDisp.bounds.height,
+      enableLargerThanScreen: true,
+      backgroundColor: '#040812',
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
       show: false,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
@@ -717,23 +723,149 @@ async function startRegionSnip() {
       },
     });
     snipWin.setAlwaysOnTop(true, 'screen-saver');
+    snipWin.on('blur', () => {
+      // Never allow an opaque fullscreen overlay to stay stuck if user Alt+Tabs / hits Win key
+      setTimeout(() => {
+        const openedAgo = Date.now() - (snipSession?.shownAt || 0);
+        if (openedAgo > 250 && isSnipping && snipWin && !snipWin.isDestroyed() && snipWin.isVisible() && !snipWin.isFocused()) {
+          snipWin.hide();
+          endSnipSession({ clearDaemonCache: true });
+        }
+      }, 80);
+    });
+    snipWin.on('closed', () => {
+      endSnipSession({ clearDaemonCache: true });
+      snipWin = null;
+    });
     await snipWin.loadFile(path.join(__dirname, 'snip.html'));
     await hardenWindowsNative([snipWin]);
-  } else {
-    snipWin.setBounds(curDisp.bounds, false);
+  }
+  snipWin.setBounds(bounds, false);
+  return snipWin;
+}
+
+async function startRegionSnip() {
+  if (isBusyThinking) return { ok: false };
+  // Pressing Alt+S again while snipping toggles/cancels cleanly
+  if (isSnipping) {
+    if (snipWin && !snipWin.isDestroyed()) snipWin.hide();
+    endSnipSession({ clearDaemonCache: true });
+    if (wasHudOpenBeforeSnip) openHud({ keepPane: true });
+    return { ok: false, canceled: true };
+  }
+
+  wasHudOpenBeforeSnip = isHudOpen;
+  const needHideWait = Boolean(
+    (hudWin && !hudWin.isDestroyed() && hudWin.isVisible()) ||
+    (toastWin && !toastWin.isDestroyed() && toastWin.isVisible()) ||
+    (toastWin2 && !toastWin2.isDestroyed() && toastWin2.isVisible())
+  );
+  if (hudWin && !hudWin.isDestroyed()) hudWin.hide();
+  if (toastWin && !toastWin.isDestroyed()) toastWin.hide();
+  if (toastWin2 && !toastWin2.isDestroyed()) toastWin2.hide();
+  isHudOpen = false;
+  isSnipping = true;
+
+  // Only wait 2 DWM frames if HUD/Toast actually had to disappear first; otherwise 0ms!
+  if (needHideWait) {
+    await new Promise((r) => setTimeout(r, 34));
+  }
+
+  const cursorPt = screen.getCursorScreenPoint();
+  const curDisp = screen.getDisplayNearestPoint(cursorPt) || screen.getPrimaryDisplay();
+  const sf = curDisp.scaleFactor || 1;
+  const physRect =
+    typeof screen.dipToScreenRect === 'function'
+      ? screen.dipToScreenRect(null, curDisp.bounds)
+      : {
+          x: Math.round(curDisp.bounds.x * sf),
+          y: Math.round(curDisp.bounds.y * sf),
+          width: Math.round(curDisp.bounds.width * sf),
+          height: Math.round(curDisp.bounds.height * sf),
+        };
+
+  let imgUrl = '';
+  let bmpPath = '';
+  let physW = physRect.width;
+  let physH = physRect.height;
+  let fallbackMode = false;
+
+  // Fast path (~25-45ms): single native Win32 GDI CopyFromScreen -> lossless BMP + RAM cache (zero PNG/base64/IPC bloat)
+  if (winDaemon && process.platform === 'win32') {
+    bmpPath = path.join(SCREEN_TMP_DIR, `snip_src_${Date.now()}.bmp`);
+    const snap = await winDaemon.snapScreenToFile(
+      physRect.x,
+      physRect.y,
+      physRect.width,
+      physRect.height,
+      bmpPath
+    );
+    if (snap && snap.ok && fs.existsSync(bmpPath)) {
+      imgUrl = pathToFileURL(bmpPath).href;
+      physW = snap.w;
+      physH = snap.h;
+    } else {
+      cleanupSnipTempFile(bmpPath);
+      bmpPath = '';
+    }
+  }
+
+  if (!imgUrl) {
+    fallbackMode = true;
+    const capW = Math.min(3840, physRect.width);
+    const capH = Math.min(2160, physRect.height);
+    const shot = await captureScreenJpeg(capW, capH, false, curDisp.id);
+    if (!shot) {
+      endSnipSession({ clearDaemonCache: true });
+      if (wasHudOpenBeforeSnip) openHud({ keepPane: true });
+      return { ok: false };
+    }
+    imgUrl = shot.dataUrl;
+  }
+
+  await ensureSnipWindow(curDisp.bounds);
+  if (!isSnipping || !snipWin || snipWin.isDestroyed()) {
+    cleanupSnipTempFile(bmpPath);
+    return { ok: false };
   }
 
   const acc = getCurrentAccentColors();
+  const showSnipNow = () => {
+    if (!isSnipping || !snipWin || snipWin.isDestroyed()) return;
+    if (snipSession?.readyTimer) {
+      clearTimeout(snipSession.readyTimer);
+      snipSession.readyTimer = null;
+    }
+    if (!snipWin.isVisible()) {
+      if (snipSession) snipSession.shownAt = Date.now();
+      snipWin.setBounds(curDisp.bounds, false);
+      snipWin.show();
+      snipWin.focus();
+      sendOrbSfx('snip');
+    }
+  };
+
+  snipSession = {
+    bmpPath,
+    dispBounds: curDisp.bounds,
+    physW,
+    physH,
+    fallbackMode,
+    showSnipNow,
+    readyTimer: setTimeout(showSnipNow, 220),
+  };
   snipWin.snipDisplayBounds = curDisp.bounds;
   snipWin.webContents.send('snip:init', {
-    dataUrl: shot.dataUrl,
+    imgUrl,
+    physW,
+    physH,
+    cursorX: Math.round(cursorPt.x - curDisp.bounds.x),
+    cursorY: Math.round(cursorPt.y - curDisp.bounds.y),
     accentHex: acc.hex,
     accentRgb: acc.rgb,
     lang: getCurrentLang(),
+    fallbackMode,
   });
-  snipWin.show();
-  snipWin.focus();
-  sendOrbSfx('snip');
   return { ok: true };
 }
 
@@ -2469,6 +2601,7 @@ function setOrbPosition(cx, cy) {
 
 function reassertTopmostWindows(forceElectronTopmost = false) {
   if (process.platform !== 'win32') return;
+  if (isSnipping) return;
   if (isStealthHidden && !isHudOpen) return;
   const wins = [];
   const collect = (w) => {
@@ -4392,7 +4525,7 @@ function createWindows() {
   const interpTargetPos = new Map(); // botId -> { x, y }
 
   loopTimer = setInterval(() => {
-    if (!orbWin || orbWin.isDestroyed()) return;
+    if (!orbWin || orbWin.isDestroyed() || isSnipping) return;
     if (!Number.isFinite(orbPos.x) || !Number.isFinite(orbPos.y) || !Number.isFinite(orbTarget.x) || !Number.isFinite(orbTarget.y)) {
       recoverOrbPosSafe();
     }
@@ -4966,25 +5099,55 @@ ipcMain.handle('orb:files-dropped', async (_e, payload) => {
 
 ipcMain.handle('hud:start-snip', () => startRegionSnip());
 
+ipcMain.on('snip:ready', () => {
+  if (snipSession && typeof snipSession.showSnipNow === 'function') {
+    snipSession.showSnipNow();
+  }
+});
+
 ipcMain.on('snip:cancel', () => {
   if (snipWin && !snipWin.isDestroyed()) snipWin.hide();
+  endSnipSession({ clearDaemonCache: true });
   if (wasHudOpenBeforeSnip) openHud({ keepPane: true });
 });
 
-ipcMain.on('snip:done', (_e, data) => {
+ipcMain.on('snip:done', async (_e, data) => {
   const isEn = getCurrentLang() === 'en';
-  const dispBounds = (snipWin && snipWin.snipDisplayBounds) || screen.getPrimaryDisplay().bounds;
+  const prevSess = snipSession;
+  const dispBounds = (prevSess && prevSess.dispBounds) || (snipWin && snipWin.snipDisplayBounds) || screen.getPrimaryDisplay().bounds;
+  // Dismiss overlay immediately (0ms visual latency)
   if (snipWin && !snipWin.isDestroyed()) snipWin.hide();
-  const m = String(data?.dataUrl || '').match(/^data:image\/png;base64,(.+)$/i);
-  if (!m) {
+  endSnipSession({ clearDaemonCache: false });
+
+  const fp = path.join(SCREEN_TMP_DIR, `snip_${Date.now()}.png`);
+  let thumbDataUrl = '';
+  let savedOk = false;
+
+  if (!prevSess?.fallbackMode && winDaemon && Number.isFinite(data?.sw) && Number.isFinite(data?.sh)) {
+    const cropped = await winDaemon.cropSnipToFile(data.sx, data.sy, data.sw, data.sh, fp);
+    if (cropped && cropped.ok && fs.existsSync(fp)) {
+      savedOk = true;
+      thumbDataUrl = cropped.thumbDataUrl || '';
+    }
+  } else {
+    if (winDaemon) winDaemon.clearSnipCache().catch(() => {});
+    const m = String(data?.dataUrl || '').match(/^data:image\/png;base64,(.+)$/i);
+    if (m) {
+      fs.writeFileSync(fp, Buffer.from(m[1], 'base64'));
+      savedOk = true;
+      thumbDataUrl = data.dataUrl;
+    }
+  }
+
+  if (!savedOk) {
     if (wasHudOpenBeforeSnip) openHud({ keepPane: true });
     return;
   }
-  const fp = path.join(SCREEN_TMP_DIR, `snip_${Date.now()}.png`);
-  fs.writeFileSync(fp, Buffer.from(m[1], 'base64'));
   cleanupTmpMedia(14);
 
-  const rect = data.rect || { x: 200, y: 200, w: 200, h: 200 };
+  const rect = data?.rect || { x: 200, y: 200, w: 200, h: 200 };
+  const pxW = Number.isFinite(data?.sw) && data.sw > 0 ? Math.round(data.sw) : Math.round(rect.w);
+  const pxH = Number.isFinite(data?.sh) && data.sh > 0 ? Math.round(data.sh) : Math.round(rect.h);
   const targetDisp = screen.getDisplayNearestPoint({ x: dispBounds.x + rect.x, y: dispBounds.y + rect.y }) || screen.getPrimaryDisplay();
   const wa = targetDisp.workArea;
   const wantX = dispBounds.x + rect.x + rect.w + 95;
@@ -5003,11 +5166,11 @@ ipcMain.on('snip:done', (_e, data) => {
         kind: 'snip',
         files: [fp],
         isImage: true,
-        thumbDataUrl: data.dataUrl,
-        label: isEn ? `✂️ Snip (${rect.w}×${rect.h})` : `✂️ Vùng chụp (${rect.w}×${rect.h})`,
+        thumbDataUrl,
+        label: isEn ? `✂️ Snip (${pxW}×${pxH})` : `✂️ Vùng chụp (${pxW}×${pxH})`,
       });
     }
-  }, 65);
+  }, 45);
 });
 
 ipcMain.handle('hud:pick-files', async () => {
